@@ -17,13 +17,18 @@ namespace Prancheta.Revit
         private readonly WebView2 _web = new WebView2();
         private readonly TarefaRevit _tarefa;
         private readonly ExternalEvent _evento;
+        // Consultas rápidas, que não minimizam a janela nem disputam com a marcação.
+        private readonly TarefaRevit _consulta;
+        private readonly ExternalEvent _eventoConsulta;
         private readonly Mensagens _mensagens;
         private bool _fechada;
 
-        public Janela(TarefaRevit tarefa, ExternalEvent evento)
+        public Janela(TarefaRevit tarefa, ExternalEvent evento, TarefaRevit consulta, ExternalEvent eventoConsulta)
         {
             _tarefa = tarefa;
             _evento = evento;
+            _consulta = consulta;
+            _eventoConsulta = eventoConsulta;
             _mensagens = new Mensagens(Cidade.LerPasta(Path.Combine(Aplicativo.Pasta, "cidades")));
             Title = "Viabilidade";
             Width = 1180; Height = 820; MinWidth = 700; MinHeight = 500;
@@ -41,7 +46,7 @@ namespace Prancheta.Revit
                     };
                 }
             };
-            Closed += (s, e) => { _fechada = true; _web.Dispose(); _evento.Dispose(); };
+            Closed += (s, e) => { _fechada = true; _web.Dispose(); _evento.Dispose(); _eventoConsulta.Dispose(); };
         }
 
         private async System.Threading.Tasks.Task Iniciar()
@@ -71,6 +76,7 @@ namespace Prancheta.Revit
                 var pedido = Mensagens.Ler(texto);
                 id = pedido.Id;
                 if (pedido.Tipo == "marcar") NoRevit(pedido.Id, Terreno.Marcar);
+                else if (pedido.Tipo == "niveis") Consultar(pedido.Id, Terreno.Niveis);
                 else if (pedido.Tipo == "desenhar") Desenhar(pedido);
                 else Enviar(_mensagens.Responder(pedido, noRevit: true));
             }
@@ -83,7 +89,16 @@ namespace Prancheta.Revit
             var dados = Mensagens.Dados<PedidoDesenho>(pedido);
             var cenario = _mensagens.Calcular(dados.Entrada).Cenarios.FirstOrDefault(c => c.Id == dados.CenarioId)
                 ?? throw new InvalidOperationException("Este cenário não existe mais. Escolha outro.");
-            NoRevit(pedido.Id, app => Terreno.Desenhar(app, dados.Entrada, cenario));
+            NoRevit(pedido.Id, app => Terreno.Desenhar(app, dados.Entrada, cenario, dados.Nivel));
+        }
+
+        private void Consultar(int id, Func<UIApplication, object> consulta)
+        {
+            if (!_consulta.Preparar(consulta, (resultado, erro) => Enviar(erro == null ? Mensagens.Sucesso(id, resultado) : Mensagens.Falha(id, erro))))
+                throw new InvalidOperationException("Consulta já em andamento.");
+            if (_eventoConsulta.Raise() == ExternalEventRequest.Accepted) return;
+            _consulta.Cancelar();
+            throw new InvalidOperationException("O Revit está ocupado.");
         }
 
         /// <summary>Minimiza a janela, roda a tarefa no Revit e devolve o resultado para a tela.</summary>

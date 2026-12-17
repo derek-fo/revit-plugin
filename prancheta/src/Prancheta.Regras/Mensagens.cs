@@ -17,6 +17,8 @@ namespace Prancheta.Regras
     {
         public Entrada Entrada { get; set; }
         public string CenarioId { get; set; }
+        /// <summary>Nível do Revit que serve de base para o volume.</summary>
+        public string Nivel { get; set; }
     }
 
     /// <summary>Responde aos pedidos que não dependem do Revit. Usado pelo plugin e pela prévia no navegador.</summary>

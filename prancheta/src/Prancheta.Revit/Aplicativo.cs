@@ -40,7 +40,8 @@ namespace Prancheta.Revit
             {
                 // O evento externo precisa ser criado aqui, dentro de um comando do Revit.
                 var tarefa = new TarefaRevit();
-                var janela = new Janela(tarefa, ExternalEvent.Create(tarefa));
+                var consulta = new TarefaRevit();
+                var janela = new Janela(tarefa, ExternalEvent.Create(tarefa), consulta, ExternalEvent.Create(consulta));
                 new WindowInteropHelper(janela).Owner = dados.Application.MainWindowHandle;
                 janela.Closed += (s, e) => _janela = null;
                 _janela = janela;

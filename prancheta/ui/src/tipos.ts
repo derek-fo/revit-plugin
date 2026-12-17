@@ -21,4 +21,5 @@ export interface Estudo {
   descartados: { nome: string; motivo: string; artigo: string }[];
 }
 export interface Cidade { id: string; nome: string; situacao: string; fonte: string; aviso: string; zonas: { id: string; nome: string; faixaEixo?: number }[] }
+export interface Niveis { projeto: string; sugerido: string; niveis: { id: string; nome: string; cota: number }[] }
 export interface Inicio { noRevit: boolean; cidades: Cidade[] }

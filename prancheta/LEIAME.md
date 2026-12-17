@@ -1,6 +1,6 @@
 # Prancheta: viabilidade no Revit
 
-Versão 0.2. Compara cenários de construção para lotes de Pelotas e desenha a envoltória no Revit.
+Versão 0.2.1. Compara cenários de construção para lotes de Pelotas e desenha a envoltória no Revit.
 "Prancheta" é um nome provisório.
 
 ## Instalar
@@ -17,6 +17,9 @@ Versão 0.2. Compara cenários de construção para lotes de Pelotas e desenha a
 5. Confira na tela o tipo de cada lado e compare a área com a da matrícula.
 
 Curvas devem ser marcadas com vários pontos. O terreno marcado é tratado como um lote só.
+
+### Base do volume
+Antes de desenhar, escolha o nível que serve de base. O plugin sugere o nível chamado "terreno" ou o mais próximo da cota zero.
 
 ### Terreno retangular
 Digite as medidas. Para desenhar, clique nos dois cantos da frente do lote, da esquerda para a direita, visto da rua.

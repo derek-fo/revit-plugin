@@ -71,13 +71,33 @@ namespace Prancheta.Revit
             return new { marcacao = posicao.Id, poligono = local, lados = Poligonos.SugerirLados(local) };
         }
 
-        public static object Desenhar(UIApplication app, Entrada entrada, Cenario cenario)
+        /// <summary>Níveis do projeto aberto, de baixo para cima, com a sugestão de base.</summary>
+        public static object Niveis(UIApplication app)
+        {
+            var doc = app.ActiveUIDocument?.Document;
+            if (doc == null || doc.IsFamilyDocument) return new { projeto = "", sugerido = "", niveis = new object[0] };
+            var niveis = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(n => n.ProjectElevation).ToList();
+            // Prefere um nível chamado "terreno". Sem ele, o mais próximo da cota zero.
+            var sugerido = niveis.FirstOrDefault(n => n.Name.IndexOf("terreno", StringComparison.OrdinalIgnoreCase) >= 0)
+                ?? niveis.OrderBy(n => Math.Abs(n.ProjectElevation)).FirstOrDefault();
+            return new
+            {
+                projeto = doc.Title,
+                sugerido = sugerido?.UniqueId ?? "",
+                niveis = niveis.Select(n => new { id = n.UniqueId, nome = n.Name, cota = Math.Round(Metros(n.ProjectElevation), 3) }).ToList()
+            };
+        }
+
+        public static object Desenhar(UIApplication app, Entrada entrada, Cenario cenario, string idNivel)
         {
             var uidoc = Conferir(app);
             var doc = uidoc.Document;
             var irregular = entrada.Poligono != null;
             var frente = irregular ? Poligonos.Lado(entrada.Poligono, 0) : entrada.Testadas.Sum();
             var aviso = "";
+            // A base vem do nível escolhido, e não da planta em que a pessoa clicou.
+            var nivel = (string.IsNullOrEmpty(idNivel) ? null : doc.GetElement(idNivel)) as Level
+                ?? throw new InvalidOperationException("O nível escolhido não existe neste projeto. Escolha a base do volume de novo.");
 
             var posicao = irregular && _ultima != null && _ultima.Id == entrada.Marcacao && _ultima.Doc.IsValidObject && _ultima.Doc.Equals(doc) ? _ultima : null;
             if (posicao == null)
@@ -91,6 +111,7 @@ namespace Prancheta.Revit
                     aviso = string.Format(Br, " Atenção: os cliques medem {0:0.00} m, mas a frente do estudo tem {1:0.00} m. Foi usada a do estudo.", medida, frente);
             }
 
+            posicao = new Posicao { Doc = doc, Ex = posicao.Ex, Origem = new XYZ(posicao.Origem.X, posicao.Origem.Y, nivel.ProjectElevation) };
             using (var t = new Transaction(doc, "Desenhar envoltória"))
             {
                 t.Start();
@@ -109,7 +130,7 @@ namespace Prancheta.Revit
                 doc.ActiveView.SetElementOverrides(envoltoria.Id, vista);
                 if (t.Commit() != TransactionStatus.Committed) throw new InvalidOperationException("O Revit recusou o desenho.");
             }
-            return new { mensagem = "Envoltória desenhada. Abra uma vista 3D para ver o volume." + aviso };
+            return new { mensagem = string.Format(Br, "Envoltória desenhada com a base no nível {0} ({1:0.00} m). Abra uma vista 3D para ver o volume.", nivel.Name, Metros(nivel.ProjectElevation)) + aviso };
         }
 
         private static IEnumerable<List<Ponto>> Lotes(Entrada e, Cenario c)

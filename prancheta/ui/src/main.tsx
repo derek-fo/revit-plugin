@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Entrada, Estudo, Inicio, Observacao, Terreno, Tipo } from './tipos';
+import type { Entrada, Estudo, Inicio, Niveis, Observacao, Terreno, Tipo } from './tipos';
 import { pedir } from './ponte';
 import { ler, m2, num } from './formato';
 import { Formulario, type Campos } from './Formulario';
@@ -29,6 +29,8 @@ function App() {
   const [falha, setFalha] = useState<string>();
   const [desenho, setDesenho] = useState<{ ocupado: boolean; texto?: string; erro?: boolean }>({ ocupado: false });
   const [marcacao, setMarcacao] = useState<{ ocupado: boolean; erro?: string }>({ ocupado: false });
+  const [niveis, setNiveis] = useState<Niveis>();
+  const [base, setBase] = useState('');
   const rodada = useRef(0);
 
   useEffect(() => {
@@ -55,6 +57,18 @@ function App() {
     return () => clearTimeout(espera);
   }, [campos, inicio]);
 
+  // Relê os níveis quando a janela volta a ter foco, porque o projeto aberto pode ter mudado.
+  useEffect(() => {
+    if (!inicio?.noRevit) return;
+    const ler = () => { pedir<Niveis>('niveis').then((n) => {
+      setNiveis(n);
+      setBase((b) => (n.niveis.some((x) => x.id === b) ? b : n.sugerido));
+    }).catch(() => { /* o Revit está ocupado: tenta de novo no próximo foco */ }); };
+    ler();
+    window.addEventListener('focus', ler);
+    return () => window.removeEventListener('focus', ler);
+  }, [inicio]);
+
   const estudo = resultado?.estudo;
   const cenario = useMemo(() => estudo?.cenarios.find((c) => c.id === escolhido) ?? estudo?.cenarios[0], [estudo, escolhido]);
   if (!inicio) return <p className="carregando">{falha ?? 'Carregando as regras…'}</p>;
@@ -73,7 +87,7 @@ function App() {
     if (!resultado || !cenario) return;
     setDesenho({ ocupado: true, texto: campos.forma === 'irregular' ? 'Desenhando no terreno marcado…' : 'No Revit, clique no canto esquerdo e depois no canto direito da frente do lote, visto da rua.' });
     try {
-      const r = await pedir<{ mensagem: string }>('desenhar', { entrada: resultado.entrada, cenarioId: cenario.id });
+      const r = await pedir<{ mensagem: string }>('desenhar', { entrada: resultado.entrada, cenarioId: cenario.id, nivel: base });
       setDesenho({ ocupado: false, texto: r.mensagem });
     } catch (e) { setDesenho({ ocupado: false, texto: (e as Error).message, erro: true }); }
   }
@@ -107,7 +121,18 @@ function App() {
                 <header>
                   <h2>{cenario.nome}</h2>
                   <p>{cenario.pavimentos} pavimentos, {m2(cenario.areaConstruida)} construídos, índice {num(cenario.indice)}</p>
-                  {inicio.noRevit && <button type="button" className="principal" disabled={desenho.ocupado} onClick={desenhar}>Desenhar no Revit</button>}
+                  {inicio.noRevit && (
+                    <div className="desenhar">
+                      <label className="campo"><span>Base do volume</span>
+                        <select value={base} disabled={!niveis?.niveis.length} onChange={(e) => setBase(e.target.value)}>
+                          {!niveis?.niveis.length && <option value="">Abra um projeto no Revit</option>}
+                          {niveis?.niveis.map((n) => <option key={n.id} value={n.id}>{n.nome} ({n.cota.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m)</option>)}
+                        </select>
+                        <small>A lei mede a altura a partir do passeio ou, em prédio recuado, da soleira da entrada (Código de Obras, art. 17).</small>
+                      </label>
+                      <button type="button" className="principal" disabled={desenho.ocupado || !base} onClick={desenhar}>Desenhar no Revit</button>
+                    </div>
+                  )}
                   {desenho.texto && <p role="status" className={desenho.erro ? 'erro' : 'status'}>{desenho.texto}</p>}
                 </header>
                 <table><tbody>
