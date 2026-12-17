@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- Abre a mesma tela no navegador, com as mesmas regras em C#, sem precisar do Revit. -->
+  <PropertyGroup><TargetFramework>net8.0</TargetFramework><RollForward>LatestMajor</RollForward><LangVersion>latest</LangVersion><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../src/Prancheta.Regras/Prancheta.Regras.csproj" /></ItemGroup>
+</Project>

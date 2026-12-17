@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Testes sem biblioteca externa: "dotnet run" mostra o resultado e falha se algo mudar. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../src/Prancheta.Regras/Prancheta.Regras.csproj" />
+    <None Include="../cidades/*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="cidades" />
+  </ItemGroup>
+</Project>

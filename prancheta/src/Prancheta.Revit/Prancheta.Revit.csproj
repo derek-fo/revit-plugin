@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compile com: dotnet build -p:RevitAno=2026   (ou use o instalar.bat) -->
+  <PropertyGroup>
+    <RevitAno Condition="'$(RevitAno)' == ''">2026</RevitAno>
+    <RevitPasta Condition="'$(RevitPasta)' == ''">C:\Program Files\Autodesk\Revit $(RevitAno)</RevitPasta>
+    <!-- RevitNet vem do instalador (48, 8 ou 10). Sem ele, usa o padrão do ano. O Revit 2026.5 passou para o .NET 10. -->
+    <RevitNet Condition="'$(RevitNet)' == '' And $(RevitAno) &lt;= 2024">48</RevitNet>
+    <RevitNet Condition="'$(RevitNet)' == '' And $(RevitAno) == 2025">8</RevitNet>
+    <RevitNet Condition="'$(RevitNet)' == ''">10</RevitNet>
+    <TargetFramework Condition="'$(RevitNet)' == '48'">net48</TargetFramework>
+    <TargetFramework Condition="'$(RevitNet)' != '48'">net$(RevitNet).0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>bin\$(RevitAno)\</OutputPath>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <WebViewDoRevit Condition="Exists('$(RevitPasta)\Microsoft.Web.WebView2.Core.dll') And Exists('$(RevitPasta)\Microsoft.Web.WebView2.Wpf.dll')">true</WebViewDoRevit>
+    <AddinsPasta>$(AppData)\Autodesk\Revit\Addins\$(RevitAno)</AddinsPasta>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="RevitAPI"><HintPath>$(RevitPasta)\RevitAPI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="RevitAPIUI"><HintPath>$(RevitPasta)\RevitAPIUI.dll</HintPath><Private>false</Private></Reference>
+    <ProjectReference Include="..\Prancheta.Regras\Prancheta.Regras.csproj" />
+  </ItemGroup>
+  <!-- Usa o WebView2 que já vem com o Revit, para não haver duas versões no mesmo programa. Se não houver, baixa o pacote. -->
+  <ItemGroup Condition="'$(WebViewDoRevit)' == 'true'">
+    <Reference Include="Microsoft.Web.WebView2.Core"><HintPath>$(RevitPasta)\Microsoft.Web.WebView2.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Microsoft.Web.WebView2.Wpf"><HintPath>$(RevitPasta)\Microsoft.Web.WebView2.Wpf.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <ItemGroup Condition="'$(WebViewDoRevit)' != 'true'">
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2792.45" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\ui\dist\**\*" LinkBase="ui" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\cidades\*.json" LinkBase="cidades" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="Instalar" AfterTargets="Build" Condition="'$(Instalar)' == 'true'">
+    <ItemGroup><Saida Include="$(OutDir)**\*" /></ItemGroup>
+    <RemoveDir Directories="$(AddinsPasta)\Prancheta\ui" />
+    <Copy SourceFiles="@(Saida)" DestinationFiles="@(Saida->'$(AddinsPasta)\Prancheta\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="Prancheta.addin" DestinationFolder="$(AddinsPasta)" />
+  </Target>
+</Project>

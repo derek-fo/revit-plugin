@@ -1,0 +1,45 @@
+{
+  "id": "pelotas",
+  "nome": "Pelotas/RS",
+  "situacao": "validado",
+  "fonte": "Plano Diretor (Lei 5.502/2008, compilada com a Lei 6.636/2018) e Código de Obras (Lei 5.528/2008, compilada)",
+  "aviso": "Não inclui alterações do Plano Diretor posteriores a 2018. Estudo preliminar: confirme na consulta prévia.",
+  "alturaPavimento": 3.0,
+  "alturaTerreoComercial": 3.8,
+  "folgaSoleira": { "valor": 0.05, "artigo": "Código de Obras, art. 17" },
+  "folgaTerreo": { "valor": 0.10, "artigo": "Código de Obras, art. 18, §4º" },
+  "viaFachadaAtiva": { "valor": 20, "artigo": "Plano Diretor, art. 123, §3º" },
+  "permeabilidade": { "valor": 0.20, "artigo": "Código de Obras, art. 21" },
+  "elevador": { "pavimentosHabitacao": 4, "desnivelOutrosUsos": 15, "artigo": "Código de Obras, arts. 236 a 239" },
+  "zonas": [
+    { "id": "geral", "nome": "Regra geral (branco no U14)", "regimes": ["h10", "h13"], "fachadaAtiva": true },
+    { "id": "art125", "nome": "Poligonais do art. 125 (laranja no U14)", "regimes": ["h10", "h13", "h20p"], "fachadaAtiva": true, "outorga": true },
+    { "id": "art125a", "nome": "Vias do art. 125-A (até 20 m)", "regimes": ["h10", "h13", "h20a"], "fachadaAtiva": true, "outorga": true, "faixaEixo": 100, "zonaForaDaFaixa": "geral" },
+    { "id": "art126", "nome": "Avenidas do art. 126 (até 25 m)", "regimes": ["h10", "h13", "h25"], "fachadaAtiva": true, "outorga": true, "faixaEixo": 100, "zonaForaDaFaixa": "geral" },
+    { "id": "laranjal", "nome": "Laranjal", "regimes": ["h7"], "fachadaAtiva": false },
+    { "id": "laranjal_av", "nome": "Laranjal, avenidas da linha vermelha do U14", "regimes": ["h7", "h13"], "fachadaAtiva": false },
+    { "id": "rururbano", "nome": "Rururbano", "regimes": ["h7"], "fachadaAtiva": false },
+    { "id": "zppc", "nome": "Centro histórico (AEIAC ZPPC)", "regimes": ["h10z"], "fachadaAtiva": false }
+  ],
+  "regimes": [
+    { "id": "h7", "nome": "7 m", "artigo": "Plano Diretor, art. 169", "altura": 7, "taxaOcupacao": 0.70, "recuoFrente": 4, "recuoSecundario": 2.5, "recuoFundos": 3, "fachadaAtiva": "proibida" },
+    { "id": "h10", "nome": "10 m", "artigo": "Plano Diretor, art. 123", "altura": 10, "taxaOcupacao": 0.70, "recuoFrente": 4, "recuoSecundario": 2.5, "recuoFundos": 3, "fachadaAtiva": "permitida" },
+    { "id": "h10z", "nome": "10 m", "artigo": "Plano Diretor, art. 152", "altura": 10, "taxaOcupacao": 0.70, "recuoFrente": 0, "recuoSecundario": 0, "recuoFundos": 3, "fachadaAtiva": "proibida" },
+    { "id": "h13", "nome": "13 m", "artigo": "Plano Diretor, art. 124", "altura": 13, "taxaOcupacao": 0.70, "recuoFrente": 4, "fatorRecuo": 0.40, "testadaMinima": 12, "viaMinima": 16, "fachadaAtiva": "confirmar" },
+    { "id": "h20p", "nome": "20 m", "artigo": "Plano Diretor, art. 125", "altura": 20, "taxaOcupacao": 0.70, "recuoFrente": 4, "fatorRecuo": 0.35, "testadaMinima": 15, "fachadaAtiva": "confirmar" },
+    { "id": "h20a", "nome": "20 m", "artigo": "Plano Diretor, art. 125-A", "altura": 20, "taxaOcupacao": 0.70, "recuoFrente": 4, "fatorRecuo": 0.35, "testadaMinima": 15, "fachadaAtiva": "proibida" },
+    { "id": "h25", "nome": "25 m", "artigo": "Plano Diretor, art. 126", "altura": 25, "taxaOcupacao": 0.70, "recuoFrente": 4, "fatorRecuo": 0.30, "testadaMinima": 18, "fachadaAtiva": "proibida" }
+  ],
+  "exigencias": [
+    { "quando": "sempre", "tipo": "lei", "texto": "Estudo de sombras: garantir 2 h de sol em 21 de junho, entre 10h e 14h, em pelo menos uma fachada ou lado do terreno vizinho.", "artigo": "Plano Diretor, art. 123-A" },
+    { "quando": "sempre", "tipo": "lei", "texto": "Cisterna de no mínimo 1 m³ por economia.", "artigo": "Código de Obras, arts. 21 e 22" },
+    { "quando": "sempre", "tipo": "confirmar", "texto": "Uso permitido, porte e grau de impacto conforme o grupo da via. Esta versão do plugin ainda não verifica usos nem vagas.", "artigo": "Plano Diretor, Anexos III a V" },
+    { "quando": "recuoFrente", "tipo": "confirmar", "texto": "O recuo de frente de 4 m pode ser dispensado se mais de 60% das edificações da face do quarteirão estiverem no alinhamento.", "artigo": "Plano Diretor, art. 123", "regimes": ["h10", "h13", "h20p"] },
+    { "quando": "fachadaAtiva", "tipo": "lei", "texto": "Fachada ativa exige uso não residencial com acesso direto pela calçada e pelo menos 50% de transparência.", "artigo": "Plano Diretor, art. 123, §3º" },
+    { "quando": "aeroporto", "tipo": "confirmar", "texto": "Altura sujeita às portarias do Comando da Aeronáutica (cone do aeroporto).", "artigo": "Plano Diretor, art. 123, §4º" },
+    { "quando": "patrimonio", "tipo": "ctpd", "texto": "Imóvel ou vizinho inventariado: consulte o órgão do patrimônio antes do projeto.", "artigo": "Código de Obras, art. 42" },
+    { "quando": "sempre", "tipo": "ctpd", "texto": "Análise prévia no órgão do patrimônio e estudo preliminar 3D de volumetria e fachadas antes do projeto.", "artigo": "Plano Diretor, art. 154", "zonas": ["zppc"] },
+    { "quando": "sempre", "tipo": "ctpd", "texto": "Pode chegar a 13 m com testada de 10 m ou mais, laudo técnico e análise da CTPD. Este cenário não foi calculado.", "artigo": "Plano Diretor, art. 152", "zonas": ["zppc"] },
+    { "quando": "sempre", "tipo": "confirmar", "texto": "No Primeiro e no Segundo Loteamentos a ocupação pode ser de 100% até 4 m de altura. Aqui foi usado 70% em todos os pavimentos.", "artigo": "Plano Diretor, art. 152", "zonas": ["zppc"] }
+  ]
+}

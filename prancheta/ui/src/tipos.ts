@@ -1,0 +1,24 @@
+export interface Ponto { x: number; y: number }
+export type Lado = 'frente' | 'lateral' | 'fundos' | 'esquina' | 'ruaFundos';
+export interface Terreno { marcacao: string; poligono: Ponto[]; lados: Lado[] }
+export interface Entrada {
+  poligono?: Ponto[]; lados?: Lado[]; marcacao?: string;
+  cidade: string; zona: string; testadas: number[]; profundidade: number; larguraVia: number;
+  distanciaEixo?: number; esquina: boolean; atravessaQuarteirao: boolean; aeroporto: boolean; patrimonio: boolean; uso: string;
+}
+export type Tipo = 'lei' | 'ctpd' | 'confirmar';
+export interface Observacao { tipo: Tipo; texto: string; artigo: string }
+export interface Passo { rotulo: string; conta: string; resultado: string; artigo: string }
+export interface Volume { x: number; y: number; largura: number; profundidade: number; altura: number; pontos: Ponto[] }
+export interface Cenario {
+  id: string; nome: string; regime: string; arranjo: string; fachadaAtiva: boolean; certeza: 'lei' | 'confirmar';
+  altura: number; recuos: { frente: number; fundos: number; esquerda: number; direita: number };
+  pavimentos: number; alturaTerreo: number; alturaTipo: number; projecao: number; limitadoPelaTaxa: boolean;
+  areaConstruida: number; indice: number; volumes: Volume[]; recuosPorLado?: number[]; passos: Passo[]; observacoes: Observacao[];
+}
+export interface Estudo {
+  zonaAplicada: string; areaTerreno: number; testada: number; erros: string[]; avisos: Observacao[]; cenarios: Cenario[];
+  descartados: { nome: string; motivo: string; artigo: string }[];
+}
+export interface Cidade { id: string; nome: string; situacao: string; fonte: string; aviso: string; zonas: { id: string; nome: string; faixaEixo?: number }[] }
+export interface Inicio { noRevit: boolean; cidades: Cidade[] }

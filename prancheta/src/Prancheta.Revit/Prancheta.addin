@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Prancheta</Name>
+    <Assembly>Prancheta\Prancheta.Revit.dll</Assembly>
+    <AddInId>5b212137-7ec2-41f5-af8c-0114579a6cd7</AddInId>
+    <FullClassName>Prancheta.Revit.Aplicativo</FullClassName>
+    <VendorId>PRANCHETA</VendorId>
+    <VendorDescription>Prancheta</VendorDescription>
+  </AddIn>
+</RevitAddIns>
