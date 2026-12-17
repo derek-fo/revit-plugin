@@ -31,6 +31,15 @@ Digite as medidas. Para desenhar, clique nos dois cantos da frente do lote, da e
 
 Para desinstalar, apague `Prancheta.addin` e a pasta `Prancheta` em `%AppData%\Autodesk\Revit\Addins\<ano>`.
 
+## Cotas em planta
+Abra uma planta e clique em **Cotas** na aba Prancheta. O terreno precisa estar desenhado com linhas de modelo ou de detalhe.
+
+1. Escolha o tipo de cota, o tipo de texto e as linhas do terreno (um estilo de linha ou a seleção na tela).
+2. O plugin descobre a frente pela marcação da viabilidade ou pelo texto "Alinhamento predial". Se não conseguir, pede um clique na divisa.
+3. Ele cota o perímetro e os recuos até a face de acabamento mais próxima e escreve "Recuo Frontal" e "Alinhamento predial".
+
+Rodar de novo na mesma vista substitui só o que o plugin criou. Parede não paralela à divisa, parede curva e prédio em vínculo não são cotados.
+
 ## Ver a tela sem o Revit
 Na pasta `previa`, rode `dotnet run` e abra http://localhost:5080.
 

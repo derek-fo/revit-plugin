@@ -147,5 +147,61 @@ Certo("cidade nova entra como rascunho", Cidade.Ler(json).Situacao == "rascunho"
 var recusou = false; try { Cidade.Ler(json.Replace("art. X", "")); } catch (InvalidDataException) { recusou = true; }
 Certo("arquivo sem artigo é recusado", recusou);
 
+Console.WriteLine("\nCotas");
+Ponto Girar(double x, double y, double graus) { var r = graus * Math.PI / 180; return new Ponto(x * Math.Cos(r) - y * Math.Sin(r), x * Math.Sin(r) + y * Math.Cos(r)); }
+Segmento S(double ax, double ay, double bx, double by, double graus = 0) => new Segmento(Girar(ax, ay, graus), Girar(bx, by, graus));
+foreach (var giro in new[] { 0.0, 30.0 })
+{
+    // Lote 15 × 30, com as linhas fora de ordem e a de fundos no sentido contrário.
+    var lote = Contorno.Montar(new[] { S(0, 0, 15, 0, giro), S(0, 30, 15, 30, giro), S(15, 0, 15, 30, giro), S(0, 30, 0, 0, giro) });
+    var lados = lote.Lados.Select(l => l.Trecho).ToList();
+    Certo($"girado {giro}°: 4 lados no sentido anti-horário", lados.Count == 4 && Poligonos.Area(lote.Vertices) > 0);
+    // Prédio de x = 2,6 a 12,4 e de y = 4 a 27.
+    var faces = new List<Segmento> { S(2.6, 4, 12.4, 4, giro), S(2.6, 27, 12.4, 27, giro), S(2.6, 4, 2.6, 27, giro), S(12.4, 4, 12.4, 27, giro) };
+    var recuos = lados.Select(l => Afastamentos.DistanciaPerpendicular(faces[Afastamentos.FaceMaisProxima(l, faces)], l)).OrderByDescending(v => v).ToList();
+    foreach (var (esperado, i) in new[] { 4.0, 3, 2.6, 2.6 }.Select((v, i) => (v, i)))
+        Igual($"girado {giro}°, recuo {i + 1}", esperado, recuos[i], 0.001);
+}
+var divisa = S(0, 0, 20, 0);
+Certo("divisa a 0,5° da parede é paralela", Afastamentos.Paralelos(S(0, 4, 10, 4, 0.5), divisa));
+Certo("divisa a 5° da parede não é paralela", !Afastamentos.Paralelos(S(0, 4, 10, 4, 5), divisa));
+Certo("face fora do trecho não tem sobreposição", Afastamentos.Sobreposicao(S(25, 4, 30, 4), divisa) == null);
+Igual("prédio em L, vale a face mais próxima", 1, Afastamentos.FaceMaisProxima(divisa, new[] { S(0, 8, 6, 8), S(6, 4, 14, 4) }), 0);
+Igual("parede com duas faces, vale a voltada para a divisa", 1, Afastamentos.FaceMaisProxima(divisa, new[] { S(2, 4.2, 12, 4.2), S(2, 4, 12, 4) }), 0);
+
+var retangulo = new[] { S(0, 0, 15, 0), S(15, 0, 15, 30), S(15, 30, 0, 30), S(0, 30, 0, 0) };
+var alinhamento = S(-3, 0, 18, 0);
+Igual("linha que passa da frente", 0, Afastamentos.LinhaDeAlinhamento(alinhamento, retangulo), 0);
+Igual("a própria divisa não é alinhamento", -1, Afastamentos.LinhaDeAlinhamento(retangulo[0], retangulo), 0);
+var noCanto = new Ponto(-0.2, -0.2);
+Igual("texto no canto, com a linha", 0, Afastamentos.FrentePeloTexto(noCanto, retangulo, new[] { alinhamento }), 0);
+Igual("texto no canto, sem a linha, é ambíguo", -1, Afastamentos.FrentePeloTexto(noCanto, retangulo, new Segmento[0]), 0);
+Igual("texto no meio da frente, sem a linha", 0, Afastamentos.FrentePeloTexto(new Ponto(7.5, -0.3), retangulo, new Segmento[0]), 0);
+
+var comAlinhamento = Contorno.Montar(retangulo.Concat(new[] { alinhamento }).ToList());
+Certo("alinhamento com o mesmo estilo é retirado e o contorno fecha", comAlinhamento.Lados.Count == 4 && comAlinhamento.Alinhamentos.SequenceEqual(new[] { 4 }));
+var emDuas = Contorno.Montar(new[] { S(0, 0, 7, 0), S(15, 0, 7, 0), retangulo[1], retangulo[2], retangulo[3] });
+var frenteUnida = emDuas.Lados.Single(l => l.Linhas.Count == 2);
+Igual("frente em duas linhas vira um lado", 15, frenteUnida.Trecho.Comprimento, 0.001);
+Certo("lado unido guarda as pontas das duas linhas", frenteUnida.Inicio.Linha == 0 && frenteUnida.Inicio.Ponta == 0 && frenteUnida.Fim.Linha == 1 && frenteUnida.Fim.Ponta == 0);
+string Recusa(params Segmento[] linhas) { try { Contorno.Montar(linhas); return ""; } catch (InvalidOperationException e) { return e.Message; } }
+Certo("contorno aberto diz onde", Recusa(retangulo[0], retangulo[1], retangulo[2], S(0, 30, 0, 1)).Contains("aberto em X ="));
+Certo("dois contornos são recusados", Recusa(retangulo.Concat(new[] { S(2, 4, 12, 4), S(12, 4, 12, 27), S(12, 27, 2, 27), S(2, 27, 2, 4) }).ToArray()).Contains("mais de um contorno"));
+Certo("ponto dentro e fora do lote", Afastamentos.Dentro(new Ponto(7, 15), comAlinhamento.Vertices) && !Afastamentos.Dentro(new Ponto(16, 15), comAlinhamento.Vertices));
+
+foreach (var (metros, texto) in new[] { (4.0, "4,00"), (2.605, "2,61"), (0.5, "0,50"), (12.3456, "12,35") })
+    Certo($"texto do recuo {texto}", Afastamentos.TextoRecuoFrontal(metros) == $"Recuo Frontal: {texto}m");
+
+Igual("frente pelos cantos gravados, em qualquer ordem", 0, Afastamentos.LadoPelosCantos(new Ponto(15.05, 0), new Ponto(0, 0.05), retangulo), 0);
+Igual("cantos a mais de 10 cm não valem", -1, Afastamentos.LadoPelosCantos(new Ponto(0.2, 0), new Ponto(15, 0), retangulo), 0);
+Certo("nomes dos lados, frente embaixo", string.Join(",", Afastamentos.Classificar(retangulo, 0)) == "frente,lateral direita,fundos,lateral esquerda");
+Certo("nomes dos lados, frente em cima", string.Join(",", Afastamentos.Classificar(retangulo, 2)) == "fundos,lateral esquerda,frente,lateral direita");
+Certo("triângulo tem frente e duas laterais", !Afastamentos.Classificar(new[] { S(0, 0, 20, 0), S(20, 0, 10, 30), S(10, 30, 0, 0) }, 0).Contains("lateral"));
+foreach (var (graus, esperado, invertido) in new[] { (0.0, 0.0, false), (30, 30, false), (90, 90, false), (180, 0, true), (210, 30, true), (-90, 90, true), (-30, -30, false) })
+{
+    var (angulo, virou) = Afastamentos.AnguloLegivel(graus * Math.PI / 180);
+    Certo($"texto a {graus}° fica legível a {esperado}°", Math.Abs(angulo * 180 / Math.PI - esperado) < 0.001 && virou == invertido);
+}
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

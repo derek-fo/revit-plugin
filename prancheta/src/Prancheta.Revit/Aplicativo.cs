@@ -22,6 +22,10 @@ namespace Prancheta.Revit
             {
                 ToolTip = "Compara o que pode ser construído no lote e desenha a envoltória."
             });
+            painel.AddItem(new PushButtonData("Prancheta.Cotas", "Cotas", Assembly.GetExecutingAssembly().Location, typeof(ComandoCotas).FullName)
+            {
+                ToolTip = "Numa planta, cota o lote e os recuos e escreve o recuo frontal e o alinhamento predial."
+            });
             return Result.Succeeded;
         }
 

@@ -68,6 +68,7 @@ namespace Prancheta.Revit
             if (Poligonos.SeCruza(local)) throw new InvalidOperationException("Os lados do terreno se cruzaram. Marque os cantos na ordem, contornando o lote.");
             if (Poligonos.Area(local) < 10) throw new InvalidOperationException("A área marcada tem menos de 10 m². Confira os cantos e a unidade usada ao importar o DWG.");
             _ultima = posicao;
+            Frente.Gravar(doc, new XYZ(mundo[0].X, mundo[0].Y, z), new XYZ(mundo[1].X, mundo[1].Y, z), posicao.Id);
             return new { marcacao = posicao.Id, poligono = local, lados = Poligonos.SugerirLados(local) };
         }
 
@@ -106,6 +107,7 @@ namespace Prancheta.Revit
                 var b = uidoc.Selection.PickPoint(ObjectSnapTypes.Endpoints | ObjectSnapTypes.Intersections, "FRENTE do terreno: canto DIREITO, visto da rua");
                 if (Plano(a, b) < Pes(0.5)) throw new InvalidOperationException("Os dois cantos estão muito próximos. Tente de novo.");
                 posicao = new Posicao { Doc = doc, Origem = a, Ex = new XYZ(b.X - a.X, b.Y - a.Y, 0).Normalize() };
+                Frente.Gravar(doc, a, b, entrada.Marcacao);
                 var medida = Metros(Plano(a, b));
                 if (Math.Abs(medida - frente) > 0.10)
                     aviso = string.Format(Br, " Atenção: os cliques medem {0:0.00} m, mas a frente do estudo tem {1:0.00} m. Foi usada a do estudo.", medida, frente);
@@ -145,7 +147,7 @@ namespace Prancheta.Revit
             }
         }
 
-        private static UIDocument Conferir(UIApplication app)
+        internal static UIDocument Conferir(UIApplication app)
         {
             var uidoc = app.ActiveUIDocument ?? throw new InvalidOperationException("Abra um projeto no Revit primeiro.");
             var doc = uidoc.Document;
