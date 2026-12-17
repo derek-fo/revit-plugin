@@ -9,6 +9,10 @@ namespace Prancheta.Regras
     public static class Calculadora
     {
         private const double Eps = 1e-6;
+        /// <summary>Desnível máximo aceito entre a calçada e o piso do térreo. Acima disso, provavelmente é erro de digitação.</summary>
+        private const double CotaTerreoMaxima = 3;
+        /// <summary>Inclinação máxima de rampa acessível (NBR 9050).</summary>
+        private const double RampaAcessivel = 0.0833;
         private static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
 
         private static string M(double v) => v.ToString("#,0.##", Br) + " m";
@@ -54,6 +58,8 @@ namespace Prancheta.Regras
             if (e.Poligono == null && !Positivo(e.Profundidade)) erros.Add("Informe a profundidade do lote, em metros.");
             if (!Positivo(e.LarguraVia)) erros.Add("Informe a largura da rua, de muro a muro.");
             if (e.DistanciaEixo < 0) erros.Add("A distância até o eixo da avenida não pode ser negativa.");
+            if (double.IsNaN(e.CotaTerreo) || Math.Abs(e.CotaTerreo) > CotaTerreoMaxima + Eps)
+                erros.Add($"O piso acabado do térreo deve ficar entre {M(-CotaTerreoMaxima)} e {M(CotaTerreoMaxima)} da calçada.");
             if (!new[] { "unifamiliar", "multifamiliar", "misto", "comercial" }.Contains(e.Uso)) erros.Add("Escolha o uso do prédio.");
         }
 
@@ -198,6 +204,7 @@ namespace Prancheta.Regras
                 Recuos = new Recuos { Frente = frente, Fundos = fundos, Esquerda = lateral, Direita = e.Esquina ? secundario : lateral }
             };
 
+            var (util, tolerancia) = AlturaUtil(cidade, r, e, frente);
             var contas = new List<string>();
             var projecoes = new List<double>();
             var dividido = false;
@@ -212,7 +219,7 @@ namespace Prancheta.Regras
                 c.Projecao = Math.Min(c.ProjecaoPelosRecuos, c.AreaTerreno * r.TaxaOcupacao);
                 projecoes.Add(c.Projecao);
                 contas.Add("medida no formato do lote");
-                c.Volumes.Add(Caixa(partes[0], r.Altura));
+                c.Volumes.Add(Caixa(partes[0], e.CotaTerreo, util));
             }
             else
             {
@@ -229,14 +236,14 @@ namespace Prancheta.Regras
                     c.ProjecaoPelosRecuos += bruta;
                     projecoes.Add(Math.Min(bruta, lotes[i] * e.Profundidade * r.TaxaOcupacao));
                     c.Projecao += projecoes[i];
-                    c.Volumes.Add(Caixa(new List<Ponto> { new Ponto(x + lateral, frente), new Ponto(x + lateral + largura, frente), new Ponto(x + lateral + largura, frente + profundidadeUtil), new Ponto(x + lateral, frente + profundidadeUtil) }, r.Altura));
+                    c.Volumes.Add(Caixa(new List<Ponto> { new Ponto(x + lateral, frente), new Ponto(x + lateral + largura, frente), new Ponto(x + lateral + largura, frente + profundidadeUtil), new Ponto(x + lateral, frente + profundidadeUtil) }, e.CotaTerreo, util));
                     contas.Add($"{N(largura)} × {N(profundidadeUtil)}");
                     x += lotes[i];
                 }
             }
             c.LimitadoPelaTaxa = c.Projecao < c.ProjecaoPelosRecuos - 0.01;
             c.TaxaOcupacao = c.Projecao / c.AreaTerreno;
-            c.Pavimentos = ContarPavimentos(r.Altura, c.AlturaTerreo, c.AlturaTipo, (cidade.FolgaTerreo?.Valor ?? 0) * r.Altura);
+            c.Pavimentos = ContarPavimentos(util, c.AlturaTerreo, c.AlturaTipo, (cidade.FolgaTerreo?.Valor ?? 0) * r.Altura);
             if (c.Pavimentos == 0) return null;
             c.AreaConstruida = c.Projecao * c.Pavimentos;
             var limitadoPeloIndice = false;
@@ -254,16 +261,29 @@ namespace Prancheta.Regras
             // Quando a conta não vem direto do texto da lei, o cenário inteiro fica "a confirmar".
             c.Certeza = ativa && r.FachadaAtiva == "confirmar" ? "confirmar" : "lei";
 
-            EscreverPassos(cidade, r, e, c, contas, R, limitadoPeloIndice);
-            EscreverObservacoes(cidade, zona, r, e, c);
+            EscreverPassos(cidade, r, e, c, contas, R, limitadoPeloIndice, util, tolerancia);
+            EscreverObservacoes(cidade, zona, r, e, c, util);
             if (dividido) c.Observacoes.Insert(0, Obs("confirmar", "Os recuos dividem o lote em mais de uma área. Só a maior foi considerada.", r.Artigo));
             return c;
         }
 
-        private static Volume Caixa(List<Ponto> p, double altura)
+        private static Volume Caixa(List<Ponto> p, double baseVolume, double altura)
         {
             double x = p.Min(q => q.X), y = p.Min(q => q.Y);
-            return new Volume { X = x, Y = y, Largura = p.Max(q => q.X) - x, Profundidade = p.Max(q => q.Y) - y, Altura = altura, Pontos = p };
+            return new Volume { X = x, Y = y, Largura = p.Max(q => q.X) - x, Profundidade = p.Max(q => q.Y) - y, Base = baseVolume, Altura = altura, Pontos = p };
+        }
+
+        /// <summary>
+        /// Altura disponível a partir do piso acabado do térreo (Código de Obras, art. 17).
+        /// Prédio recuado: a altura é medida da soleira, então vale inteira.
+        /// Prédio no alinhamento: a altura é medida do passeio. O desnível da soleira até a tolerância não conta; o que passar dela sai da altura.
+        /// Térreo abaixo da calçada não ganha altura.
+        /// </summary>
+        private static (double util, double tolerancia) AlturaUtil(Cidade cidade, Regime r, Entrada e, double recuoFrente)
+        {
+            var tolerancia = (cidade.FolgaSoleira?.Valor ?? 0) * r.Altura;
+            var excesso = recuoFrente > Eps ? 0 : Math.Max(0, e.CotaTerreo - tolerancia);
+            return (r.Altura - excesso, tolerancia);
         }
 
         /// <summary>O acréscimo do térreo em relação ao pavimento tipo não conta, até a folga prevista na lei.</summary>
@@ -274,7 +294,7 @@ namespace Prancheta.Regras
             return 1 + (int)Math.Floor((altura - contaTerreo) / tipo + Eps);
         }
 
-        private static void EscreverPassos(Cidade cidade, Regime r, Entrada e, Cenario c, List<string> contas, double R, bool limitadoPeloIndice)
+        private static void EscreverPassos(Cidade cidade, Regime r, Entrada e, Cenario c, List<string> contas, double R, bool limitadoPeloIndice, double util, double tolerancia)
         {
             void P(string rotulo, string conta, string resultado, string artigo) =>
                 c.Passos.Add(new Passo { Rotulo = rotulo, Conta = conta, Resultado = resultado, Artigo = artigo });
@@ -282,6 +302,16 @@ namespace Prancheta.Regras
             var semFundos = e.Poligono != null && !e.Lados.Contains("fundos");
             if (e.Poligono != null) P("Testada", "medida nos pontos marcados", M(e.Testadas[0]), "");
             P("Altura máxima", "", M(r.Altura), r.Artigo);
+            if (Math.Abs(e.CotaTerreo) > Eps)
+            {
+                var artigo = cidade.FolgaSoleira?.Artigo ?? "";
+                var conta = c.Recuos.Frente > Eps ? "prédio recuado: a altura é medida da soleira"
+                    : e.CotaTerreo < 0 ? "abaixo da calçada: a altura continua medida do passeio"
+                    : util < r.Altura - Eps ? $"no alinhamento: passa da tolerância de {M(tolerancia)} da soleira"
+                    : $"no alinhamento: dentro da tolerância de {M(tolerancia)} da soleira";
+                P("Piso acabado do térreo", conta, Cota(e.CotaTerreo) + " da calçada", artigo);
+                if (util < r.Altura - Eps) P("Altura a partir do térreo", $"{N(r.Altura)} − {N(r.Altura - util)}", M(util), artigo);
+            }
             P("Recuo de frente", c.FachadaAtiva ? "dispensado pela fachada ativa" : "", M(c.Recuos.Frente), c.FachadaAtiva ? cidade.ViaFachadaAtiva.Artigo : r.Artigo);
             if (r.FatorRecuo.HasValue)
                 P(e.AtravessaQuarteirao || semFundos ? "Recuos laterais" : "Recuos laterais e de fundos", $"{N(r.FatorRecuo.Value)} × {N(r.Altura)} / 2", M(R), r.Artigo);
@@ -300,9 +330,23 @@ namespace Prancheta.Regras
             P("Índice resultante", $"{N(c.AreaConstruida)} / {N(c.AreaTerreno)}", c.Indice.ToString("0.00", Br), "");
         }
 
-        private static void EscreverObservacoes(Cidade cidade, Zona zona, Regime r, Entrada e, Cenario c)
+        private static void EscreverObservacoes(Cidade cidade, Zona zona, Regime r, Entrada e, Cenario c, double util)
         {
             var o = c.Observacoes;
+            var artigoSoleira = cidade.FolgaSoleira?.Artigo ?? "";
+            if (e.CotaTerreo > Eps)
+            {
+                var rampa = e.CotaTerreo / RampaAcessivel;
+                o.Add(Obs("lei", $"O desnível de {M(e.CotaTerreo)} até a calçada deve ser vencido dentro do lote: degraus e rampas não podem avançar sobre o passeio. Uma rampa acessível ({RampaAcessivel * 100:0.##}%) precisa de cerca de {M(rampa)} de comprimento.", "Código de Obras, arts. 90 e 91; NBR 9050"));
+                if (c.Recuos.Frente > Eps && rampa > c.Recuos.Frente + Eps)
+                    o.Add(Obs("confirmar", $"A rampa não cabe em linha reta no recuo de frente de {M(c.Recuos.Frente)}. Será preciso dobrá-la ou entrar com ela no prédio.", ""));
+                if (c.Recuos.Frente > Eps)
+                    o.Add(Obs("confirmar", $"Como o prédio é recuado, a altura foi medida da soleira, a {M(e.CotaTerreo)} da calçada. O topo fica a {M(e.CotaTerreo + util)} da calçada. Confirme com a prefeitura.", artigoSoleira + ", §1º"));
+                else if (util < r.Altura - Eps)
+                    o.Add(Obs("lei", $"No alinhamento, a altura é medida do passeio. O térreo passa {M(r.Altura - util)} da tolerância da soleira, e essa diferença sai da altura do prédio.", artigoSoleira));
+            }
+            else if (e.CotaTerreo < -Eps)
+                o.Add(Obs("confirmar", $"O térreo fica {M(-e.CotaTerreo)} abaixo da calçada. A altura não foi aumentada por isso. Confira se o pavimento conta como semienterrado ou subsolo.", "Código de Obras, arts. 19 e 20"));
             if (c.Arranjo == "unificado")
                 o.Add(Obs("confirmar", "Depende da unificação dos lotes na matrícula (remembramento).", r.Artigo));
             if (c.FachadaAtiva && r.FachadaAtiva == "confirmar")
@@ -341,6 +385,8 @@ namespace Prancheta.Regras
                 if (vale) o.Add(Obs(x.Tipo, x.Texto, x.Artigo));
             }
         }
+
+        private static string Cota(double v) => (v > 0 ? "+" : v < 0 ? "−" : "") + M(Math.Abs(v));
 
         private static Observacao Obs(string tipo, string texto, string artigo) =>
             new Observacao { Tipo = tipo, Texto = texto, Artigo = artigo };

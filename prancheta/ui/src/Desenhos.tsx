@@ -7,21 +7,22 @@ export function Elevacao({ c, entrada, alturaMax }: { c: Cenario; entrada: Entra
   const inicio = xs ? Math.min(...xs) : 0;
   const terreno = xs ? Math.max(...xs) - inicio : entrada.testadas.reduce((a, b) => a + b, 0);
   const margem = terreno * 0.08 + 1;
-  const topo = alturaMax + 1.5;
+  const cota = entrada.cotaTerreo ?? 0;
+  const topo = alturaMax + Math.max(0, cota) + 1.5;
   const W = terreno + margem * 2;
   const pisos: number[] = [];
   for (let i = 0; i < c.pavimentos; i++) pisos.push(i === 0 ? c.alturaTerreo : c.alturaTerreo + i * c.alturaTipo);
   const divisas = c.arranjo === 'separados' ? entrada.testadas.slice(0, -1).map((_, i) => entrada.testadas.slice(0, i + 1).reduce((a, b) => a + b, 0)) : [];
   return (
-    <svg className={`elevacao r-${c.regime}`} preserveAspectRatio="xMidYMax meet" viewBox={`${inicio - margem} ${-topo} ${W} ${topo + 1.2}`} aria-hidden="true">
-      <line className="limite" x1={inicio - margem} x2={inicio + terreno + margem} y1={-c.altura} y2={-c.altura} />
+    <svg className={`elevacao r-${c.regime}`} preserveAspectRatio="xMidYMax meet" viewBox={`${inicio - margem} ${-topo} ${W} ${topo + 1.2 + Math.max(0, -cota)}`} aria-hidden="true">
+      {c.volumes.slice(0, 1).map((v) => <line key="limite" className="limite" x1={inicio - margem} x2={inicio + terreno + margem} y1={-(v.base + v.altura)} y2={-(v.base + v.altura)} />)}
       {c.volumes.map((v, i) => {
-        const h = pisos[pisos.length - 1];
+        const h = pisos[pisos.length - 1], b = v.base;
         return (
           <g key={i}>
-            <rect className="predio" x={v.x} y={-h} width={v.largura} height={h} />
-            {pisos.slice(0, -1).map((p) => <line key={p} className="piso" x1={v.x} x2={v.x + v.largura} y1={-p} y2={-p} />)}
-            {c.fachadaAtiva && <rect className="vitrine" x={v.x + 0.5} y={-c.alturaTerreo + 0.7} width={Math.max(0, v.largura - 1)} height={c.alturaTerreo - 0.7} />}
+            <rect className="predio" x={v.x} y={-(b + h)} width={v.largura} height={h} />
+            {pisos.slice(0, -1).map((p) => <line key={p} className="piso" x1={v.x} x2={v.x + v.largura} y1={-(b + p)} y2={-(b + p)} />)}
+            {c.fachadaAtiva && <rect className="vitrine" x={v.x + 0.5} y={-(b + c.alturaTerreo) + 0.7} width={Math.max(0, v.largura - 1)} height={c.alturaTerreo - 0.7} />}
           </g>
         );
       })}

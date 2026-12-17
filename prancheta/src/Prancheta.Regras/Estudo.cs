@@ -23,6 +23,8 @@ namespace Prancheta.Regras
         public List<string> Lados { get; set; }
         /// <summary>Identifica a marcação feita no Revit, para desenhar no mesmo lugar.</summary>
         public string Marcacao { get; set; }
+        /// <summary>Piso acabado do térreo em relação à calçada, que é o zero. Negativo quando fica abaixo.</summary>
+        public double CotaTerreo { get; set; }
         public bool Aeroporto { get; set; }
         public bool Patrimonio { get; set; }
         /// <summary>unifamiliar, multifamiliar, misto ou comercial.</summary>
@@ -53,6 +55,9 @@ namespace Prancheta.Regras
         public double Y { get; set; }
         public double Largura { get; set; }
         public double Profundidade { get; set; }
+        /// <summary>Cota da base do volume em relação à calçada: o piso acabado do térreo.</summary>
+        public double Base { get; set; }
+        /// <summary>Altura do volume a partir da base.</summary>
         public double Altura { get; set; }
         /// <summary>Contorno real. X, Y, Largura e Profundidade são a caixa em volta dele.</summary>
         public List<Ponto> Pontos { get; set; } = new List<Ponto>();

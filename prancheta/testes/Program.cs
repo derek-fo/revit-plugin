@@ -120,6 +120,25 @@ Console.WriteLine($"     {convexos} lotes convexos e {concavos} com canto reentr
 Certo("nenhum ponto da envoltória invade um recuo", violou == 0);
 Certo("sorteio cobriu os dois tipos de lote", convexos > 20 && concavos > 100);
 
+Console.WriteLine("\nPiso acabado do térreo acima da calçada (Código de Obras, art. 17)");
+Entrada Cota(Entrada e, double cota) { e.CotaTerreo = cota; return e; }
+var rec0 = Ce(C(E(new double[] { 15 }, 30, 16, "geral", "multifamiliar")), "h10-unico");
+var rec5 = Ce(C(Cota(E(new double[] { 15 }, 30, 16, "geral", "multifamiliar"), 0.5)), "h10-unico");
+Igual("recuado, base do volume no piso do térreo", 0.5, rec5.Volumes[0].Base, 0.001);
+Igual("recuado, altura medida da soleira", 10, rec5.Volumes[0].Altura, 0.001);
+Igual("recuado, mesmos pavimentos", rec0.Pavimentos, rec5.Pavimentos, 0);
+Certo("recuado, interpretação fica a confirmar", rec5.Observacoes.Any(o => o.Tipo == "confirmar" && o.Texto.Contains("medida da soleira")));
+Certo("rampa de 0,50 m não cabe em 4 m de recuo", rec5.Observacoes.Any(o => o.Texto.StartsWith("A rampa não cabe")));
+Certo("sem cota, nada muda", rec0.Volumes[0].Base == 0 && rec0.Passos.All(p => p.Rotulo != "Piso acabado do térreo"));
+Cenario Zppc(double cota) => Ce(C(Cota(E(new double[] { 12 }, 30, 12, "zppc", "multifamiliar"), cota)), "h10z-unico");
+Igual("alinhamento, 0,50 m está na tolerância de 5%", 10, Zppc(0.5).Volumes[0].Altura, 0.001);
+Igual("alinhamento, 0,80 m perde 0,30 m", 9.7, Zppc(0.8).Volumes[0].Altura, 0.001);
+Igual("alinhamento, 0,80 m mantém 3 pavimentos", 3, Zppc(0.8).Pavimentos, 0);
+Igual("alinhamento, 1,60 m cai para 2 pavimentos", 2, Zppc(1.6).Pavimentos, 0);
+Igual("abaixo da calçada não ganha altura", 10, Zppc(-0.5).Volumes[0].Altura, 0.001);
+Igual("abaixo da calçada, base negativa", -0.5, Zppc(-0.5).Volumes[0].Base, 0.001);
+Certo("cota de 5 m é recusada", C(Cota(E(new double[] { 15 }, 30, 16), 5)).Erros.Any(x => x.Contains("piso acabado")));
+
 Console.WriteLine("\nOutra cidade, só trocando o arquivo (regras fictícias)");
 var json = @"{""id"":""teste"",""nome"":""Cidade de teste"",""zonas"":[{""id"":""z"",""nome"":""Z"",""regimes"":[""r""]}],""regimes"":[{""id"":""r"",""nome"":""12 m"",""artigo"":""art. X"",""altura"":12,""taxaOcupacao"":0.5,""indiceMaximo"":1.5,""recuoFrente"":4,""recuoFundos"":3}]}";
 var outra = Calculadora.Calcular(Cidade.Ler(json), E(new double[] { 20 }, 30, 14, "z"));

@@ -77,8 +77,8 @@ namespace Prancheta.Revit
             var doc = app.ActiveUIDocument?.Document;
             if (doc == null || doc.IsFamilyDocument) return new { projeto = "", sugerido = "", niveis = new object[0] };
             var niveis = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(n => n.ProjectElevation).ToList();
-            // Prefere um nível chamado "terreno". Sem ele, o mais próximo da cota zero.
-            var sugerido = niveis.FirstOrDefault(n => n.Name.IndexOf("terreno", StringComparison.OrdinalIgnoreCase) >= 0)
+            // Prefere "calçada" ou "passeio", depois "terreno". Sem eles, o mais próximo da cota zero.
+            var sugerido = Chamado(niveis, "calcada", "passeio") ?? Chamado(niveis, "terreno")
                 ?? niveis.OrderBy(n => Math.Abs(n.ProjectElevation)).FirstOrDefault();
             return new
             {
@@ -123,14 +123,15 @@ namespace Prancheta.Revit
                 Criar(doc, "Lote", Lotes(entrada, cenario).Select(l => Prisma(posicao, l, -0.05, 0.05)).ToList(), "Lote informado no estudo de viabilidade");
                 var nota = string.Format(Br, "{0}: até {1:N0} m² de projeção, {2} pavimentos, {3:N0} m² construídos. Estudo preliminar.",
                     cenario.Nome, cenario.Projecao, cenario.Pavimentos, cenario.AreaConstruida);
-                var envoltoria = Criar(doc, "Envoltória " + cenario.Nome, cenario.Volumes.Select(v => Prisma(posicao, v.Pontos, 0, v.Altura)).ToList(), nota);
+                var envoltoria = Criar(doc, "Envoltória " + cenario.Nome, cenario.Volumes.Select(v => Prisma(posicao, v.Pontos, v.Base, v.Altura)).ToList(), nota);
 
                 var vista = new OverrideGraphicSettings();
                 vista.SetSurfaceTransparency(60);
                 doc.ActiveView.SetElementOverrides(envoltoria.Id, vista);
                 if (t.Commit() != TransactionStatus.Committed) throw new InvalidOperationException("O Revit recusou o desenho.");
             }
-            return new { mensagem = string.Format(Br, "Envoltória desenhada com a base no nível {0} ({1:0.00} m). Abra uma vista 3D para ver o volume.", nivel.Name, Metros(nivel.ProjectElevation)) + aviso };
+            var terreo = entrada.CotaTerreo == 0 ? "" : string.Format(Br, ", com o térreo {0:0.00} m {1} dele", Math.Abs(entrada.CotaTerreo), entrada.CotaTerreo > 0 ? "acima" : "abaixo");
+            return new { mensagem = string.Format(Br, "Envoltória desenhada a partir do nível {0} ({1:0.00} m){2}. Abra uma vista 3D para ver o volume.", nivel.Name, Metros(nivel.ProjectElevation), terreo) + aviso };
         }
 
         private static IEnumerable<List<Ponto>> Lotes(Entrada e, Cenario c)
@@ -184,6 +185,10 @@ namespace Prancheta.Revit
             for (var i = 0; i < c.Count; i++) linha.Append(Line.CreateBound(c[i], c[(i + 1) % c.Count]));
             return GeometryCreationUtilities.CreateExtrusionGeometry(new List<CurveLoop> { linha }, XYZ.BasisZ, Pes(altura));
         }
+
+        /// <summary>Primeiro nível, de baixo para cima, cujo nome contém uma das palavras. Ignora maiúsculas e acentos.</summary>
+        private static Level Chamado(List<Level> niveis, params string[] palavras) =>
+            niveis.FirstOrDefault(n => palavras.Any(p => Br.CompareInfo.IndexOf(n.Name, p, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0));
 
         private static double Plano(XYZ a, XYZ b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
         private static double Pes(double metros) => UnitUtils.ConvertToInternalUnits(metros, UnitTypeId.Meters);

@@ -4,12 +4,12 @@ export interface Terreno { marcacao: string; poligono: Ponto[]; lados: Lado[] }
 export interface Entrada {
   poligono?: Ponto[]; lados?: Lado[]; marcacao?: string;
   cidade: string; zona: string; testadas: number[]; profundidade: number; larguraVia: number;
-  distanciaEixo?: number; esquina: boolean; atravessaQuarteirao: boolean; aeroporto: boolean; patrimonio: boolean; uso: string;
+  distanciaEixo?: number; cotaTerreo: number; esquina: boolean; atravessaQuarteirao: boolean; aeroporto: boolean; patrimonio: boolean; uso: string;
 }
 export type Tipo = 'lei' | 'ctpd' | 'confirmar';
 export interface Observacao { tipo: Tipo; texto: string; artigo: string }
 export interface Passo { rotulo: string; conta: string; resultado: string; artigo: string }
-export interface Volume { x: number; y: number; largura: number; profundidade: number; altura: number; pontos: Ponto[] }
+export interface Volume { x: number; y: number; largura: number; profundidade: number; base: number; altura: number; pontos: Ponto[] }
 export interface Cenario {
   id: string; nome: string; regime: string; arranjo: string; fachadaAtiva: boolean; certeza: 'lei' | 'confirmar';
   altura: number; recuos: { frente: number; fundos: number; esquerda: number; direita: number };

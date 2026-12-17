@@ -18,8 +18,13 @@ Versão 0.2.1. Compara cenários de construção para lotes de Pelotas e desenha
 
 Curvas devem ser marcadas com vários pontos. O terreno marcado é tratado como um lote só.
 
-### Base do volume
-Antes de desenhar, escolha o nível que serve de base. O plugin sugere o nível chamado "terreno" ou o mais próximo da cota zero.
+### Nível da calçada e piso do térreo
+Antes de desenhar, escolha o nível da calçada, que é o zero do estudo. O plugin sugere o nível com "calçada" ou "passeio" no nome; sem ele, o nível com "terreno"; sem nenhum dos dois, o mais próximo da cota zero.
+
+Em "Piso acabado do térreo", informe quanto o térreo fica acima da calçada (negativo se ficar abaixo). O volume começa nesse piso.
+- Prédio recuado: a altura é medida da soleira e vale inteira (Código de Obras, art. 17, §1º). Fica marcado como "a confirmar".
+- Prédio no alinhamento: a altura é medida da calçada. Até 5% da altura de desnível não conta; o que passar disso é descontado da altura do prédio (art. 17).
+- O plugin mostra o comprimento da rampa acessível (8,33%) necessária para vencer o desnível dentro do lote.
 
 ### Terreno retangular
 Digite as medidas. Para desenhar, clique nos dois cantos da frente do lote, da esquerda para a direita, visto da rua.

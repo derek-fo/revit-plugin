@@ -8,12 +8,12 @@ import { Elevacao, Planta } from './Desenhos';
 import './estilo.css';
 
 const CHAVE = 'prancheta.viabilidade';
-const PADRAO: Campos = { forma: 'retangular', cidade: 'pelotas', zona: 'geral', testadas: ['15'], profundidade: '30', larguraVia: '16', distanciaEixo: '', uso: 'multifamiliar', esquina: false, atravessaQuarteirao: false, aeroporto: false, patrimonio: false };
+const PADRAO: Campos = { forma: 'retangular', cidade: 'pelotas', zona: 'geral', testadas: ['15'], profundidade: '30', larguraVia: '16', distanciaEixo: '', cotaTerreo: '0', uso: 'multifamiliar', esquina: false, atravessaQuarteirao: false, aeroporto: false, patrimonio: false };
 const GRUPOS: [Tipo, string][] = [['lei', 'A lei garante ou exige'], ['ctpd', 'Depende de análise da prefeitura'], ['confirmar', 'Falta confirmar']];
 
 function lembrar(): Campos { try { return { ...PADRAO, ...JSON.parse(localStorage.getItem(CHAVE) ?? '{}') }; } catch { return PADRAO; } }
 const paraEntrada = ({ forma, terreno, ...c }: Campos): Entrada => ({
-  ...c, ...(forma === 'irregular' ? { poligono: [], ...terreno } : {}), testadas: c.testadas.map(ler), profundidade: ler(c.profundidade), larguraVia: ler(c.larguraVia),
+  ...c, ...(forma === 'irregular' ? { poligono: [], ...terreno } : {}), testadas: c.testadas.map(ler), profundidade: ler(c.profundidade), larguraVia: ler(c.larguraVia), cotaTerreo: ler(c.cotaTerreo),
   distanciaEixo: c.distanciaEixo.trim() ? ler(c.distanciaEixo) : undefined,
 });
 
@@ -123,12 +123,12 @@ function App() {
                   <p>{cenario.pavimentos} pavimentos, {m2(cenario.areaConstruida)} construídos, índice {num(cenario.indice)}</p>
                   {inicio.noRevit && (
                     <div className="desenhar">
-                      <label className="campo"><span>Base do volume</span>
+                      <label className="campo"><span>Nível da calçada</span>
                         <select value={base} disabled={!niveis?.niveis.length} onChange={(e) => setBase(e.target.value)}>
                           {!niveis?.niveis.length && <option value="">Abra um projeto no Revit</option>}
                           {niveis?.niveis.map((n) => <option key={n.id} value={n.id}>{n.nome} ({n.cota.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m)</option>)}
                         </select>
-                        <small>A lei mede a altura a partir do passeio ou, em prédio recuado, da soleira da entrada (Código de Obras, art. 17).</small>
+                        <small>É o zero do estudo. O volume começa no piso acabado do térreo{resultado.entrada.cotaTerreo ? `, ${num(Math.abs(resultado.entrada.cotaTerreo))} m ${resultado.entrada.cotaTerreo > 0 ? 'acima' : 'abaixo'} dele` : ''}.</small>
                       </label>
                       <button type="button" className="principal" disabled={desenho.ocupado || !base} onClick={desenhar}>Desenhar no Revit</button>
                     </div>

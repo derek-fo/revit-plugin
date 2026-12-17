@@ -4,7 +4,7 @@ import { letra, num } from './formato';
 /** Os campos ficam como texto para aceitar vírgula e digitação incompleta. */
 export interface Campos {
   forma: 'retangular' | 'irregular'; terreno?: Terreno;
-  cidade: string; zona: string; testadas: string[]; profundidade: string; larguraVia: string; distanciaEixo: string;
+  cidade: string; zona: string; testadas: string[]; profundidade: string; larguraVia: string; distanciaEixo: string; cotaTerreo: string;
   uso: string; esquina: boolean; atravessaQuarteirao: boolean; aeroporto: boolean; patrimonio: boolean;
 }
 
@@ -95,6 +95,7 @@ export function Formulario({ campos, mudar, cidades, marcar }: { campos: Campos;
         <Medida rotulo="Largura da rua" valor={campos.larguraVia} mudar={(v) => mudar({ larguraVia: v })} />
       </div>
       <small className="nota">Rua medida de muro a muro.</small>
+      <Medida rotulo="Piso acabado do térreo" valor={campos.cotaTerreo} mudar={(v) => mudar({ cotaTerreo: v })} ajuda="Altura em relação à calçada, que é o zero. Use sinal negativo se ficar abaixo." />
       <label className="campo"><span>Uso</span>
         <select value={campos.uso} onChange={(e) => mudar({ uso: e.target.value })}>
           <option value="unifamiliar">Casa</option><option value="multifamiliar">Apartamentos</option>
