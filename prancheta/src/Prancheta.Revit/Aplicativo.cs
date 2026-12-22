@@ -5,6 +5,9 @@ using System.Windows.Interop;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+#if NET8_0_OR_GREATER
+using Autodesk.Revit.UI.Events;
+#endif
 
 namespace Prancheta.Revit
 {
@@ -13,19 +16,43 @@ namespace Prancheta.Revit
     {
         public const string Aba = "Prancheta";
         public static string Pasta => Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+        private PushButton _viabilidade;
 
         public Result OnStartup(UIControlledApplication app)
         {
             app.CreateRibbonTab(Aba);
             var painel = app.CreateRibbonPanel(Aba, "Estudos");
-            painel.AddItem(new PushButtonData("Prancheta.Viabilidade", "Viabilidade", Assembly.GetExecutingAssembly().Location, typeof(ComandoViabilidade).FullName)
+            var dados = new PushButtonData("Prancheta.Viabilidade", "Viabilidade", Assembly.GetExecutingAssembly().Location, typeof(ComandoViabilidade).FullName)
             {
                 ToolTip = "Compara o que pode ser construído no lote e desenha a envoltória."
-            });
+            };
+            _viabilidade = painel.AddItem(dados) as PushButton;
+            AplicarIcone();
+#if NET8_0_OR_GREATER
+            app.ThemeChanged += AoMudarTema;
+#endif
             return Result.Succeeded;
         }
 
-        public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;
+        public Result OnShutdown(UIControlledApplication app)
+        {
+#if NET8_0_OR_GREATER
+            app.ThemeChanged -= AoMudarTema;
+#endif
+            return Result.Succeeded;
+        }
+
+#if NET8_0_OR_GREATER
+        private void AoMudarTema(object sender, ThemeChangedEventArgs e) => AplicarIcone();
+#endif
+
+        private void AplicarIcone()
+        {
+            if (_viabilidade == null) return;
+            var escuro = UIThemeManager.CurrentTheme == UITheme.Dark;
+            _viabilidade.LargeImage = Icone.Viabilidade(32, escuro);
+            _viabilidade.Image = Icone.Viabilidade(16, escuro);
+        }
     }
 
     [Transaction(TransactionMode.Manual)]

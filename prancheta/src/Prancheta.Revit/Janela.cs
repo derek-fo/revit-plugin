@@ -35,6 +35,7 @@ namespace Prancheta.Revit
             _mensagens = new Mensagens(Cidade.LerPasta(pastaCidades), Mapa.LerPasta(pastaCidades));
             var v = Assembly.GetExecutingAssembly().GetName().Version;
             Title = v != null ? $"Viabilidade {v.Major}.{v.Minor}.{v.Build}" : "Viabilidade";
+            Icon = Icone.Viabilidade(32, UIThemeManager.CurrentTheme == UITheme.Dark);
             Width = 1180; Height = 820; MinWidth = 700; MinHeight = 500;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x22, 0x29, 0x33));
