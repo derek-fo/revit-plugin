@@ -4,7 +4,7 @@ O plugin monta o quadro da prancha de situação (situação e localização), q
 
 | Item | Valor |
 |---|---|
-| Situação | Plano. Nada implementado |
+| Situação | Passos 1 e 2 prontos. Próximo: Passo 3 |
 | Data | 18/12/2026 |
 | Base | `main` (`de9d61b`): viabilidade 0.2.1 + piso acabado do térreo |
 
@@ -101,27 +101,49 @@ O cálculo já tem quase tudo. Falta organizar e acrescentar duas coisas.
 
 ## Passo 3: planos de área (substitui a hachura)
 
-### 3.1 Criar
+Revisado em 22/12/2026, depois de conferir a API do Revit 2026 e o código. Entregar em duas partes, um commit para cada.
 
-Botão **"Planos de área"** no painel "Estudos". É rodado uma vez por projeto, ou quando surge um pavimento novo.
+### 3A. Contorno no motor (`Prancheta.Regras`)
 
-1. Esquema de área próprio, **"Prancheta - Área construída"** (`AreaScheme`). Não mexer nos esquemas que o template já tenha.
-2. Lista dos níveis do projeto, com caixas de marcar. Já vêm desmarcados os que não são pavimento: calçada, platibanda, cobertura, reservatório, barrilete (pelo nome, sem acento e sem maiúsculas). O arquiteto confirma. **Área técnica coberta conta como área construída; reservatório não** (decisão do arquiteto).
-3. Para cada nível marcado sem plano: `ViewPlan.CreateAreaPlan(doc, esquema, nivel)`. O nome segue o nível: "Área - Térreo".
-4. **Contorno automático:** a API não tem o "criar contorno pelas paredes externas" da interface. O plugin calcula:
-   - paredes do nível cortadas pelo plano, dentro do lote gravado;
-   - união das pegadas das paredes no plano XY (no `Prancheta.Regras`, com Clipper2, que é C# puro);
-   - o contorno externo dessa união, pela **face externa** das paredes (decisão do arquiteto);
-   - `doc.Create.NewAreaBoundaryLine` por segmento, cada linha com a marca do plugin;
-   - `doc.Create.NewArea(vista, ponto interno)`.
-5. Pavimento sem paredes, como um subsolo só com pilares: criar o plano vazio e avisar "desenhe o contorno à mão".
+Recebe os eixos das paredes (dois pontos e espessura, em metros) e devolve os contornos externos. Não conhece o Revit.
 
-### 3.2 Ajustes do arquiteto
+1. **Pegada de cada parede:** retângulo do eixo com a espessura, **ignorando portas e janelas**. Cortar a geometria real abriria um vão em cada porta, e o contorno entraria no prédio por ele. Parede em arco chega dividida em trechos retos.
+2. **Cantos:** prolongar cada ponta em meia espessura da parede vizinha, só onde ela encontra outra parede. Sem isso falta um quadradinho em cada quina externa.
+3. **União** com Clipper2 (C# puro, licença Boost, que permite uso comercial). Fixar a versão no `.csproj`. Conferir que compila em `net48` e que a DLL vai para a pasta instalada.
+4. **Só vale contorno que fecha um espaço.** Parede solta não gera área. Furos internos são ignorados: conta a área cheia até a face externa.
+5. Prédios separados no mesmo pavimento geram um contorno cada.
+6. Frestas de até 5 cm entre paredes são fechadas. Acima disso, o contorno está aberto e vira aviso.
+7. Simplificar pontos alinhados e segmentos menores que 1 cm, que o Revit pode recusar.
 
-Os planos ficam no modelo. Sacadas, áreas técnicas e recortes são ajustados à mão, como em qualquer plano de área. **Rodar o botão de novo não refaz o contorno de um plano que já existe**, para não desfazer esses ajustes. Para refazer, só com uma opção explícita "Refazer contorno de: [nível]", que apaga apenas as linhas do plugin.
+**Testes:** retângulo com medida externa de 10 × 8 m dá 80,00 m²; o mesmo com paredes de espessuras diferentes; planta em L; paredes internas não mudam a área; parede solta é ignorada; dois blocos dão dois contornos; lado faltando dá aviso, sem área; planta girada 30° dá a mesma área.
 
-**Pronto quando:** conferir com o quadro manual de um projeto real, guardado fora do repositório; ajustar uma linha à mão e rodar de novo mantém o ajuste.
+### 3B. Botão "Planos de área" no Revit
 
+Botão no painel "Estudos", com ícone no estilo do `Icone.cs`. Abre uma janela WPF simples e modal, dentro do comando. Não precisa de React nem de `ExternalEvent`.
+
+1. **Esquema "Prancheta - Área construída".** A API **não tem** método para criar `AreaScheme`. Ordem de tentativa:
+   - usar o que já existir com esse nome;
+   - copiar um esquema do projeto com `ElementTransformUtils.CopyElement` e renomear a cópia. **Não está confirmado que o Revit aceita: testar isto primeiro**;
+   - se recusar, desfazer e explicar como criar à mão: Arquitetura → Sala e área → Cálculos de área e volume → Esquemas de área.
+   Nunca renomear nem alterar os esquemas do template.
+2. **Lista de níveis** com caixas de marcar, de baixo para cima. Desmarcados pelo nome, sem acento nem maiúsculas: calçada, passeio, terreno, platibanda, cobertura, reservatório, barrilete. Área técnica coberta fica marcada. O arquiteto confirma. Níveis que já têm plano aparecem como "já criado".
+3. **Paredes de cada nível:** as que passam pela altura de 1,50 m acima do nível. Pega paredes que atravessam vários pavimentos e deixa de fora muretas e guarda-corpos.
+   - Só as que estão dentro do lote gravado (`EstudoGravado`, `LoteMundo`, em metros), com 0,50 m de tolerância. Sem lote gravado, usar todas e avisar.
+   - Ignorar tipos com "muro" ou "divisa" no nome. Senão o muro do lote vira o contorno do térreo.
+   - Se o contorno passar de 90 % da área do lote, avisar: "confira se o muro entrou na conta".
+   - Ignorar paredes demolidas. Parede cortina entra com 10 cm quando não informar espessura.
+   - Paredes de vínculos não são lidas nesta versão. Se houver vínculo, avisar.
+4. **Criar:** `ViewPlan.CreateAreaPlan`, nome "Área - [nível]" (com sufixo se já existir), `NewAreaBoundaryLine` por segmento e `NewArea` em um ponto **garantidamente interno** (em planta L, o centro pode cair fora). Vista e linhas levam a marca do plugin em Extensible Storage.
+5. **Pilotis não conta como área construída** (decisão do arquiteto, 22/12/2026). No térreo em pilotis contam só as áreas de circulação fechadas por paredes: hall, elevador e escada. O contorno pelas paredes já dá esse resultado; não usar a laje de cima.
+6. **Sem contorno fechado:** criar o plano vazio e avisar "nenhum espaço fechado por paredes; se houver área a contar, como um subsolo só com pilares, desenhe o contorno à mão".
+7. Tudo em um `TransactionGroup`, para um único Ctrl+Z desfazer.
+8. **Relatório no fim:** a área de cada nível, lida do Revit, e os avisos. Se a área do Revit diferir da calculada em mais de 0,01 m², avisar.
+
+### 3C. Ajustes do arquiteto
+
+Sacadas e recortes são ajustados à mão, como em qualquer plano de área. **Rodar o botão de novo não toca em plano que já existe.** Para refazer há a opção "Refazer contorno", por nível e desmarcada, que apaga só as linhas do plugin e avisa antes: linha do plugin movida à mão também se perde.
+
+**Pronto quando:** as áreas conferem com o quadro manual de um projeto real, guardado fora do repositório; ajustar uma linha à mão e rodar de novo mantém o ajuste; um Ctrl+Z desfaz tudo; os esquemas do template continuam iguais.
 
 ---
 

@@ -310,5 +310,68 @@ var eOutIrr = I(Pol(0, 0, 20, 0, 20, 40, 0, 40), 22, "art126"); eOutIrr.Uso = "r
 var outIrr = Outorga.Calcular(pelotas, eOutIrr, C(eOutIrr), 9, 1000);
 Igual("lote irregular 20 × 40 dá mesma área construída na outorga", out9.AreaConstruida, outIrr.AreaConstruida, 0.01);
 
+Console.WriteLine("\nQuadro Passo 3A: contorno das paredes com Clipper2");
+ParedeEixo Pw(double x1, double y1, double x2, double y2, double esp = 0.20) =>
+    new ParedeEixo(new Ponto(x1, y1), new Ponto(x2, y2), esp);
+
+// Retângulo 10 x 8 externo (eixos deslocados meia espessura para dentro: 0,1 .. 9,9 e 0,1 .. 7,9)
+var ret10x8 = ContornoParedes.Calcular(new[] { Pw(0.1, 0.1, 9.9, 0.1), Pw(9.9, 0.1, 9.9, 7.9), Pw(9.9, 7.9, 0.1, 7.9), Pw(0.1, 7.9, 0.1, 0.1) });
+Certo("retângulo 10 × 8 gera 1 contorno de 4 vértices sem avisos", ret10x8.Contornos.Count == 1 && ret10x8.Contornos[0].Pontos.Count == 4 && ret10x8.Avisos.Count == 0);
+Igual("retângulo 10 × 8 dá 80,00 m²", 80.0, ret10x8.Contornos[0].Area, 0.01);
+
+// Espessuras diferentes: sul/norte 0,30 (meia=0,15), leste/oeste 0,15 (meia=0,075)
+var retEspDif = ContornoParedes.Calcular(new[] { Pw(0.075, 0.15, 9.925, 0.15, 0.30), Pw(9.925, 0.15, 9.925, 7.85, 0.15), Pw(9.925, 7.85, 0.075, 7.85, 0.30), Pw(0.075, 7.85, 0.075, 0.15, 0.15) });
+Igual("espessuras diferentes ainda dão 80,00 m²", 80.0, retEspDif.Contornos.Single().Area, 0.01);
+
+// Planta em L: (0,0)-(10,0)-(10,4)-(5,4)-(5,8)-(0,8) -> área = 40 + 20 = 60 m²
+var emL = ContornoParedes.Calcular(new[] {
+    Pw(0.1, 0.1, 9.9, 0.1), Pw(9.9, 0.1, 9.9, 3.9), Pw(9.9, 3.9, 4.9, 3.9),
+    Pw(4.9, 3.9, 4.9, 7.9), Pw(4.9, 7.9, 0.1, 7.9), Pw(0.1, 7.9, 0.1, 0.1)
+});
+Igual("planta em L dá 60,00 m²", 60.0, emL.Contornos.Single().Area, 0.01);
+Certo("ponto interno da planta em L cai dentro do polígono", Dentro(emL.Contornos[0].PontoInterno, emL.Contornos[0].Pontos));
+
+// Paredes internas não mudam a área
+var comInternas = ContornoParedes.Calcular(new[] {
+    Pw(0.1, 0.1, 9.9, 0.1), Pw(9.9, 0.1, 9.9, 7.9), Pw(9.9, 7.9, 0.1, 7.9), Pw(0.1, 7.9, 0.1, 0.1),
+    Pw(5.0, 0.1, 5.0, 7.9, 0.15), Pw(0.1, 4.0, 5.0, 4.0, 0.15)
+});
+Igual("paredes internas não mudam a área (80,00 m²)", 80.0, comInternas.Contornos.Single().Area, 0.01);
+
+// Parede solta é ignorada (sem área e sem aviso)
+var comSolta = ContornoParedes.Calcular(new[] {
+    Pw(0.1, 0.1, 9.9, 0.1), Pw(9.9, 0.1, 9.9, 7.9), Pw(9.9, 7.9, 0.1, 7.9), Pw(0.1, 7.9, 0.1, 0.1),
+    Pw(15.0, 0.0, 15.0, 5.0)
+});
+Certo("parede solta é ignorada", comSolta.Contornos.Count == 1 && comSolta.Avisos.Count == 0);
+
+// Dois blocos dão dois contornos
+var doisBlocos = ContornoParedes.Calcular(new[] {
+    Pw(0.1, 0.1, 4.9, 0.1), Pw(4.9, 0.1, 4.9, 3.9), Pw(4.9, 3.9, 0.1, 3.9), Pw(0.1, 3.9, 0.1, 0.1),
+    Pw(10.1, 0.1, 14.9, 0.1), Pw(14.9, 0.1, 14.9, 3.9), Pw(14.9, 3.9, 10.1, 3.9), Pw(10.1, 3.9, 10.1, 0.1)
+});
+Certo("dois blocos dão dois contornos de 20,00 m² cada", doisBlocos.Contornos.Count == 2 && Math.Abs(doisBlocos.Contornos[0].Area - 20) < 0.05 && Math.Abs(doisBlocos.Contornos[1].Area - 20) < 0.05);
+
+// Lado faltando dá aviso, sem área
+var aberto = ContornoParedes.Calcular(new[] { Pw(0.1, 0.1, 9.9, 0.1), Pw(9.9, 0.1, 9.9, 7.9), Pw(9.9, 7.9, 0.1, 7.9) });
+Certo("lado faltando dá aviso e nenhuma área", aberto.Contornos.Count == 0 && aberto.Avisos.Count > 0);
+
+// Fresta de 4 cm fecha; fresta de 8 cm dá aviso
+var fresta4 = ContornoParedes.Calcular(new[] { Pw(0.1, 0.1, 9.76, 0.1), Pw(9.9, 0.1, 9.9, 7.9), Pw(9.9, 7.9, 0.1, 7.9), Pw(0.1, 7.9, 0.1, 0.1) });
+Igual("fresta de 4 cm (<= 5 cm) fecha e dá 80,00 m²", 80.0, fresta4.Contornos.Single().Area, 0.02);
+var fresta8 = ContornoParedes.Calcular(new[] { Pw(0.1, 0.1, 9.72, 0.1), Pw(9.9, 0.1, 9.9, 7.9), Pw(9.9, 7.9, 0.1, 7.9), Pw(0.1, 7.9, 0.1, 0.1) });
+Certo("fresta de 8 cm (> 5 cm) dá aviso e nenhuma área", fresta8.Contornos.Count == 0 && fresta8.Avisos.Count > 0);
+
+// Planta girada 30° dá a mesma área
+double ang30 = 30.0 * Math.PI / 180.0, cos30 = Math.Cos(ang30), sin30 = Math.Sin(ang30);
+Ponto Girar(double x, double y) => new Ponto(x * cos30 - y * sin30, x * sin30 + y * cos30);
+var girada = ContornoParedes.Calcular(new[] {
+    new ParedeEixo(Girar(0.1, 0.1), Girar(9.9, 0.1), 0.2),
+    new ParedeEixo(Girar(9.9, 0.1), Girar(9.9, 7.9), 0.2),
+    new ParedeEixo(Girar(9.9, 7.9), Girar(0.1, 7.9), 0.2),
+    new ParedeEixo(Girar(0.1, 7.9), Girar(0.1, 0.1), 0.2),
+});
+Igual("planta girada 30° dá 80,00 m²", 80.0, girada.Contornos.Single().Area, 0.01);
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;
