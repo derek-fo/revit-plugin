@@ -306,16 +306,15 @@ function App() {
                 </tbody></table>
               </div>
             </section>
-            {outorgaRes && (
-              <details className="outorga" open={outorgaAberta} onToggle={(e) => setOutorgaAberta(e.currentTarget.open)}>
-                <summary>
-                  {!outorgaRes.aplica
-                    ? outorgaRes.motivo
-                    : outorgaRes.tetoAltura != null
+            {outorgaRes && (!outorgaRes.aplica
+              ? <div className="outorga">{outorgaRes.motivo}</div>
+              : (
+                <details className="outorga" open={outorgaAberta} onToggle={(e) => setOutorgaAberta(e.currentTarget.open)}>
+                  <summary>
+                    {outorgaRes.tetoAltura != null
                       ? `Outorga: disponível até ${num(outorgaRes.tetoAltura)} m`
                       : 'Outorga: disponível (altura livre)'}
-                </summary>
-                {outorgaRes.aplica && (
+                  </summary>
                   <div className="outorga-corpo">
                     <div className="outorga-controles">
                       <label className="campo"><span>Pavimentos</span>
@@ -349,9 +348,8 @@ function App() {
                       ))}
                     </ul>
                   </div>
-                )}
-              </details>
-            )}
+                </details>
+              ))}
             {estudo.descartados.length > 0 && <details><summary>Cenários que não entraram ({estudo.descartados.length})</summary><ul>{estudo.descartados.map((d) => <li key={d.nome}><b>{d.nome}.</b> {d.motivo}</li>)}</ul></details>}
           </>
         )}

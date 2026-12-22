@@ -203,36 +203,89 @@ namespace Prancheta.Regras
             return e.DistanciaEixo.Value <= zona.FaixaEixo.Value + Eps ? zona : cidade.Zonas.First(z => z.Id == zona.ZonaForaDaFaixa);
         }
 
-        /// <summary>Calcula a projeção (respeitando recuos, forma do lote e TO) para uma dada altura.</summary>
-        internal static (double projecao, double recuoLateralFundos, bool comporta) CalcularProjecaoParaAltura(Regime r, Entrada e, double altura, bool ativa = false)
+        internal class ResultadoProjecao
+        {
+            public bool Comporta;
+            public double ProjecaoPelosRecuos;
+            public double Projecao;
+            public double RecuoLateralFundos;
+            public Recuos Recuos;
+            public List<double> RecuosPorLado;
+            public bool Dividido;
+            public List<double> Projecoes = new List<double>();
+            public List<string> LotesExcedidos = new List<string>();
+            public List<string> Contas = new List<string>();
+            public List<Volume> Volumes = new List<Volume>();
+        }
+
+        /// <summary>Calcula os recuos, a projeção e os volumes para uma dada altura (usada no estudo principal e na outorga).</summary>
+        internal static ResultadoProjecao CalcularProjecao(Regime r, Entrada e, double altura, List<double> lotes, string arranjo, bool ativa, double cotaBase, double alturaVolume)
         {
             var R = r.FatorRecuo.HasValue ? r.FatorRecuo.Value * altura / 2 : 0;
             var temR = r.FatorRecuo.HasValue;
             var frente = ativa ? 0 : r.RecuoFrente;
+            // Lote que atravessa o quarteirão tem recuo de frente nas duas ruas.
             var fundos = e.AtravessaQuarteirao ? r.RecuoFrente : temR ? R : r.RecuoFundos;
             var lateral = temR ? R : 0;
             var secundario = temR ? R : r.RecuoSecundario;
 
+            var res = new ResultadoProjecao
+            {
+                RecuoLateralFundos = lateral,
+                Recuos = new Recuos { Frente = frente, Fundos = fundos, Esquerda = lateral, Direita = e.Esquina ? secundario : lateral }
+            };
+
             if (e.Poligono != null)
             {
                 var fundosPorLado = temR ? R : r.RecuoFundos;
-                var recuos = e.Lados.Select(t => t == "frente" ? frente : t == "fundos" ? fundosPorLado : t == "esquina" ? secundario : t == "ruaFundos" ? r.RecuoFrente : lateral).ToList();
-                var partes = Poligonos.Recuar(e.Poligono, recuos);
-                if (partes.Count == 0) return (0, lateral, false);
-                var areaTerreno = e.Testadas.Sum() * e.Profundidade;
-                var proj = Math.Min(Poligonos.Area(partes[0]), areaTerreno * r.TaxaOcupacao);
-                return (proj, lateral, proj > Eps);
+                res.RecuosPorLado = e.Lados.Select(t => t == "frente" ? frente : t == "fundos" ? fundosPorLado : t == "esquina" ? secundario : t == "ruaFundos" ? r.RecuoFrente : lateral).ToList();
+                var partes = Poligonos.Recuar(e.Poligono, res.RecuosPorLado);
+                if (partes.Count == 0) return res;
+                res.Dividido = partes.Count > 1;
+                res.ProjecaoPelosRecuos = Poligonos.Area(partes[0]);
+                var areaTerreno = lotes.Sum() * e.Profundidade;
+                res.Projecao = Math.Min(res.ProjecaoPelosRecuos, areaTerreno * r.TaxaOcupacao);
+                res.Projecoes.Add(res.Projecao);
+                res.Contas.Add("medida no formato do lote");
+                res.Volumes.Add(Caixa(partes[0], cotaBase, alturaVolume));
+                res.Comporta = true;
+                return res;
             }
 
-            var testada = e.Testadas.Sum();
             var profundidadeUtil = e.Profundidade - frente - fundos;
-            if (profundidadeUtil <= Eps) return (0, lateral, false);
-            var direita = e.Esquina ? secundario : lateral;
-            var largura = testada - lateral - direita;
-            if (largura <= Eps) return (0, lateral, false);
-            var area = testada * e.Profundidade;
-            var projRet = Math.Min(largura * profundidadeUtil, area * r.TaxaOcupacao);
-            return (projRet, lateral, projRet > Eps);
+            if (profundidadeUtil <= Eps) return res;
+
+            var x = 0.0;
+            for (var i = 0; i < lotes.Count; i++)
+            {
+                var direita = e.Esquina && i == lotes.Count - 1 ? secundario : lateral;
+                var largura = lotes[i] - lateral - direita;
+                if (largura <= Eps) return res;
+                var bruta = largura * profundidadeUtil;
+                var areaLote = lotes[i] * e.Profundidade;
+                var limiteLote = areaLote * r.TaxaOcupacao;
+                res.ProjecaoPelosRecuos += bruta;
+                res.Projecoes.Add(Math.Min(bruta, limiteLote));
+                res.Projecao += res.Projecoes[i];
+                if (arranjo == "separados" && bruta > limiteLote + 0.01)
+                {
+                    var pctLote = (bruta / areaLote * 100).ToString("0.#", Br);
+                    var maxLote = (r.TaxaOcupacao * 100).ToString("0.#", Br);
+                    res.LotesExcedidos.Add($"Lote {i + 1}: {pctLote} % (máximo {maxLote} %, reduza {N(bruta - limiteLote)} m²)");
+                }
+                res.Volumes.Add(Caixa(new List<Ponto> { new Ponto(x + lateral, frente), new Ponto(x + lateral + largura, frente), new Ponto(x + lateral + largura, frente + profundidadeUtil), new Ponto(x + lateral, frente + profundidadeUtil) }, cotaBase, alturaVolume));
+                res.Contas.Add($"{N(largura)} × {N(profundidadeUtil)}");
+                x += lotes[i];
+            }
+            res.Comporta = true;
+            return res;
+        }
+
+        /// <summary>Calcula a projeção (respeitando recuos, forma do lote e TO) para uma dada altura.</summary>
+        internal static (double projecao, double recuoLateralFundos, bool comporta) CalcularProjecaoParaAltura(Regime r, Entrada e, double altura, bool ativa = false)
+        {
+            var res = CalcularProjecao(r, e, altura, new List<double> { e.Testadas.Sum() }, "unico", ativa, 0, 0);
+            return (res.Projecao, res.RecuoLateralFundos, res.Comporta && res.Projecao > Eps);
         }
 
         private static string Sufixo(string arranjo) =>
@@ -253,15 +306,13 @@ namespace Prancheta.Regras
 
         private static Cenario Montar(Cidade cidade, Zona zona, Regime r, Entrada e, string arranjo, List<double> lotes, bool ativa)
         {
-            var R = r.FatorRecuo.HasValue ? r.FatorRecuo.Value * r.Altura / 2 : 0;
-            var temR = r.FatorRecuo.HasValue;
             var frente = ativa ? 0 : r.RecuoFrente;
-            // Lote que atravessa o quarteirão tem recuo de frente nas duas ruas.
-            var fundos = e.AtravessaQuarteirao ? r.RecuoFrente : temR ? R : r.RecuoFundos;
-            var lateral = temR ? R : 0;
-            var secundario = temR ? R : r.RecuoSecundario;
+            var (util, tolerancia) = AlturaUtil(cidade, r, e, frente);
+            var proj = CalcularProjecao(r, e, r.Altura, lotes, arranjo, ativa, e.CotaTerreo, util);
+            if (!proj.Comporta) return null;
 
-            var limites = MontarLimites(cidade, zona, r, e, frente, lateral, fundos, ativa);
+            var R = proj.RecuoLateralFundos;
+            var limites = MontarLimites(cidade, zona, r, e, frente, proj.Recuos.Esquerda, proj.Recuos.Fundos, ativa);
 
             var c = new Cenario
             {
@@ -275,56 +326,18 @@ namespace Prancheta.Regras
                 AlturaTipo = cidade.AlturaPavimento,
                 AlturaTerreo = e.Uso == "misto" || e.Uso == "comercial" ? cidade.AlturaTerreoComercial : cidade.AlturaPavimento,
                 AreaTerreno = lotes.Sum() * e.Profundidade,
-                Recuos = new Recuos { Frente = frente, Fundos = fundos, Esquerda = lateral, Direita = e.Esquina ? secundario : lateral },
+                Recuos = proj.Recuos,
+                RecuosPorLado = proj.RecuosPorLado,
+                ProjecaoPelosRecuos = proj.ProjecaoPelosRecuos,
+                Projecao = proj.Projecao,
+                Volumes = proj.Volumes,
                 Limites = limites
             };
 
-            var (util, tolerancia) = AlturaUtil(cidade, r, e, frente);
-            var contas = new List<string>();
-            var projecoes = new List<double>();
-            var lotesExcedidos = new List<string>();
-            var dividido = false;
-            if (e.Poligono != null)
-            {
-                var fundosPorLado = temR ? R : r.RecuoFundos;
-                c.RecuosPorLado = e.Lados.Select(t => t == "frente" ? frente : t == "fundos" ? fundosPorLado : t == "esquina" ? secundario : t == "ruaFundos" ? r.RecuoFrente : lateral).ToList();
-                var partes = Poligonos.Recuar(e.Poligono, c.RecuosPorLado);
-                if (partes.Count == 0) return null;
-                dividido = partes.Count > 1;
-                c.ProjecaoPelosRecuos = Poligonos.Area(partes[0]);
-                c.Projecao = Math.Min(c.ProjecaoPelosRecuos, c.AreaTerreno * r.TaxaOcupacao);
-                projecoes.Add(c.Projecao);
-                contas.Add("medida no formato do lote");
-                c.Volumes.Add(Caixa(partes[0], e.CotaTerreo, util));
-            }
-            else
-            {
-                var profundidadeUtil = e.Profundidade - frente - fundos;
-                if (profundidadeUtil <= Eps) return null;
-
-                var x = 0.0;
-                for (var i = 0; i < lotes.Count; i++)
-                {
-                    var direita = e.Esquina && i == lotes.Count - 1 ? secundario : lateral;
-                    var largura = lotes[i] - lateral - direita;
-                    if (largura <= Eps) return null;
-                    var bruta = largura * profundidadeUtil;
-                    var areaLote = lotes[i] * e.Profundidade;
-                    var limiteLote = areaLote * r.TaxaOcupacao;
-                    c.ProjecaoPelosRecuos += bruta;
-                    projecoes.Add(Math.Min(bruta, limiteLote));
-                    c.Projecao += projecoes[i];
-                    if (arranjo == "separados" && bruta > limiteLote + 0.01)
-                    {
-                        var pctLote = (bruta / areaLote * 100).ToString("0.#", Br);
-                        var maxLote = (r.TaxaOcupacao * 100).ToString("0.#", Br);
-                        lotesExcedidos.Add($"Lote {i + 1}: {pctLote} % (máximo {maxLote} %, reduza {N(bruta - limiteLote)} m²)");
-                    }
-                    c.Volumes.Add(Caixa(new List<Ponto> { new Ponto(x + lateral, frente), new Ponto(x + lateral + largura, frente), new Ponto(x + lateral + largura, frente + profundidadeUtil), new Ponto(x + lateral, frente + profundidadeUtil) }, e.CotaTerreo, util));
-                    contas.Add($"{N(largura)} × {N(profundidadeUtil)}");
-                    x += lotes[i];
-                }
-            }
+            var contas = proj.Contas;
+            var projecoes = proj.Projecoes;
+            var lotesExcedidos = proj.LotesExcedidos;
+            var dividido = proj.Dividido;
             c.LimitadoPelaTaxa = c.Projecao < c.ProjecaoPelosRecuos - 0.01;
             if (c.LimitadoPelaTaxa)
             {

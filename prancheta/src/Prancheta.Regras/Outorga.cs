@@ -44,27 +44,27 @@ namespace Prancheta.Regras
         public static ResultadoOutorga Calcular(Cidade cidade, Entrada entrada, Estudo estudo, int pavimentos, double? vt = null)
         {
             if (estudo == null || estudo.Erros.Count > 0)
-                return NaoAplica("Complete os dados do lote.");
+                return NaoAplica("Outorga: não se aplica (complete os dados do lote)");
 
             var e = Calculadora.NormalizarIrregular(entrada);
             var zona = Calculadora.ResolverZonaAplicada(cidade, e);
             if (zona == null)
-                return NaoAplica("Escolha a zona de altura do lote.");
+                return NaoAplica("Outorga: não se aplica (escolha a zona)");
 
             var regra = cidade.Outorga;
             if (regra == null || !zona.Outorga)
-                return NaoAplica("Não se aplica: zona sem outorga.");
+                return NaoAplica("Outorga: não se aplica (zona sem outorga)");
 
             var testada = e.Testadas.Sum();
             if (testada < regra.TestadaMinima.Valor - Eps)
-                return NaoAplica($"Não se aplica: testada menor que {M(regra.TestadaMinima.Valor)}.");
+                return NaoAplica($"Outorga: não se aplica (testada menor que {M(regra.TestadaMinima.Valor)})");
 
             var regimeId = zona.Regimes.LastOrDefault();
             var regime = cidade.Regimes.FirstOrDefault(r => r.Id == regimeId);
             var cenarioBase = estudo.Cenarios.FirstOrDefault(c => c.Regime == regimeId && !c.FachadaAtiva && c.Arranjo != "separados")
                            ?? estudo.Cenarios.FirstOrDefault(c => c.Regime == regimeId);
             if (regime == null || cenarioBase == null)
-                return NaoAplica("Não se aplica: o lote não atende às condições mínimas do regime da zona.");
+                return NaoAplica("Outorga: não se aplica (lote não atende ao regime da zona)");
 
             var pavMin = cenarioBase.Pavimentos;
             var altTerreo = cenarioBase.AlturaTerreo;
@@ -75,8 +75,9 @@ namespace Prancheta.Regras
 
             var pav = Math.Max(pavMin, Math.Min(pavMax, pavimentos <= 0 ? pavMin : pavimentos));
             var altura = altTerreo + (pav - 1) * altTipo;
+            var alturaRecuos = Math.Max(regime.Altura, altura);
 
-            var (projecao, recuoLatFundos, comporta) = Calculadora.CalcularProjecaoParaAltura(regime, e, altura);
+            var (projecao, recuoLatFundos, comporta) = Calculadora.CalcularProjecaoParaAltura(regime, e, alturaRecuos);
             if (!comporta || projecao <= Eps)
             {
                 return new ResultadoOutorga
@@ -136,7 +137,7 @@ namespace Prancheta.Regras
             Passo("Pavimentos", altTerreo > altTipo ? $"térreo de {M(altTerreo)} e tipo de {M(altTipo)}" : $"{M(altTipo)} de piso a piso", pav.ToString(Br), "");
             Passo("Altura computada", "", M(altura), "");
             if (regime.FatorRecuo.HasValue)
-                Passo("Recuos laterais e de fundos", $"{N(regime.FatorRecuo.Value)} × {N(altura)} / 2", M(recuoLatFundos), regime.Artigo);
+                Passo("Recuos laterais e de fundos", $"{N(regime.FatorRecuo.Value)} × {N(alturaRecuos)} / 2", M(recuoLatFundos), regime.Artigo);
             Passo("Projeção do pavimento", "", M2(projecao), "");
             Passo("Área construída", $"{N(projecao)} × {pav}", M2(areaConstruida), "");
             Passo("CA básico (20 m, 6 pav.)", $"{N(projBasica)} × {regra.PavimentosBasicos} / {N(areaTerreno)}", N4(caBasico), regra.AlturaBasica.Artigo);

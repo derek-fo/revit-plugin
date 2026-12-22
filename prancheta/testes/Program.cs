@@ -270,8 +270,12 @@ var eOut = E(new double[] { 20 }, 40, 22, "art126", "residencial");
 var estOut = C(eOut);
 Certo("aviso principal remete para seção Outorga", estOut.Avisos.Any(x => x.Texto.Contains("Veja a seção Outorga")));
 
-var out8 = Outorga.Calcular(pelotas, eOut, estOut, 8);
+var out8 = Outorga.Calcular(pelotas, eOut, estOut, 0);
+var h25Estudo = Ce(estOut, "h25-unico");
 Certo("8 pavimentos aplica na art. 126 (mínimo do regime h25)", out8.Aplica && out8.Comporta && out8.Pavimentos == 8 && out8.PavimentosMinimo == 8);
+Igual("art. 126 ponto de partida (pavimentos=0): mesma projeção de h25", h25Estudo.Projecao, out8.Projecao, 0.001);
+Igual("art. 126 ponto de partida (pavimentos=0): mesma área construída de h25", h25Estudo.AreaConstruida, out8.AreaConstruida, 0.001);
+Certo("art. 126 ponto de partida: recuo usa altura do regime (25 m -> 3,75 m)", Math.Abs(out8.RecuoLateralFundos - 3.75) < 0.001 && out8.Passos.Any(p => p.Rotulo == "Recuos laterais e de fundos" && p.Conta == "0,3 × 25 / 2"));
 Igual("CA básico (H=20 m, 462 × 6 / 800)", 3.465, out8.CaBasico, 0.0001);
 Igual("CA máximo (H=25 m, 403,125 × 8 / 800)", 4.03125, out8.CaMaximo, 0.0001);
 Igual("Índice I", 1.56625, out8.Indice, 0.0001);
@@ -283,14 +287,19 @@ Igual("9 pavimentos com Vt=1000: contrapartida = excedente × 1000 × 1,56625", 
 
 var eOut15 = E(new double[] { 15 }, 40, 22, "art126", "residencial");
 var out15 = Outorga.Calcular(pelotas, eOut15, C(eOut15), 8);
-Certo("testada 15 m não aplica", !out15.Aplica && out15.Motivo.Contains("testada"));
+Certo("testada 15 m não aplica com título exato", !out15.Aplica && out15.Motivo == "Outorga: não se aplica (testada menor que 18 m)");
 
 var eOutGeral = E(new double[] { 20 }, 40, 22, "geral", "residencial");
 var outGeral = Outorga.Calcular(pelotas, eOutGeral, C(eOutGeral), 6);
-Certo("zona geral não aplica", !outGeral.Aplica && outGeral.Motivo.Contains("zona"));
+Certo("zona geral não aplica com título exato", !outGeral.Aplica && outGeral.Motivo == "Outorga: não se aplica (zona sem outorga)");
 
 var eOut125 = E(new double[] { 20 }, 40, 22, "art125", "residencial");
-var out125 = Outorga.Calcular(pelotas, eOut125, C(eOut125), 12);
+var estOut125 = C(eOut125);
+var h20pEstudo = Ce(estOut125, "h20p-unico");
+var out125Ini = Outorga.Calcular(pelotas, eOut125, estOut125, 0);
+Igual("art. 125 ponto de partida (pavimentos=0): mesma projeção de h20p", h20pEstudo.Projecao, out125Ini.Projecao, 0.001);
+Igual("art. 125 ponto de partida (pavimentos=0): mesma área construída de h20p", h20pEstudo.AreaConstruida, out125Ini.AreaConstruida, 0.001);
+var out125 = Outorga.Calcular(pelotas, eOut125, estOut125, 12);
 Certo("art. 125 limita em 8 pavimentos (25 m)", out125.Aplica && out125.PavimentosMaximo == 8 && out125.Pavimentos == 8 && !out125.EivObrigatorio);
 
 var eOut125a = E(new double[] { 20 }, 40, 22, "art125a", "residencial");
