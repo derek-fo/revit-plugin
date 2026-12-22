@@ -11,14 +11,24 @@ namespace Prancheta.Revit
         private const int Escala = 2;
         private const double Dpi = 96.0 * Escala;
 
-        public static BitmapSource Viabilidade(int tamanho, bool escuro)
-        {
-            var visual = new DrawingVisual();
-            using (var dc = visual.RenderOpen())
+        public static BitmapSource Viabilidade(int tamanho, bool escuro) =>
+            Gerar(tamanho, dc =>
             {
                 if (tamanho <= 16) DesenharPequeno(dc, escuro);
                 else DesenharGrande(dc, escuro);
-            }
+            });
+
+        public static BitmapSource PlanosArea(int tamanho, bool escuro) =>
+            Gerar(tamanho, dc =>
+            {
+                if (tamanho <= 16) DesenharAreaPequeno(dc, escuro);
+                else DesenharAreaGrande(dc, escuro);
+            });
+
+        private static BitmapSource Gerar(int tamanho, System.Action<DrawingContext> desenhar)
+        {
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen()) desenhar(dc);
 
             var bmp = new RenderTargetBitmap(tamanho * Escala, tamanho * Escala, Dpi, Dpi, PixelFormats.Pbgra32);
             bmp.Render(visual);
@@ -34,6 +44,54 @@ namespace Prancheta.Revit
             var frame = BitmapFrame.Create(ms, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
             frame.Freeze();
             return frame;
+        }
+
+        private static void DesenharAreaGrande(DrawingContext dc, bool escuro)
+        {
+            var corPreench = Cor(0x2E, 0x84, 0xB8);
+            var corInterna = Cor(0x5C, 0xC3, 0xF2);
+            var corBorda = escuro ? Cor(0xD8, 0xE2, 0xEC) : Cor(0x1D, 0x24, 0x2E);
+            var corDivisa = escuro ? Cor(0x9A, 0xA7, 0xB8) : Cor(0x5A, 0x6B, 0x7E);
+
+            var geo = new StreamGeometry();
+            using (var g = geo.Open())
+            {
+                g.BeginFigure(new Point(5.0, 5.0), true, true);
+                g.LineTo(new Point(27.0, 5.0), true, true);
+                g.LineTo(new Point(27.0, 17.0), true, true);
+                g.LineTo(new Point(17.0, 17.0), true, true);
+                g.LineTo(new Point(17.0, 27.0), true, true);
+                g.LineTo(new Point(5.0, 27.0), true, true);
+            }
+            geo.Freeze();
+
+            var fill = new SolidColorBrush(Color.FromArgb(140, 0x2E, 0x84, 0xB8));
+            fill.Freeze();
+            dc.DrawGeometry(fill, Caneta(corPreench, 1.5), geo);
+            dc.DrawGeometry(null, Caneta(corBorda, 1.1), geo);
+            dc.DrawLine(Caneta(corDivisa, 1.0, new[] { 2.0, 2.0 }), new Point(5.0, 17.0), new Point(17.0, 17.0));
+            dc.DrawRectangle(corInterna, Caneta(corBorda, 0.8), new Rect(20.0, 20.0, 7.0, 7.0));
+        }
+
+        private static void DesenharAreaPequeno(DrawingContext dc, bool escuro)
+        {
+            var corPreench = Cor(0x2E, 0x84, 0xB8);
+            var corBorda = escuro ? Cor(0xD8, 0xE2, 0xEC) : Cor(0x1D, 0x24, 0x2E);
+            var geo = new StreamGeometry();
+            using (var g = geo.Open())
+            {
+                g.BeginFigure(new Point(2.5, 2.5), true, true);
+                g.LineTo(new Point(13.5, 2.5), true, true);
+                g.LineTo(new Point(13.5, 8.5), true, true);
+                g.LineTo(new Point(8.5, 8.5), true, true);
+                g.LineTo(new Point(8.5, 13.5), true, true);
+                g.LineTo(new Point(2.5, 13.5), true, true);
+            }
+            geo.Freeze();
+            var fill = new SolidColorBrush(Color.FromArgb(140, 0x2E, 0x84, 0xB8));
+            fill.Freeze();
+            dc.DrawGeometry(fill, Caneta(corPreench, 1.2), geo);
+            dc.DrawGeometry(null, Caneta(corBorda, 1.0), geo);
         }
 
         private static void DesenharGrande(DrawingContext dc, bool escuro)

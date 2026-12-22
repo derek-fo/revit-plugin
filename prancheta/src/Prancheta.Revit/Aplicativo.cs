@@ -17,6 +17,7 @@ namespace Prancheta.Revit
         public const string Aba = "Prancheta";
         public static string Pasta => Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         private PushButton _viabilidade;
+        private PushButton _planosArea;
 
         public Result OnStartup(UIControlledApplication app)
         {
@@ -27,6 +28,13 @@ namespace Prancheta.Revit
                 ToolTip = "Compara o que pode ser construído no lote e desenha a envoltória."
             };
             _viabilidade = painel.AddItem(dados) as PushButton;
+
+            var dadosArea = new PushButtonData("Prancheta.PlanosArea", "Planos de área", Assembly.GetExecutingAssembly().Location, typeof(ComandoPlanosArea).FullName)
+            {
+                ToolTip = "Cria planos de área pela face externa das paredes para o quadro de áreas."
+            };
+            _planosArea = painel.AddItem(dadosArea) as PushButton;
+
             AplicarIcone();
 #if NET8_0_OR_GREATER
             app.ThemeChanged += AoMudarTema;
@@ -48,10 +56,17 @@ namespace Prancheta.Revit
 
         private void AplicarIcone()
         {
-            if (_viabilidade == null) return;
             var escuro = UIThemeManager.CurrentTheme == UITheme.Dark;
-            _viabilidade.LargeImage = Icone.Viabilidade(32, escuro);
-            _viabilidade.Image = Icone.Viabilidade(16, escuro);
+            if (_viabilidade != null)
+            {
+                _viabilidade.LargeImage = Icone.Viabilidade(32, escuro);
+                _viabilidade.Image = Icone.Viabilidade(16, escuro);
+            }
+            if (_planosArea != null)
+            {
+                _planosArea.LargeImage = Icone.PlanosArea(32, escuro);
+                _planosArea.Image = Icone.PlanosArea(16, escuro);
+            }
         }
     }
 
