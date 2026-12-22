@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Entrada, Estudo, Inicio, Niveis, Observacao, ResultadoLocalizacao, Terreno } from './tipos';
+import type { Entrada, Estudo, Inicio, Niveis, Observacao, ResultadoLocalizacao, ResultadoOutorga, Terreno } from './tipos';
 import { pedir } from './ponte';
 import { ler, m2, num } from './formato';
 import { Formulario, type Campos } from './Formulario';
@@ -60,10 +60,15 @@ function App() {
   const [niveis, setNiveis] = useState<Niveis>();
   const [base, setBase] = useState('');
   const [locInfo, setLocInfo] = useState<ResultadoLocalizacao>();
+  const [outorgaAberta, setOutorgaAberta] = useState(false);
+  const [outorgaPav, setOutorgaPav] = useState<number>();
+  const [outorgaVt, setOutorgaVt] = useState('');
+  const [outorgaRes, setOutorgaRes] = useState<ResultadoOutorga>();
   const pularAutoLoc = useRef(false);
   const ultimoAutoLoc = useRef<{ zona: string; microrregiao: string; distanciaEixo: string }>({ zona: '', microrregiao: '', distanciaEixo: '' });
   const rodada = useRef(0);
   const rodadaLoc = useRef(0);
+  const rodadaOut = useRef(0);
 
   function limparAutoLoc(limparInfo: boolean) {
     if (limparInfo) setLocInfo(undefined);
@@ -150,6 +155,25 @@ function App() {
     }, 150);
     return () => clearTimeout(espera);
   }, [campos, inicio]);
+
+  useEffect(() => {
+    setOutorgaPav(undefined);
+  }, [campos.cidade, campos.zona, campos.forma, campos.testadas, campos.profundidade, campos.larguraVia, campos.distanciaEixo, campos.terreno, campos.localizacao]);
+
+  useEffect(() => {
+    if (!resultado || resultado.estudo.erros.length > 0) {
+      setOutorgaRes(undefined);
+      return;
+    }
+    const n = ++rodadaOut.current;
+    const vtNum = outorgaVt.trim() ? ler(outorgaVt) : undefined;
+    const espera = setTimeout(() => {
+      pedir<ResultadoOutorga>('outorga', { entrada: resultado.entrada, pavimentos: outorgaPav ?? 0, vt: vtNum && vtNum > 0 ? vtNum : undefined })
+        .then((r) => { if (n === rodadaOut.current) setOutorgaRes(r); })
+        .catch(() => { /* ignora erro transitório */ });
+    }, 100);
+    return () => clearTimeout(espera);
+  }, [resultado, outorgaPav, outorgaVt]);
 
   // Relê os níveis quando a janela volta a ter foco, porque o projeto aberto pode ter mudado.
   useEffect(() => {
@@ -282,6 +306,52 @@ function App() {
                 </tbody></table>
               </div>
             </section>
+            {outorgaRes && (
+              <details className="outorga" open={outorgaAberta} onToggle={(e) => setOutorgaAberta(e.currentTarget.open)}>
+                <summary>
+                  {!outorgaRes.aplica
+                    ? outorgaRes.motivo
+                    : outorgaRes.tetoAltura != null
+                      ? `Outorga: disponível até ${num(outorgaRes.tetoAltura)} m`
+                      : 'Outorga: disponível (altura livre)'}
+                </summary>
+                {outorgaRes.aplica && (
+                  <div className="outorga-corpo">
+                    <div className="outorga-controles">
+                      <label className="campo"><span>Pavimentos</span>
+                        <div className="pav-setas">
+                          <button type="button" className="secundario" aria-label="Menos um pavimento" disabled={outorgaRes.pavimentos <= outorgaRes.pavimentosMinimo} onClick={() => setOutorgaPav(Math.max(outorgaRes.pavimentosMinimo, outorgaRes.pavimentos - 1))}>−</button>
+                          <input type="number" min={outorgaRes.pavimentosMinimo} max={outorgaRes.pavimentosMaximo} value={outorgaRes.pavimentos}
+                            onChange={(e) => { const v = parseInt(e.target.value, 10); if (!Number.isNaN(v)) setOutorgaPav(Math.max(outorgaRes.pavimentosMinimo, Math.min(outorgaRes.pavimentosMaximo, v))); }} />
+                          <button type="button" className="secundario" aria-label="Mais um pavimento" disabled={outorgaRes.pavimentos >= outorgaRes.pavimentosMaximo} onClick={() => setOutorgaPav(Math.min(outorgaRes.pavimentosMaximo, outorgaRes.pavimentos + 1))}>+</button>
+                        </div>
+                        <small>De {outorgaRes.pavimentosMinimo} a {outorgaRes.pavimentosMaximo} pavimentos.</small>
+                      </label>
+                      <label className="campo"><span>Valor do m² do terreno (R$)</span>
+                        <input inputMode="decimal" placeholder="opcional" value={outorgaVt} onChange={(e) => setOutorgaVt(e.target.value)} />
+                        <small>Definido pela comissão de avaliação da prefeitura. Opcional.</small>
+                      </label>
+                    </div>
+                    {outorgaRes.observacoes.filter((o) => o.tipo === 'eiv').map((o, i) => (
+                      <p key={i} className="outorga-eiv" role="alert">{o.texto}</p>
+                    ))}
+                    {outorgaRes.comporta && (
+                      <table><tbody>
+                        {outorgaRes.passos.map((p) => <tr key={p.rotulo}><th scope="row">{p.rotulo}{p.conta && <small>{p.conta}</small>}</th><td>{p.resultado}</td></tr>)}
+                        {outorgaRes.contrapartida == null && (
+                          <tr><th scope="row">Contrapartida estimada</th><td><small>informe o valor do m² para calcular</small></td></tr>
+                        )}
+                      </tbody></table>
+                    )}
+                    <ul className="outorga-obs">
+                      {outorgaRes.observacoes.filter((o) => o.tipo !== 'eiv').map((o, i) => (
+                        <li key={i}><small>{o.texto}</small></li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </details>
+            )}
             {estudo.descartados.length > 0 && <details><summary>Cenários que não entraram ({estudo.descartados.length})</summary><ul>{estudo.descartados.map((d) => <li key={d.nome}><b>{d.nome}.</b> {d.motivo}</li>)}</ul></details>}
           </>
         )}

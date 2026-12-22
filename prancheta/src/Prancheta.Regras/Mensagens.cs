@@ -21,6 +21,13 @@ namespace Prancheta.Regras
         public string Nivel { get; set; }
     }
 
+    public class PedidoOutorga
+    {
+        public Entrada Entrada { get; set; }
+        public int Pavimentos { get; set; }
+        public double? Vt { get; set; }
+    }
+
     public class PedidoLocalizacao
     {
         public string Cidade { get; set; } = "";
@@ -72,6 +79,11 @@ namespace Prancheta.Regras
                     return Sucesso(p.Id, mapa.Localizar(cidade, parsed.lat, parsed.lon));
                 case "calcular":
                     return Sucesso(p.Id, Calcular(Dados<Entrada>(p)));
+                case "outorga":
+                    var po = Dados<PedidoOutorga>(p);
+                    var cidOut = _cidades.FirstOrDefault(c => c.Id == po.Entrada.Cidade) ?? throw new ArgumentException("Cidade não encontrada: " + po.Entrada.Cidade);
+                    var estOut = Calculadora.Calcular(cidOut, po.Entrada);
+                    return Sucesso(p.Id, Outorga.Calcular(cidOut, po.Entrada, estOut, po.Pavimentos, po.Vt));
                 default:
                     return Falha(p.Id, "Pedido desconhecido: " + p.Tipo);
             }

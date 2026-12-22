@@ -89,6 +89,15 @@ th small { display: block; } td { padding-left: 12px; } td:nth-child(2) { text-a
 .pendencias h3 { padding-bottom: 6px; border-bottom: 2px solid var(--azul); color: #d3dde8; } .pendencias .confirmar h3 { border-color: var(--alerta); color: var(--alerta); } .pendencias .ctpd h3 { border-color: var(--ctpd); color: var(--ctpd); }
 .pendencias li { margin-top: 9px; } .pendencias cite { display: block; }
 details summary { cursor: pointer; font-weight: 600; color: #d3dde8; } details li { margin-top: 6px; }
+.outorga { background: var(--folha); border: 1px solid var(--linha); padding: 14px 18px; }
+.outorga-corpo { display: grid; gap: 14px; margin-top: 14px; }
+.outorga-controles { display: grid; grid-template-columns: minmax(180px, 240px) minmax(200px, 280px); gap: 16px; align-items: start; }
+.pav-setas { display: flex; gap: 6px; align-items: stretch; }
+.pav-setas input { text-align: center; width: 72px; }
+.pav-setas .secundario { min-width: 34px; padding: 0 10px; }
+.outorga-eiv { border-left: 4px solid var(--erro); background: rgba(242, 109, 109, 0.12); color: #ffd4d4; padding: 8px 12px; font-weight: 600; }
+.outorga-obs { display: grid; gap: 4px; margin-top: 4px; }
+.outorga-obs li { margin-top: 0; }
 .vazio { background: var(--folha); border: 1px solid var(--linha); padding: 24px; } .vazio li { margin-top: 8px; }
 footer { font-size: 12px; color: var(--grafite); max-width: 95ch; }
 @media (max-width: 900px) { .detalhe { grid-template-columns: minmax(0, 1fr); } .desenho { border-right: 0; border-bottom: 1px solid var(--linha); } }
