@@ -27,6 +27,17 @@ namespace Prancheta.Regras
         public string Artigo { get; set; } = "";
     }
 
+    public class RegraOutorga
+    {
+        public Parametro TestadaMinima { get; set; }
+        public Parametro AlturaBasica { get; set; }
+        public int PavimentosBasicos { get; set; }
+        public Parametro AlturaMaxima { get; set; }
+        public int PavimentosMaximos { get; set; }
+        public Parametro LimiteEiv { get; set; }
+        public string ArtigoFormula { get; set; } = "";
+    }
+
     public class Zona
     {
         public string Id { get; set; } = "";
@@ -35,6 +46,7 @@ namespace Prancheta.Regras
         public List<string> Regimes { get; set; } = new List<string>();
         public bool FachadaAtiva { get; set; }
         public bool Outorga { get; set; }
+        public double? TetoOutorga { get; set; }
         /// <summary>Distância máxima até o eixo da avenida (m). Nulo = não se aplica.</summary>
         public double? FaixaEixo { get; set; }
         public string ZonaForaDaFaixa { get; set; }
@@ -89,6 +101,7 @@ namespace Prancheta.Regras
         public Parametro Permeabilidade { get; set; }
         public RegraBalanco Balanco { get; set; }
         public RegraElevador Elevador { get; set; }
+        public RegraOutorga Outorga { get; set; }
         public List<Zona> Zonas { get; set; } = new List<Zona>();
         public List<Regime> Regimes { get; set; } = new List<Regime>();
         public List<Exigencia> Exigencias { get; set; } = new List<Exigencia>();
@@ -123,6 +136,15 @@ namespace Prancheta.Regras
                 if (Balanco.Divisor <= 0) erros.Add("balanço: divisor inválido");
                 if (string.IsNullOrWhiteSpace(Balanco.Artigo)) erros.Add("balanço: falta o artigo");
             }
+            if (Outorga != null)
+            {
+                if (Outorga.TestadaMinima == null || Outorga.TestadaMinima.Valor <= 0 || string.IsNullOrWhiteSpace(Outorga.TestadaMinima.Artigo)) erros.Add("outorga: testada mínima inválida");
+                if (Outorga.AlturaBasica == null || Outorga.AlturaBasica.Valor <= 0 || string.IsNullOrWhiteSpace(Outorga.AlturaBasica.Artigo)) erros.Add("outorga: altura básica inválida");
+                if (Outorga.PavimentosBasicos <= 0) erros.Add("outorga: pavimentos básicos inválidos");
+                if (Outorga.AlturaMaxima == null || Outorga.AlturaMaxima.Valor <= 0 || string.IsNullOrWhiteSpace(Outorga.AlturaMaxima.Artigo)) erros.Add("outorga: altura máxima inválida");
+                if (Outorga.PavimentosMaximos < Outorga.PavimentosBasicos) erros.Add("outorga: pavimentos máximos inválidos");
+                if (Outorga.LimiteEiv == null || Outorga.LimiteEiv.Valor <= 0 || string.IsNullOrWhiteSpace(Outorga.LimiteEiv.Artigo)) erros.Add("outorga: limite de EIV inválido");
+            }
             foreach (var r in Regimes)
             {
                 if (r.Altura <= 0) erros.Add($"regime {r.Id}: falta a altura");
@@ -134,6 +156,7 @@ namespace Prancheta.Regras
             {
                 foreach (var id in z.Regimes.Where(id => Regimes.All(r => r.Id != id))) erros.Add($"zona {z.Id}: regime {id} não existe");
                 if (z.FaixaEixo.HasValue && Zonas.All(o => o.Id != z.ZonaForaDaFaixa)) erros.Add($"zona {z.Id}: falta a zona fora da faixa");
+                if (z.TetoOutorga.HasValue && z.TetoOutorga.Value <= 0) erros.Add($"zona {z.Id}: teto de outorga inválido");
             }
             var condicoes = new[] { "sempre", "recuoFrente", "fachadaAtiva", "aeroporto", "patrimonio" };
             foreach (var e in Exigencias)

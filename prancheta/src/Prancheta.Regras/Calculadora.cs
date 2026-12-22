@@ -51,7 +51,7 @@ namespace Prancheta.Regras
             }
 
             if (zona.Outorga && e.Testadas.Sum() >= 18 - Eps)
-                estudo.Avisos.Add(Obs("confirmar", "A testada permite estudar altura maior com outorga onerosa. Este plugin ainda não calcula a outorga.", "Plano Diretor, arts. 130 a 135"));
+                estudo.Avisos.Add(Obs("confirmar", "A testada permite estudar altura maior com outorga onerosa. Veja a seção Outorga.", "Plano Diretor, arts. 130 a 135"));
 
             estudo.Cenarios = estudo.Cenarios.OrderByDescending(c => c.AreaConstruida).ToList();
             return estudo;
@@ -172,6 +172,67 @@ namespace Prancheta.Regras
                     estudo.Descartados.Add(new Descartado { Nome = ativa.Nome, Motivo = "Permitida, mas não aumenta a área: a taxa de ocupação já é o limite.", Artigo = cidade.ViaFachadaAtiva.Artigo });
                 else estudo.Cenarios.Add(ativa);
             }
+        }
+
+        internal static Entrada NormalizarIrregular(Entrada e)
+        {
+            if (e.Poligono == null) return e;
+            var p = e.Poligono;
+            var frentes = Enumerable.Range(0, p.Count).Where(i => e.Lados[i] == "frente").ToList();
+            var testada = frentes.Sum(i => Poligonos.Lado(p, i));
+            if (frentes.Count > 1)
+            {
+                var pontas = frentes.SelectMany(i => new[] { p[i], p[(i + 1) % p.Count] }).ToList();
+                var reta = pontas.Max(a => pontas.Max(b => Poligonos.Distancia(a, b)));
+                testada = Math.Min(testada, reta);
+            }
+            return new Entrada
+            {
+                Cidade = e.Cidade, Zona = e.Zona, LarguraVia = e.LarguraVia, DistanciaEixo = e.DistanciaEixo, CotaTerreo = e.CotaTerreo,
+                AreaTerrenoRI = e.AreaTerrenoRI, Microrregiao = e.Microrregiao, Uso = e.Uso,
+                Aeroporto = e.Aeroporto, Patrimonio = e.Patrimonio, Poligono = p, Lados = e.Lados, Marcacao = e.Marcacao,
+                Testadas = new List<double> { testada }, Profundidade = Poligonos.Area(p) / testada,
+                Esquina = e.Lados.Contains("esquina"), AtravessaQuarteirao = e.Lados.Contains("ruaFundos")
+            };
+        }
+
+        internal static Zona ResolverZonaAplicada(Cidade cidade, Entrada e)
+        {
+            var zona = cidade.Zonas.FirstOrDefault(z => z.Id == e.Zona);
+            if (zona == null || !zona.FaixaEixo.HasValue || !e.DistanciaEixo.HasValue) return zona;
+            return e.DistanciaEixo.Value <= zona.FaixaEixo.Value + Eps ? zona : cidade.Zonas.First(z => z.Id == zona.ZonaForaDaFaixa);
+        }
+
+        /// <summary>Calcula a projeção (respeitando recuos, forma do lote e TO) para uma dada altura.</summary>
+        internal static (double projecao, double recuoLateralFundos, bool comporta) CalcularProjecaoParaAltura(Regime r, Entrada e, double altura, bool ativa = false)
+        {
+            var R = r.FatorRecuo.HasValue ? r.FatorRecuo.Value * altura / 2 : 0;
+            var temR = r.FatorRecuo.HasValue;
+            var frente = ativa ? 0 : r.RecuoFrente;
+            var fundos = e.AtravessaQuarteirao ? r.RecuoFrente : temR ? R : r.RecuoFundos;
+            var lateral = temR ? R : 0;
+            var secundario = temR ? R : r.RecuoSecundario;
+
+            if (e.Poligono != null)
+            {
+                var fundosPorLado = temR ? R : r.RecuoFundos;
+                var recuos = e.Lados.Select(t => t == "frente" ? frente : t == "fundos" ? fundosPorLado : t == "esquina" ? secundario : t == "ruaFundos" ? r.RecuoFrente : lateral).ToList();
+                var partes = Poligonos.Recuar(e.Poligono, recuos);
+                if (partes.Count == 0) return (0, lateral, false);
+                var areaTerreno = e.Testadas.Sum() * e.Profundidade;
+                var proj = Math.Min(Poligonos.Area(partes[0]), areaTerreno * r.TaxaOcupacao);
+                return (proj, lateral, proj > Eps);
+            }
+
+            var testada = e.Testadas.Sum();
+            var profundidadeUtil = e.Profundidade - frente - fundos;
+            if (profundidadeUtil <= Eps) return (0, lateral, false);
+            var direita = e.Esquina ? secundario : lateral;
+            var largura = testada - lateral - direita;
+            if (largura <= Eps) return (0, lateral, false);
+            var area = testada * e.Profundidade;
+            var projRet = Math.Min(largura * profundidadeUtil, area * r.TaxaOcupacao);
+            return (projRet, lateral, projRet > Eps);
         }
 
         private static string Sufixo(string arranjo) =>

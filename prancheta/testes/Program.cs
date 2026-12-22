@@ -265,5 +265,41 @@ var msgsSemMapa = new Mensagens(new List<Cidade> { Cidade.Ler(json) }, mapas);
 var iniciarSemMapa = msgsSemMapa.Responder(new Pedido { Id = 1, Tipo = "iniciar" }, false);
 Certo("cidade sem mapa informa temMapa:false", iniciarSemMapa.Contains("\"temMapa\":false"));
 
+Console.WriteLine("\nOutorga Passo 1: cálculo no motor (20 × 40 m, 800 m², art. 126)");
+var eOut = E(new double[] { 20 }, 40, 22, "art126", "residencial");
+var estOut = C(eOut);
+Certo("aviso principal remete para seção Outorga", estOut.Avisos.Any(x => x.Texto.Contains("Veja a seção Outorga")));
+
+var out8 = Outorga.Calcular(pelotas, eOut, estOut, 8);
+Certo("8 pavimentos aplica na art. 126 (mínimo do regime h25)", out8.Aplica && out8.Comporta && out8.Pavimentos == 8 && out8.PavimentosMinimo == 8);
+Igual("CA básico (H=20 m, 462 × 6 / 800)", 3.465, out8.CaBasico, 0.0001);
+Igual("CA máximo (H=25 m, 403,125 × 8 / 800)", 4.03125, out8.CaMaximo, 0.0001);
+Igual("Índice I", 1.56625, out8.Indice, 0.0001);
+
+var out9 = Outorga.Calcular(pelotas, eOut, estOut, 9, 1000);
+Igual("9 pavimentos: altura 27 m", 27.0, out9.Altura, 0.001);
+Certo("9 pavimentos acima de 25 m exige EIV", out9.EivObrigatorio && out9.Observacoes.Any(x => x.Tipo == "eiv"));
+Igual("9 pavimentos com Vt=1000: contrapartida = excedente × 1000 × 1,56625", out9.AreaExcedente * 1000 * 1.56625, out9.Contrapartida ?? 0, 0.01);
+
+var eOut15 = E(new double[] { 15 }, 40, 22, "art126", "residencial");
+var out15 = Outorga.Calcular(pelotas, eOut15, C(eOut15), 8);
+Certo("testada 15 m não aplica", !out15.Aplica && out15.Motivo.Contains("testada"));
+
+var eOutGeral = E(new double[] { 20 }, 40, 22, "geral", "residencial");
+var outGeral = Outorga.Calcular(pelotas, eOutGeral, C(eOutGeral), 6);
+Certo("zona geral não aplica", !outGeral.Aplica && outGeral.Motivo.Contains("zona"));
+
+var eOut125 = E(new double[] { 20 }, 40, 22, "art125", "residencial");
+var out125 = Outorga.Calcular(pelotas, eOut125, C(eOut125), 12);
+Certo("art. 125 limita em 8 pavimentos (25 m)", out125.Aplica && out125.PavimentosMaximo == 8 && out125.Pavimentos == 8 && !out125.EivObrigatorio);
+
+var eOut125a = E(new double[] { 20 }, 40, 22, "art125a", "residencial");
+var out125a = Outorga.Calcular(pelotas, eOut125a, C(eOut125a), 8);
+Certo("art. 125-A inclui observação de confirmar na lei", out125a.Aplica && out125a.Observacoes.Any(x => x.Texto.Contains("125-A")));
+
+var eOutIrr = I(Pol(0, 0, 20, 0, 20, 40, 0, 40), 22, "art126"); eOutIrr.Uso = "residencial";
+var outIrr = Outorga.Calcular(pelotas, eOutIrr, C(eOutIrr), 9, 1000);
+Igual("lote irregular 20 × 40 dá mesma área construída na outorga", out9.AreaConstruida, outIrr.AreaConstruida, 0.01);
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

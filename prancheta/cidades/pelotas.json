@@ -12,10 +12,19 @@
   "permeabilidade": { "valor": 0.20, "artigo": "Código de Obras, art. 21" },
   "balanco": { "divisor": 20, "artigo": "Código de Obras, art. 132" },
   "elevador": { "pavimentosHabitacao": 4, "desnivelOutrosUsos": 15, "artigo": "Código de Obras, arts. 236 a 239" },
+  "outorga": {
+    "testadaMinima": { "valor": 18, "artigo": "Plano Diretor, arts. 130 a 135" },
+    "alturaBasica": { "valor": 20, "artigo": "Plano Diretor, arts. 125 e 132" },
+    "pavimentosBasicos": 6,
+    "alturaMaxima": { "valor": 25, "artigo": "Plano Diretor, art. 132" },
+    "pavimentosMaximos": 8,
+    "limiteEiv": { "valor": 25, "artigo": "Plano Diretor, art. 126" },
+    "artigoFormula": "Plano Diretor, arts. 130 a 135"
+  },
   "zonas": [
     { "id": "geral", "nome": "Regra geral (branco no U14)", "regimes": ["h10", "h13"], "fachadaAtiva": true },
-    { "id": "art125", "nome": "Poligonais do art. 125 (laranja no U14)", "regimes": ["h10", "h13", "h20p"], "fachadaAtiva": true, "outorga": true },
-    { "id": "art125a", "nome": "Vias do art. 125-A (até 20 m)", "regimes": ["h10", "h13", "h20a"], "fachadaAtiva": true, "outorga": true, "faixaEixo": 100, "zonaForaDaFaixa": "geral" },
+    { "id": "art125", "nome": "Poligonais do art. 125 (laranja no U14)", "regimes": ["h10", "h13", "h20p"], "fachadaAtiva": true, "outorga": true, "tetoOutorga": 25 },
+    { "id": "art125a", "nome": "Vias do art. 125-A (até 20 m)", "regimes": ["h10", "h13", "h20a"], "fachadaAtiva": true, "outorga": true, "tetoOutorga": 25, "faixaEixo": 100, "zonaForaDaFaixa": "geral" },
     { "id": "art126", "nome": "Avenidas do art. 126 (até 25 m)", "regimes": ["h10", "h13", "h25"], "fachadaAtiva": true, "outorga": true, "faixaEixo": 100, "zonaForaDaFaixa": "geral" },
     { "id": "laranjal", "nome": "Laranjal", "regimes": ["h7"], "fachadaAtiva": false },
     { "id": "laranjal_av", "nome": "Laranjal, avenidas da linha vermelha do U14", "regimes": ["h7", "h13"], "fachadaAtiva": false },
