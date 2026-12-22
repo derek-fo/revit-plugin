@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Compile com: dotnet build -p:RevitAno=2026   (ou use o instalar.bat) -->
   <PropertyGroup>
+    <Version>0.3.0</Version>
     <RevitAno Condition="'$(RevitAno)' == ''">2026</RevitAno>
     <RevitPasta Condition="'$(RevitPasta)' == ''">C:\Program Files\Autodesk\Revit $(RevitAno)</RevitPasta>
     <!-- RevitNet vem do instalador (48, 8 ou 10). Sem ele, usa o padrão do ano. O Revit 2026.5 passou para o .NET 10. -->

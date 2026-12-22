@@ -1,29 +1,57 @@
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Entrada, Estudo, Inicio, Niveis, Observacao, Terreno, Tipo } from './tipos';
+import type { Entrada, Estudo, Inicio, Niveis, Observacao, ResultadoLocalizacao, Terreno } from './tipos';
 import { pedir } from './ponte';
 import { ler, m2, num } from './formato';
 import { Formulario, type Campos } from './Formulario';
 import { Elevacao, Planta } from './Desenhos';
 import './estilo.css';
 
-const CHAVE = 'prancheta.viabilidade';
-const PADRAO: Campos = { forma: 'retangular', cidade: 'pelotas', zona: 'geral', testadas: ['15'], profundidade: '30', larguraVia: '16', distanciaEixo: '', cotaTerreo: '0', uso: 'multifamiliar', esquina: false, atravessaQuarteirao: false, aeroporto: false, patrimonio: false };
-const GRUPOS: [Tipo, string][] = [['lei', 'A lei garante ou exige'], ['ctpd', 'Depende de análise da prefeitura'], ['confirmar', 'Falta confirmar']];
+const PADRAO: Campos = { forma: 'retangular', cidade: 'pelotas', zona: '', testadas: [''], profundidade: '', larguraVia: '', distanciaEixo: '', cotaTerreo: '0', areaTerrenoRI: '', microrregiao: '', localizacao: '', uso: 'residencial', esquina: false, atravessaQuarteirao: false, aeroporto: false, patrimonio: false };
 
-function lembrar(): Campos { try { return { ...PADRAO, ...JSON.parse(localStorage.getItem(CHAVE) ?? '{}') }; } catch { return PADRAO; } }
-const paraEntrada = ({ forma, terreno, ...c }: Campos): Entrada => ({
-  ...c, ...(forma === 'irregular' ? { poligono: [], ...terreno } : {}), testadas: c.testadas.map(ler), profundidade: ler(c.profundidade), larguraVia: ler(c.larguraVia), cotaTerreo: ler(c.cotaTerreo),
+const paraNumeroTexto = (v?: number | null) => (v == null || Number.isNaN(v) ? '' : String(v).replace('.', ','));
+
+const paraEntrada = ({ forma, terreno, marcacao, ...c }: Campos): Entrada => ({
+  ...c, ...(forma === 'irregular' ? { poligono: [], ...terreno } : { marcacao }), testadas: c.testadas.map(ler), profundidade: ler(c.profundidade), larguraVia: ler(c.larguraVia), cotaTerreo: ler(c.cotaTerreo),
   distanciaEixo: c.distanciaEixo.trim() ? ler(c.distanciaEixo) : undefined,
+  areaTerrenoRI: c.areaTerrenoRI.trim() ? ler(c.areaTerrenoRI) : undefined,
+  microrregiao: c.microrregiao.trim() || undefined,
 });
 
+function entradaParaCampos(e: Entrada, marcacao: string): Campos {
+  const irregular = Boolean(e.poligono && e.poligono.length > 0);
+  return {
+    forma: irregular ? 'irregular' : 'retangular',
+    terreno: irregular ? { marcacao, poligono: e.poligono!, lados: e.lados ?? [] } : undefined,
+    marcacao: irregular ? undefined : marcacao || undefined,
+    cidade: e.cidade || 'pelotas',
+    zona: e.zona || '',
+    testadas: e.testadas && e.testadas.length > 0 ? e.testadas.map((t) => paraNumeroTexto(t)) : [''],
+    profundidade: paraNumeroTexto(e.profundidade),
+    larguraVia: paraNumeroTexto(e.larguraVia),
+    distanciaEixo: paraNumeroTexto(e.distanciaEixo),
+    cotaTerreo: paraNumeroTexto(e.cotaTerreo ?? 0) || '0',
+    areaTerrenoRI: paraNumeroTexto(e.areaTerrenoRI),
+    microrregiao: e.microrregiao ?? '',
+    localizacao: e.localizacao ?? (e.latitude != null && e.longitude != null ? `${e.latitude}, ${e.longitude}` : ''),
+    latitude: e.latitude,
+    longitude: e.longitude,
+    uso: e.uso === 'multifamiliar' ? 'residencial' : (e.uso || 'residencial'),
+    esquina: Boolean(e.esquina),
+    atravessaQuarteirao: Boolean(e.atravessaQuarteirao),
+    aeroporto: Boolean(e.aeroporto),
+    patrimonio: Boolean(e.patrimonio),
+  };
+}
+
 function Lista({ itens }: { itens: Observacao[] }) {
-  return <ul>{itens.map((o, i) => <li key={i}>{o.texto} {o.artigo && <cite>{o.artigo}</cite>}</li>)}</ul>;
+  return <ul>{itens.map((o, i) => <li key={i}>{o.texto}</li>)}</ul>;
 }
 
 function App() {
   const [inicio, setInicio] = useState<Inicio>();
-  const [campos, setCampos] = useState(lembrar);
+  const [campos, setCampos] = useState<Campos>(PADRAO);
+  const [tocou, setTocou] = useState(false);
   const [resultado, setResultado] = useState<{ entrada: Entrada; estudo: Estudo }>();
   const [escolhido, setEscolhido] = useState<string>();
   const [falha, setFalha] = useState<string>();
@@ -31,14 +59,30 @@ function App() {
   const [marcacao, setMarcacao] = useState<{ ocupado: boolean; erro?: string }>({ ocupado: false });
   const [niveis, setNiveis] = useState<Niveis>();
   const [base, setBase] = useState('');
+  const [locInfo, setLocInfo] = useState<ResultadoLocalizacao>();
+  const pularAutoLoc = useRef(false);
+  const ultimoAutoLoc = useRef<{ zona: string; microrregiao: string; distanciaEixo: string }>({ zona: '', microrregiao: '', distanciaEixo: '' });
   const rodada = useRef(0);
+  const rodadaLoc = useRef(0);
+
+  function limparAutoLoc(limparInfo: boolean) {
+    if (limparInfo) setLocInfo(undefined);
+    setCampos((c) => {
+      const ant = ultimoAutoLoc.current;
+      const proxZona = c.zona === ant.zona ? '' : c.zona;
+      const proxMicro = c.microrregiao === ant.microrregiao ? '' : c.microrregiao;
+      const proxDist = c.distanciaEixo === ant.distanciaEixo ? '' : c.distanciaEixo;
+      ultimoAutoLoc.current = { zona: '', microrregiao: '', distanciaEixo: '' };
+      return { ...c, latitude: undefined, longitude: undefined, aeroporto: false, patrimonio: false, zona: proxZona, microrregiao: proxMicro, distanciaEixo: proxDist };
+    });
+  }
 
   useEffect(() => {
+    try { localStorage.removeItem('prancheta.viabilidade'); } catch { /* sem armazenamento */ }
     pedir<Inicio>('iniciar').then((i) => {
-      // O que foi lembrado pode ser de uma cidade ou zona que não existe mais.
       setCampos((c) => {
         const cidade = i.cidades.find((x) => x.id === c.cidade) ?? i.cidades[0];
-        return { ...c, cidade: cidade.id, zona: cidade.zonas.some((z) => z.id === c.zona) ? c.zona : cidade.zonas[0].id };
+        return { ...c, cidade: cidade.id, zona: cidade.zonas.some((z) => z.id === c.zona) ? c.zona : '' };
       });
       setInicio(i);
     }).catch((e: Error) => setFalha(e.message));
@@ -46,7 +90,57 @@ function App() {
 
   useEffect(() => {
     if (!inicio) return;
-    try { localStorage.setItem(CHAVE, JSON.stringify(campos)); } catch { /* sem armazenamento */ }
+    const cidade = inicio.cidades.find((c) => c.id === campos.cidade);
+    if (!cidade?.temMapa || !campos.localizacao.trim()) {
+      limparAutoLoc(true);
+      return;
+    }
+    const n = ++rodadaLoc.current;
+    const espera = setTimeout(() => {
+      pedir<ResultadoLocalizacao>('localizar', { cidade: campos.cidade, texto: campos.localizacao })
+        .then((r) => {
+          if (n !== rodadaLoc.current) return;
+          setLocInfo(r);
+          if (pularAutoLoc.current) {
+            pularAutoLoc.current = false;
+            return;
+          }
+          if (!r.ok) {
+            limparAutoLoc(false);
+            return;
+          }
+          setCampos((c) => {
+            const ant = ultimoAutoLoc.current;
+            const novaZona = r.naoCalculada ? '' : (r.zona || '');
+            const novaMicro = r.microrregiao || '';
+            const novaDist = r.distanciaEixo != null ? paraNumeroTexto(r.distanciaEixo) : '';
+            const zona = (c.zona === ant.zona || c.zona === '') ? novaZona : c.zona;
+            const microrregiao = (c.microrregiao === ant.microrregiao || c.microrregiao === '') ? novaMicro : c.microrregiao;
+            const distanciaEixo = (c.distanciaEixo === ant.distanciaEixo || c.distanciaEixo === '') ? novaDist : c.distanciaEixo;
+            ultimoAutoLoc.current = {
+              zona: zona === novaZona ? novaZona : '',
+              microrregiao: microrregiao === novaMicro ? novaMicro : '',
+              distanciaEixo: distanciaEixo === novaDist ? novaDist : '',
+            };
+            return {
+              ...c,
+              latitude: r.latitude,
+              longitude: r.longitude,
+              microrregiao,
+              distanciaEixo,
+              zona,
+              aeroporto: r.aeroporto,
+              patrimonio: r.patrimonio,
+            };
+          });
+        })
+        .catch(() => { /* ignora erro transitório */ });
+    }, 250);
+    return () => clearTimeout(espera);
+  }, [campos.localizacao, campos.cidade, inicio]);
+
+  useEffect(() => {
+    if (!inicio) return;
     const n = ++rodada.current;
     const espera = setTimeout(() => {
       const entrada = paraEntrada(campos);
@@ -75,29 +169,77 @@ function App() {
   const cidade = inicio.cidades.find((c) => c.id === campos.cidade) ?? inicio.cidades[0];
 
   async function marcar() {
+    setTocou(true);
     setMarcacao({ ocupado: true });
     try {
       const terreno = await pedir<Terreno>('marcar');
-      setCampos((c) => ({ ...c, terreno }));
+      setCampos((c) => ({ ...c, terreno, marcacao: undefined }));
       setMarcacao({ ocupado: false });
     } catch (e) { setMarcacao({ ocupado: false, erro: (e as Error).message }); }
   }
 
+  async function continuar() {
+    try {
+      const r = await pedir<{ entrada: Entrada; cenarioId?: string; marcacao?: string }>('continuar');
+      const temCoord = r.entrada.latitude != null && r.entrada.longitude != null;
+      ultimoAutoLoc.current = temCoord
+        ? {
+            zona: r.entrada.zona || '',
+            microrregiao: r.entrada.microrregiao ?? '',
+            distanciaEixo: paraNumeroTexto(r.entrada.distanciaEixo),
+          }
+        : { zona: '', microrregiao: '', distanciaEixo: '' };
+      if (r.entrada.localizacao || temCoord)
+        pularAutoLoc.current = true;
+      setCampos(entradaParaCampos(r.entrada, r.marcacao ?? ''));
+      setEscolhido(r.cenarioId || undefined);
+      setTocou(true);
+      setDesenho({ ocupado: false });
+    } catch (e) { setFalha((e as Error).message); }
+  }
+
+  function abrirMaps() {
+    if (inicio?.noRevit) pedir('abrir_maps').catch(() => {});
+    else window.open('https://www.google.com/maps/@-31.7654,-52.3376,13z', '_blank');
+  }
+
   async function desenhar() {
     if (!resultado || !cenario) return;
-    setDesenho({ ocupado: true, texto: campos.forma === 'irregular' ? 'Desenhando no terreno marcado…' : 'No Revit, clique no canto esquerdo e depois no canto direito da frente do lote, visto da rua.' });
+    const jaMarcado = campos.forma === 'irregular' || Boolean(campos.marcacao);
+    setDesenho({ ocupado: true, texto: jaMarcado ? 'Desenhando no terreno marcado…' : 'No Revit, clique no canto esquerdo e depois no canto direito da frente do lote, visto da rua.' });
     try {
       const r = await pedir<{ mensagem: string }>('desenhar', { entrada: resultado.entrada, cenarioId: cenario.id, nivel: base });
       setDesenho({ ocupado: false, texto: r.mensagem });
+      pedir<Niveis>('niveis').then((n) => setNiveis(n)).catch(() => {});
     } catch (e) { setDesenho({ ocupado: false, texto: (e as Error).message, erro: true }); }
+  }
+
+  function atualizarCampos(parcial: Partial<Campos>) {
+    setTocou(true);
+    setCampos((a) => ({
+      ...a,
+      ...parcial,
+      ...(parcial.localizacao !== undefined && !parcial.localizacao.trim() ? { latitude: undefined, longitude: undefined, aeroporto: false, patrimonio: false } : {}),
+      ...(parcial.forma !== undefined && parcial.forma !== a.forma ? { marcacao: undefined } : {}),
+    }));
   }
 
   return (
     <div className="janela">
-      <aside><h1>Viabilidade</h1><Formulario campos={campos} mudar={(c) => setCampos((a) => ({ ...a, ...c }))} cidades={inicio.cidades} marcar={{ noRevit: inicio.noRevit, ...marcacao, iniciar: marcar }} /></aside>
+      <aside><h1>Viabilidade</h1><Formulario campos={campos} mudar={atualizarCampos} cidades={inicio.cidades} marcar={{ noRevit: inicio.noRevit, ...marcacao, iniciar: marcar }} localizacao={locInfo} abrirMaps={abrirMaps} /></aside>
       <main>
+        {niveis?.estudoGravado && (
+          <div className="continuar">
+            <div>
+              <strong>Estudo gravado neste projeto:</strong> {niveis.estudoGravado.regime} ({niveis.estudoGravado.data})
+            </div>
+            <button type="button" className="secundario" onClick={continuar}>Continuar o estudo deste projeto</button>
+          </div>
+        )}
         {falha && <p className="erro" role="alert">{falha}</p>}
-        {estudo && estudo.erros.length > 0 && <div className="vazio"><h2>Complete os dados do lote</h2><ul>{estudo.erros.map((e) => <li key={e}>{e}</li>)}</ul></div>}
+        {estudo && estudo.erros.length > 0 && (tocou
+          ? <div className="vazio"><h2>Complete os dados do lote</h2><ul>{estudo.erros.map((e) => <li key={e}>{e}</li>)}</ul></div>
+          : <div className="vazio"><h2>Informe a localização e as medidas do lote</h2></div>)}
         {estudo && estudo.erros.length === 0 && !cenario && <div className="vazio"><h2>Nenhum cenário cabe neste lote</h2><ul>{estudo.descartados.map((d) => <li key={d.nome}>{d.nome}: {d.motivo}</li>)}</ul></div>}
         {resultado && estudo && cenario && (
           <>
@@ -115,12 +257,12 @@ function App() {
             <section className="detalhe">
               <div className="desenho">
                 <Planta c={cenario} entrada={resultado.entrada} />
-                {cenario.limitadoPelaTaxa && <p>O prédio pode ocupar até {m2(cenario.projecao)} da área colorida, por causa da taxa de ocupação.</p>}
               </div>
               <div className="contas">
                 <header>
                   <h2>{cenario.nome}</h2>
                   <p>{cenario.pavimentos} pavimentos, {m2(cenario.areaConstruida)} construídos, índice {num(cenario.indice)}</p>
+                  {cenario.avisoTaxaOcupacao && <p className="erro" role="alert">{cenario.avisoTaxaOcupacao}</p>}
                   {inicio.noRevit && (
                     <div className="desenhar">
                       <label className="campo"><span>Nível da calçada</span>
@@ -136,14 +278,11 @@ function App() {
                   {desenho.texto && <p role="status" className={desenho.erro ? 'erro' : 'status'}>{desenho.texto}</p>}
                 </header>
                 <table><tbody>
-                  {cenario.passos.map((p) => <tr key={p.rotulo}><th scope="row">{p.rotulo}{p.conta && <small>{p.conta}</small>}</th><td>{p.resultado}</td><td><cite>{p.artigo}</cite></td></tr>)}
+                  {cenario.passos.map((p) => <tr key={p.rotulo}><th scope="row">{p.rotulo}{p.conta && <small>{p.conta}</small>}</th><td>{p.resultado}</td></tr>)}
                 </tbody></table>
               </div>
             </section>
-            <section className="pendencias">
-              {GRUPOS.map(([tipo, titulo]) => { const itens = cenario.observacoes.filter((o) => o.tipo === tipo); return itens.length > 0 && <div key={tipo} className={tipo}><h3>{titulo}</h3><Lista itens={itens} /></div>; })}
-            </section>
-            {estudo.descartados.length > 0 && <details><summary>Cenários que não entraram ({estudo.descartados.length})</summary><ul>{estudo.descartados.map((d) => <li key={d.nome}><b>{d.nome}.</b> {d.motivo} <cite>{d.artigo}</cite></li>)}</ul></details>}
+            {estudo.descartados.length > 0 && <details><summary>Cenários que não entraram ({estudo.descartados.length})</summary><ul>{estudo.descartados.map((d) => <li key={d.nome}><b>{d.nome}.</b> {d.motivo}</li>)}</ul></details>}
           </>
         )}
         <footer>{cidade.fonte}. {cidade.aviso} A área construída não é área privativa: inclui paredes, circulação e áreas técnicas.</footer>

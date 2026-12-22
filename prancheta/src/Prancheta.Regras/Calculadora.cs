@@ -17,7 +17,9 @@ namespace Prancheta.Regras
 
         private static string M(double v) => v.ToString("#,0.##", Br) + " m";
         private static string M2(double v) => v.ToString("#,0", Br) + " m²";
+        private static string M2Dec(double v) => v.ToString("#,0.00", Br) + " m²";
         private static string N(double v) => v.ToString("#,0.##", Br);
+        private static string N2(double v) => v.ToString("#,0.00", Br);
 
         public static Estudo Calcular(Cidade cidade, Entrada e)
         {
@@ -31,6 +33,12 @@ namespace Prancheta.Regras
             estudo.ZonaAplicada = zona.Nome;
             estudo.Testada = e.Testadas.Sum();
             estudo.AreaTerreno = e.Testadas.Sum() * e.Profundidade;
+            if (e.AreaTerrenoRI.HasValue && estudo.AreaTerreno > Eps)
+            {
+                var diff = Math.Abs(e.AreaTerrenoRI.Value - estudo.AreaTerreno) / estudo.AreaTerreno;
+                if (diff > 0.01 + Eps)
+                    estudo.Avisos.Add(Obs("confirmar", $"A área da matrícula ({M2Dec(e.AreaTerrenoRI.Value)}) difere em {diff * 100:0.#}% da área {(e.Poligono != null ? "marcada" : "calculada")} ({M2Dec(estudo.AreaTerreno)}). O quadro de áreas usará a área da matrícula.", ""));
+            }
 
             if (e.Testadas.Count == 1)
             {
@@ -58,9 +66,11 @@ namespace Prancheta.Regras
             if (e.Poligono == null && !Positivo(e.Profundidade)) erros.Add("Informe a profundidade do lote, em metros.");
             if (!Positivo(e.LarguraVia)) erros.Add("Informe a largura da rua, de muro a muro.");
             if (e.DistanciaEixo < 0) erros.Add("A distância até o eixo da avenida não pode ser negativa.");
+            if (e.AreaTerrenoRI.HasValue && !Positivo(e.AreaTerrenoRI.Value))
+                erros.Add("A área do terreno (R.I.) deve ser maior que zero.");
             if (double.IsNaN(e.CotaTerreo) || Math.Abs(e.CotaTerreo) > CotaTerreoMaxima + Eps)
                 erros.Add($"O piso acabado do térreo deve ficar entre {M(-CotaTerreoMaxima)} e {M(CotaTerreoMaxima)} da calçada.");
-            if (!new[] { "unifamiliar", "multifamiliar", "misto", "comercial" }.Contains(e.Uso)) erros.Add("Escolha o uso do prédio.");
+            if (!new[] { "unifamiliar", "multifamiliar", "residencial", "misto", "misto_geral", "comercial" }.Contains(e.Uso)) erros.Add("Escolha o uso do prédio.");
         }
 
         private static readonly string[] TiposDeLado = { "frente", "lateral", "fundos", "esquina", "ruaFundos" };
@@ -98,8 +108,9 @@ namespace Prancheta.Regras
             estudo.Avisos.Add(Obs("confirmar", "O terreno marcado foi tratado como um lote só. Se tiver mais de uma matrícula, depende de unificação. Compare a área marcada com a da matrícula.", ""));
             return new Entrada
             {
-                Cidade = e.Cidade, Zona = e.Zona, LarguraVia = e.LarguraVia, DistanciaEixo = e.DistanciaEixo, Uso = e.Uso,
-                Aeroporto = e.Aeroporto, Patrimonio = e.Patrimonio, Poligono = p, Lados = e.Lados,
+                Cidade = e.Cidade, Zona = e.Zona, LarguraVia = e.LarguraVia, DistanciaEixo = e.DistanciaEixo, CotaTerreo = e.CotaTerreo,
+                AreaTerrenoRI = e.AreaTerrenoRI, Microrregiao = e.Microrregiao, Uso = e.Uso,
+                Aeroporto = e.Aeroporto, Patrimonio = e.Patrimonio, Poligono = p, Lados = e.Lados, Marcacao = e.Marcacao,
                 Testadas = new List<double> { testada }, Profundidade = Poligonos.Area(p) / testada, // profundidade média
                 Esquina = e.Lados.Contains("esquina"), AtravessaQuarteirao = e.Lados.Contains("ruaFundos")
             };
@@ -150,7 +161,7 @@ namespace Prancheta.Regras
 
                 if (!zona.FachadaAtiva || regime.FachadaAtiva == "proibida" || regime.RecuoFrente <= 0) continue;
                 if (cidade.ViaFachadaAtiva == null || e.LarguraVia < cidade.ViaFachadaAtiva.Valor - Eps) continue;
-                if (e.Uso == "unifamiliar" || e.Uso == "multifamiliar")
+                if (e.Uso == "unifamiliar" || e.Uso == "multifamiliar" || e.Uso == "residencial" || e.Uso == "misto_geral")
                 {
                     estudo.Descartados.Add(new Descartado { Nome = nome + ", fachada ativa", Motivo = "Exige uso não residencial no térreo. Troque o uso para misto ou comercial.", Artigo = cidade.ViaFachadaAtiva.Artigo });
                     continue;
@@ -189,6 +200,8 @@ namespace Prancheta.Regras
             var lateral = temR ? R : 0;
             var secundario = temR ? R : r.RecuoSecundario;
 
+            var limites = MontarLimites(cidade, zona, r, e, frente, lateral, fundos, ativa);
+
             var c = new Cenario
             {
                 Id = $"{r.Id}-{arranjo}{(ativa ? "-ativa" : "")}",
@@ -197,16 +210,18 @@ namespace Prancheta.Regras
                 Arranjo = arranjo,
                 FachadaAtiva = ativa,
                 Altura = r.Altura,
-                AlturaFisicaMaxima = r.Altura * (1 + (cidade.FolgaSoleira?.Valor ?? 0) + (cidade.FolgaTerreo?.Valor ?? 0)),
+                AlturaFisicaMaxima = limites.Altura.Maxima,
                 AlturaTipo = cidade.AlturaPavimento,
                 AlturaTerreo = e.Uso == "misto" || e.Uso == "comercial" ? cidade.AlturaTerreoComercial : cidade.AlturaPavimento,
                 AreaTerreno = lotes.Sum() * e.Profundidade,
-                Recuos = new Recuos { Frente = frente, Fundos = fundos, Esquerda = lateral, Direita = e.Esquina ? secundario : lateral }
+                Recuos = new Recuos { Frente = frente, Fundos = fundos, Esquerda = lateral, Direita = e.Esquina ? secundario : lateral },
+                Limites = limites
             };
 
             var (util, tolerancia) = AlturaUtil(cidade, r, e, frente);
             var contas = new List<string>();
             var projecoes = new List<double>();
+            var lotesExcedidos = new List<string>();
             var dividido = false;
             if (e.Poligono != null)
             {
@@ -233,18 +248,56 @@ namespace Prancheta.Regras
                     var largura = lotes[i] - lateral - direita;
                     if (largura <= Eps) return null;
                     var bruta = largura * profundidadeUtil;
+                    var areaLote = lotes[i] * e.Profundidade;
+                    var limiteLote = areaLote * r.TaxaOcupacao;
                     c.ProjecaoPelosRecuos += bruta;
-                    projecoes.Add(Math.Min(bruta, lotes[i] * e.Profundidade * r.TaxaOcupacao));
+                    projecoes.Add(Math.Min(bruta, limiteLote));
                     c.Projecao += projecoes[i];
+                    if (arranjo == "separados" && bruta > limiteLote + 0.01)
+                    {
+                        var pctLote = (bruta / areaLote * 100).ToString("0.#", Br);
+                        var maxLote = (r.TaxaOcupacao * 100).ToString("0.#", Br);
+                        lotesExcedidos.Add($"Lote {i + 1}: {pctLote} % (máximo {maxLote} %, reduza {N(bruta - limiteLote)} m²)");
+                    }
                     c.Volumes.Add(Caixa(new List<Ponto> { new Ponto(x + lateral, frente), new Ponto(x + lateral + largura, frente), new Ponto(x + lateral + largura, frente + profundidadeUtil), new Ponto(x + lateral, frente + profundidadeUtil) }, e.CotaTerreo, util));
                     contas.Add($"{N(largura)} × {N(profundidadeUtil)}");
                     x += lotes[i];
                 }
             }
             c.LimitadoPelaTaxa = c.Projecao < c.ProjecaoPelosRecuos - 0.01;
+            if (c.LimitadoPelaTaxa)
+            {
+                if (lotesExcedidos.Count > 0)
+                    c.AvisoTaxaOcupacao = $"Taxa de ocupação ultrapassada — {string.Join("; ", lotesExcedidos)}.";
+                else
+                {
+                    var pct = (c.ProjecaoPelosRecuos / c.AreaTerreno * 100).ToString("0.#", Br);
+                    var maxPct = (r.TaxaOcupacao * 100).ToString("0.#", Br);
+                    var excesso = N(c.ProjecaoPelosRecuos - c.Projecao);
+                    c.AvisoTaxaOcupacao = $"Taxa de ocupação ultrapassada: {pct} % (máximo {maxPct} %). Reduza {excesso} m² da projeção.";
+                }
+            }
             c.TaxaOcupacao = c.Projecao / c.AreaTerreno;
             c.Pavimentos = ContarPavimentos(util, c.AlturaTerreo, c.AlturaTipo, (cidade.FolgaTerreo?.Valor ?? 0) * r.Altura);
             if (c.Pavimentos == 0) return null;
+
+            for (var i = 0; i < c.Volumes.Count; i++)
+            {
+                var v = c.Volumes[i];
+                var prefixo = c.Volumes.Count > 1 ? $"Lote {i + 1} - " : "";
+                var baseAtual = v.Base;
+                for (var p = 0; p < c.Pavimentos; p++)
+                {
+                    var nomePav = p == 0 ? "Térreo" : $"{p + 1}º pavimento";
+                    var alturaPav = p == 0 ? c.AlturaTerreo : c.AlturaTipo;
+                    c.Blocos.Add(new Bloco { Nome = prefixo + nomePav, Base = baseAtual, Altura = alturaPav, Pontos = v.Pontos });
+                    baseAtual += alturaPav;
+                }
+            }
+            var alturaBlocos = c.AlturaTerreo + (c.Pavimentos - 1) * c.AlturaTipo;
+            if (util - alturaBlocos > 0.05 + Eps)
+                c.AlturaContornoMaximo = e.CotaTerreo + util;
+
             c.AreaConstruida = c.Projecao * c.Pavimentos;
             var limitadoPeloIndice = false;
             if (r.IndiceMaximo.HasValue)
@@ -261,10 +314,77 @@ namespace Prancheta.Regras
             // Quando a conta não vem direto do texto da lei, o cenário inteiro fica "a confirmar".
             c.Certeza = ativa && r.FachadaAtiva == "confirmar" ? "confirmar" : "lei";
 
+            if (cidade.Elevador != null && e.Uso != "unifamiliar")
+            {
+                var desnivel = c.Pavimentos < 2 ? 0 : c.AlturaTerreo + (c.Pavimentos - 2) * c.AlturaTipo;
+                var soHabitacao = e.Uso == "multifamiliar" || e.Uso == "residencial";
+                var habitacao = soHabitacao || e.Uso == "misto" || e.Uso == "misto_geral";
+                c.Elevador = (habitacao && c.Pavimentos > cidade.Elevador.PavimentosHabitacao)
+                          || (!soHabitacao && desnivel > cidade.Elevador.DesnivelOutrosUsos + Eps);
+            }
+
             EscreverPassos(cidade, r, e, c, contas, R, limitadoPeloIndice, util, tolerancia);
             EscreverObservacoes(cidade, zona, r, e, c, util);
             if (dividido) c.Observacoes.Insert(0, Obs("confirmar", "Os recuos dividem o lote em mais de uma área. Só a maior foi considerada.", r.Artigo));
             return c;
+        }
+
+        private static Limites MontarLimites(Cidade cidade, Zona zona, Regime r, Entrada e, double frente, double lateral, double fundos, bool ativa)
+        {
+            var folgas = new List<FolgaAltura>();
+            if (cidade.FolgaTerreo != null && cidade.FolgaTerreo.Valor > 0)
+                folgas.Add(new FolgaAltura { Nome = "Térreo", Percentual = cidade.FolgaTerreo.Valor, Valor = r.Altura * cidade.FolgaTerreo.Valor, Artigo = cidade.FolgaTerreo.Artigo });
+            if (cidade.FolgaSoleira != null && cidade.FolgaSoleira.Valor > 0)
+                folgas.Add(new FolgaAltura { Nome = "Soleira", Percentual = cidade.FolgaSoleira.Valor, Valor = r.Altura * cidade.FolgaSoleira.Valor, Artigo = cidade.FolgaSoleira.Artigo });
+
+            var maxima = r.Altura + folgas.Sum(f => f.Valor);
+            var contaAltura = folgas.Count > 0
+                ? string.Join(" + ", new[] { N2(r.Altura) }.Concat(folgas.Select(f => N2(f.Valor)))) + $" = {N2(maxima)} m"
+                : $"{N2(r.Altura)} m";
+            var artigosAltura = string.Join("; ", new[] { r.Artigo }.Concat(folgas.Select(f => f.Artigo)).Where(a => !string.IsNullOrWhiteSpace(a)));
+
+            LimiteBalanco balanco = null;
+            if (cidade.Balanco != null && cidade.Balanco.Divisor > 0)
+            {
+                balanco = new LimiteBalanco
+                {
+                    LarguraVia = e.LarguraVia,
+                    Divisor = cidade.Balanco.Divisor,
+                    Valor = e.LarguraVia / cidade.Balanco.Divisor,
+                    Conta = $"{N(e.LarguraVia)} / {N(cidade.Balanco.Divisor)}",
+                    Artigo = cidade.Balanco.Artigo
+                };
+            }
+
+            return new Limites
+            {
+                Zona = zona.Nome,
+                RegimeId = r.Id,
+                RegimeNome = r.Nome,
+                RegimeArtigo = r.Artigo,
+                Uso = Entrada.NomeUso(e.Uso),
+                TaxaOcupacaoMaxima = r.TaxaOcupacao,
+                TaxaOcupacaoArtigo = r.Artigo,
+                IndiceMaximo = r.IndiceMaximo,
+                PermeabilidadeMinima = cidade.Permeabilidade?.Valor,
+                PermeabilidadeArtigo = cidade.Permeabilidade?.Artigo ?? "",
+                Altura = new LimiteAltura
+                {
+                    Regime = r.Altura,
+                    ArtigoRegime = r.Artigo,
+                    Folgas = folgas,
+                    Maxima = maxima,
+                    Conta = contaAltura,
+                    Artigos = artigosAltura
+                },
+                RecuoFrente = frente,
+                RecuoFrenteArtigo = ativa ? (cidade.ViaFachadaAtiva?.Artigo ?? r.Artigo) : r.Artigo,
+                RecuoLateral = lateral,
+                RecuoFundos = fundos,
+                RecuoLateralFundosConta = r.FatorRecuo.HasValue ? $"{N(r.FatorRecuo.Value)} × {N(r.Altura)} / 2" : "",
+                RecuoLateralFundosArtigo = r.Artigo,
+                Balanco = balanco
+            };
         }
 
         private static Volume Caixa(List<Ponto> p, double baseVolume, double altura)
@@ -314,7 +434,7 @@ namespace Prancheta.Regras
             }
             P("Recuo de frente", c.FachadaAtiva ? "dispensado pela fachada ativa" : "", M(c.Recuos.Frente), c.FachadaAtiva ? cidade.ViaFachadaAtiva.Artigo : r.Artigo);
             if (r.FatorRecuo.HasValue)
-                P(e.AtravessaQuarteirao || semFundos ? "Recuos laterais" : "Recuos laterais e de fundos", $"{N(r.FatorRecuo.Value)} × {N(r.Altura)} / 2", M(R), r.Artigo);
+                P(e.AtravessaQuarteirao || semFundos ? "Recuos laterais" : "Recuos laterais e de fundos", c.Limites.RecuoLateralFundosConta, M(R), r.Artigo);
             else
             {
                 P("Recuos laterais", "", "isentos", r.Artigo);
@@ -322,12 +442,20 @@ namespace Prancheta.Regras
             }
             if (e.AtravessaQuarteirao) P("Recuo na segunda rua", "", M(c.Recuos.Fundos), r.Artigo);
             if (e.Esquina) P("Recuo secundário da esquina", "", M(r.FatorRecuo.HasValue ? R : r.RecuoSecundario), r.Artigo);
+            if (c.Limites.Balanco != null)
+                P("Balanço máximo", c.Limites.Balanco.Conta, M(c.Limites.Balanco.Valor), c.Limites.Balanco.Artigo);
             P("Projeção pelos recuos", string.Join(" + ", contas), M2(c.ProjecaoPelosRecuos), "");
             P($"Limite da taxa de ocupação ({r.TaxaOcupacao * 100:0}%)", $"{N(r.TaxaOcupacao)} × {N(c.AreaTerreno)}", M2(r.TaxaOcupacao * c.AreaTerreno), r.Artigo);
             P("Projeção adotada", c.LimitadoPelaTaxa ? "limitada pela taxa de ocupação" : "limitada pelos recuos", M2(c.Projecao), "");
             P("Pavimentos", c.AlturaTerreo > c.AlturaTipo ? $"térreo de {M(c.AlturaTerreo)} e tipo de {M(c.AlturaTipo)}" : $"{M(c.AlturaTipo)} de piso a piso", c.Pavimentos.ToString(Br), "");
             P("Área construída estimada", limitadoPeloIndice ? $"limitada pelo índice de {N(r.IndiceMaximo.Value)}" : $"{N(c.Projecao)} × {c.Pavimentos}", M2(c.AreaConstruida), "");
             P("Índice resultante", $"{N(c.AreaConstruida)} / {N(c.AreaTerreno)}", c.Indice.ToString("0.00", Br), "");
+            if (cidade.Permeabilidade != null)
+                P("Área permeável mínima", $"{N(cidade.Permeabilidade.Valor)} × {N(c.AreaTerreno)}", M2Dec(c.AreaTerreno * cidade.Permeabilidade.Valor), cidade.Permeabilidade.Artigo);
+            if (cidade.Elevador != null && e.Uso != "unifamiliar")
+                P("Elevador", "", c.Elevador ? "obrigatório" : "não obrigatório", cidade.Elevador.Artigo);
+            if (e.CotaTerreo > Eps)
+                P("Rampa acessível até o térreo", $"{N(e.CotaTerreo)} / {N(RampaAcessivel * 100)}%", M(e.CotaTerreo / RampaAcessivel), "Código de Obras, arts. 90 e 91; NBR 9050");
         }
 
         private static void EscreverObservacoes(Cidade cidade, Zona zona, Regime r, Entrada e, Cenario c, double util)
@@ -363,13 +491,7 @@ namespace Prancheta.Regras
                 o.Add(Obs("lei", $"Manter {M2(c.AreaTerreno * cidade.Permeabilidade.Valor)} de solo permeável e com vegetação ({cidade.Permeabilidade.Valor * 100:0}% do terreno). Sobram {M2(c.AreaTerreno - c.Projecao)} fora da projeção.", cidade.Permeabilidade.Artigo));
 
             if (cidade.Elevador != null && e.Uso != "unifamiliar")
-            {
-                var desnivel = c.Pavimentos < 2 ? 0 : c.AlturaTerreo + (c.Pavimentos - 2) * c.AlturaTipo;
-                var habitacao = e.Uso == "multifamiliar" || e.Uso == "misto";
-                c.Elevador = (habitacao && c.Pavimentos > cidade.Elevador.PavimentosHabitacao)
-                          || (e.Uso != "multifamiliar" && desnivel > cidade.Elevador.DesnivelOutrosUsos + Eps);
                 o.Add(Obs("lei", c.Elevador ? "Elevador obrigatório." : "Elevador não é obrigatório nesta configuração.", cidade.Elevador.Artigo));
-            }
             if (cidade.FolgaSoleira != null && cidade.FolgaTerreo != null)
                 o.Add(Obs("confirmar", $"A altura física pode chegar a {M(c.AlturaFisicaMaxima)} somando as folgas de soleira e de térreo. Isso não cria pavimento extra.", $"{cidade.FolgaSoleira.Artigo}; {cidade.FolgaTerreo.Artigo}"));
 

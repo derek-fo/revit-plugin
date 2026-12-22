@@ -10,6 +10,7 @@
   "folgaTerreo": { "valor": 0.10, "artigo": "Código de Obras, art. 18, §4º" },
   "viaFachadaAtiva": { "valor": 20, "artigo": "Plano Diretor, art. 123, §3º" },
   "permeabilidade": { "valor": 0.20, "artigo": "Código de Obras, art. 21" },
+  "balanco": { "divisor": 20, "artigo": "Código de Obras, art. 132" },
   "elevador": { "pavimentosHabitacao": 4, "desnivelOutrosUsos": 15, "artigo": "Código de Obras, arts. 236 a 239" },
   "zonas": [
     { "id": "geral", "nome": "Regra geral (branco no U14)", "regimes": ["h10", "h13"], "fachadaAtiva": true },

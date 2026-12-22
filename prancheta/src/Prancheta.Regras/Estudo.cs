@@ -27,8 +27,24 @@ namespace Prancheta.Regras
         public double CotaTerreo { get; set; }
         public bool Aeroporto { get; set; }
         public bool Patrimonio { get; set; }
-        /// <summary>unifamiliar, multifamiliar, misto ou comercial.</summary>
-        public string Uso { get; set; } = "multifamiliar";
+        /// <summary>Área do terreno conforme a matrícula (R.I.), em m². Vai para o quadro de áreas.</summary>
+        public double? AreaTerrenoRI { get; set; }
+        /// <summary>Microrregião do lote (texto livre, ex.: XX.0.0).</summary>
+        public string Microrregiao { get; set; }
+        /// <summary>Coordenada ou texto de localização informado pelo usuário.</summary>
+        public double? Latitude { get; set; }
+        public double? Longitude { get; set; }
+        public string Localizacao { get; set; }
+        /// <summary>residencial, unifamiliar, multifamiliar, misto, misto_geral ou comercial.</summary>
+        public string Uso { get; set; } = "residencial";
+
+        /// <summary>Nome padronizado do uso para o quadro de áreas (Residencial, Comercial ou Misto).</summary>
+        public static string NomeUso(string uso) => uso switch
+        {
+            "comercial" => "Comercial",
+            "misto" or "misto_geral" => "Misto",
+            _ => "Residencial"
+        };
     }
 
     public class Observacao
@@ -63,12 +79,74 @@ namespace Prancheta.Regras
         public List<Ponto> Pontos { get; set; } = new List<Ponto>();
     }
 
+    /// <summary>Bloco de um pavimento da envoltória, usado para modelar cada pavimento separado no Revit.</summary>
+    public class Bloco
+    {
+        public string Nome { get; set; } = "";
+        public double Base { get; set; }
+        public double Altura { get; set; }
+        public List<Ponto> Pontos { get; set; } = new List<Ponto>();
+    }
+
     public class Recuos
     {
         public double Frente { get; set; }
         public double Fundos { get; set; }
         public double Esquerda { get; set; }
         public double Direita { get; set; }
+    }
+
+    /// <summary>Uma folga legal somada à altura do regime (ex.: térreo 10%, soleira 5%).</summary>
+    public class FolgaAltura
+    {
+        public string Nome { get; set; } = "";
+        public double Percentual { get; set; }
+        public double Valor { get; set; }
+        public string Artigo { get; set; } = "";
+    }
+
+    /// <summary>Altura máxima do regime e suas folgas legais, com a conta pronta para o quadro.</summary>
+    public class LimiteAltura
+    {
+        public double Regime { get; set; }
+        public string ArtigoRegime { get; set; } = "";
+        public List<FolgaAltura> Folgas { get; set; } = new List<FolgaAltura>();
+        public double Maxima { get; set; }
+        public string Conta { get; set; } = "";
+        public string Artigos { get; set; } = "";
+    }
+
+    /// <summary>Balanço máximo sobre o logradouro (L / divisor).</summary>
+    public class LimiteBalanco
+    {
+        public double LarguraVia { get; set; }
+        public double Divisor { get; set; }
+        public double Valor { get; set; }
+        public string Conta { get; set; } = "";
+        public string Artigo { get; set; } = "";
+    }
+
+    /// <summary>Todos os limites legais do cenário, no formato que o quadro de áreas lê.</summary>
+    public class Limites
+    {
+        public string Zona { get; set; } = "";
+        public string RegimeId { get; set; } = "";
+        public string RegimeNome { get; set; } = "";
+        public string RegimeArtigo { get; set; } = "";
+        public string Uso { get; set; } = "";
+        public double TaxaOcupacaoMaxima { get; set; }
+        public string TaxaOcupacaoArtigo { get; set; } = "";
+        public double? IndiceMaximo { get; set; }
+        public double? PermeabilidadeMinima { get; set; }
+        public string PermeabilidadeArtigo { get; set; } = "";
+        public LimiteAltura Altura { get; set; } = new LimiteAltura();
+        public double RecuoFrente { get; set; }
+        public string RecuoFrenteArtigo { get; set; } = "";
+        public double RecuoLateral { get; set; }
+        public double RecuoFundos { get; set; }
+        public string RecuoLateralFundosConta { get; set; } = "";
+        public string RecuoLateralFundosArtigo { get; set; } = "";
+        public LimiteBalanco Balanco { get; set; }
     }
 
     public class Cenario
@@ -92,12 +170,19 @@ namespace Prancheta.Regras
         public double Projecao { get; set; }
         public double TaxaOcupacao { get; set; }
         public bool LimitadoPelaTaxa { get; set; }
+        /// <summary>Mensagem pronta quando a projeção pelos recuos ultrapassa a taxa de ocupação.</summary>
+        public string AvisoTaxaOcupacao { get; set; }
         public double AreaConstruida { get; set; }
         public double Indice { get; set; }
         public bool Elevador { get; set; }
+        /// <summary>Limites legais consolidados para o quadro de áreas.</summary>
+        public Limites Limites { get; set; }
         /// <summary>Recuo de cada lado, só em lote irregular.</summary>
         public List<double> RecuosPorLado { get; set; }
         public List<Volume> Volumes { get; set; } = new List<Volume>();
+        public List<Bloco> Blocos { get; set; } = new List<Bloco>();
+        /// <summary>Altura em relação à calçada para desenhar o contorno da altura máxima, se sobrar mais de 5 cm.</summary>
+        public double? AlturaContornoMaximo { get; set; }
         public List<Passo> Passos { get; set; } = new List<Passo>();
         public List<Observacao> Observacoes { get; set; } = new List<Observacao>();
     }

@@ -143,9 +143,127 @@ Console.WriteLine("\nOutra cidade, só trocando o arquivo (regras fictícias)");
 var json = @"{""id"":""teste"",""nome"":""Cidade de teste"",""zonas"":[{""id"":""z"",""nome"":""Z"",""regimes"":[""r""]}],""regimes"":[{""id"":""r"",""nome"":""12 m"",""artigo"":""art. X"",""altura"":12,""taxaOcupacao"":0.5,""indiceMaximo"":1.5,""recuoFrente"":4,""recuoFundos"":3}]}";
 var outra = Calculadora.Calcular(Cidade.Ler(json), E(new double[] { 20 }, 30, 14, "z"));
 Igual("índice máximo limita a área", 900, outra.Cenarios.Single().AreaConstruida);
+Certo("cidade sem regra de balanço deixa balanço nulo", outra.Cenarios.Single().Limites.Balanco == null && outra.Cenarios.Single().Passos.All(p => p.Rotulo != "Balanço máximo"));
 Certo("cidade nova entra como rascunho", Cidade.Ler(json).Situacao == "rascunho");
 var recusou = false; try { Cidade.Ler(json.Replace("art. X", "")); } catch (InvalidDataException) { recusou = true; }
 Certo("arquivo sem artigo é recusado", recusou);
+
+Console.WriteLine("\nLimites do quadro de áreas — lote de referência (800,00 m², h13, logradouro 18 m)");
+var loteRef = Ce(C(E(new double[] { 20 }, 40, 18, "geral", "multifamiliar")), "h13-unico");
+var lim = loteRef.Limites;
+Igual("área do terreno do lote de referência", 800.0, loteRef.AreaTerreno, 0.01);
+Igual("altura do regime", 13.0, lim.Altura.Regime, 0.001);
+Igual("folga de térreo (10%)", 1.30, lim.Altura.Folgas[0].Valor, 0.001);
+Igual("folga de soleira (5%)", 0.65, lim.Altura.Folgas[1].Valor, 0.001);
+Igual("altura física máxima", 14.95, lim.Altura.Maxima, 0.001);
+Igual("altura física máxima bate com Cenario.AlturaFisicaMaxima", loteRef.AlturaFisicaMaxima, lim.Altura.Maxima, 0.001);
+Certo("conta da altura formatada", lim.Altura.Conta == "13,00 + 1,30 + 0,65 = 14,95 m");
+Certo("artigos das folgas presentes", lim.Altura.Folgas[0].Artigo.Contains("18") && lim.Altura.Folgas[1].Artigo.Contains("17"));
+Igual("TO máxima", 0.70, lim.TaxaOcupacaoMaxima, 0.001);
+Igual("permeabilidade mínima", 0.20, lim.PermeabilidadeMinima ?? 0, 0.001);
+Certo("índice máximo não existe em Pelotas", lim.IndiceMaximo == null);
+Igual("recuo frontal", 4.0, lim.RecuoFrente, 0.001);
+Igual("recuo lateral", 2.60, lim.RecuoLateral, 0.001);
+Igual("recuo de fundos", 2.60, lim.RecuoFundos, 0.001);
+var passoRecuo = loteRef.Passos.FirstOrDefault(p => p.Rotulo == "Recuos laterais e de fundos");
+Certo("conta do recuo igual no passo e em Limites", passoRecuo != null && lim.RecuoLateralFundosConta == "0,4 × 13 / 2" && passoRecuo.Conta == lim.RecuoLateralFundosConta);
+Igual("balanço máximo (18 / 20)", 0.90, lim.Balanco.Valor, 0.001);
+Certo("artigo do balanço", lim.Balanco.Artigo == "Código de Obras, art. 132");
+var passoBalanco = loteRef.Passos.FirstOrDefault(p => p.Rotulo == "Balanço máximo");
+Certo("passo do balanço presente com conta e artigo", passoBalanco != null && passoBalanco.Conta == "18 / 20" && passoBalanco.Resultado == "0,9 m" && passoBalanco.Artigo == "Código de Obras, art. 132");
+Certo("zona e regime preenchidos em Limites", lim.Zona.Contains("Regra geral") && lim.RegimeId == "h13" && lim.RegimeArtigo == "Plano Diretor, art. 124");
+
+Console.WriteLine("\nPasso 2: área R.I., microrregião e uso");
+var eRiOk = E(new double[] { 20 }, 40, 18, "geral", "residencial"); eRiOk.AreaTerrenoRI = 800; eRiOk.Microrregiao = "XX.0.0";
+var estRiOk = C(eRiOk);
+Certo("área R.I. igual não gera aviso", estRiOk.Avisos.All(x => !x.Texto.Contains("matrícula")));
+Certo("uso residencial funciona igual multifamiliar", Ce(estRiOk, "h13-unico").Limites.Uso == "Residencial" && estRiOk.Cenarios.All(c => !c.FachadaAtiva));
+var eRiDif = E(new double[] { 20 }, 40, 18, "geral", "residencial"); eRiDif.AreaTerrenoRI = 830;
+var estRiDif = C(eRiDif);
+Certo("área R.I. > 1% diferente avisa sem bloquear", estRiDif.Erros.Count == 0 && estRiDif.Cenarios.Count > 0 && estRiDif.Avisos.Any(x => x.Texto.Contains("matrícula")));
+var eRiZero = E(new double[] { 20 }, 40, 18, "geral", "residencial"); eRiZero.AreaTerrenoRI = -5;
+Certo("área R.I. negativa gera erro", C(eRiZero).Erros.Any(x => x.Contains("R.I.")));
+Certo("NomeUso padroniza os nomes", Entrada.NomeUso("unifamiliar") == "Residencial" && Entrada.NomeUso("multifamiliar") == "Residencial" && Entrada.NomeUso("residencial") == "Residencial" && Entrada.NomeUso("misto") == "Misto" && Entrada.NomeUso("misto_geral") == "Misto" && Entrada.NomeUso("comercial") == "Comercial");
+
+Console.WriteLine("\nCorreções Passo 1: TO ultrapassada, permeável, elevador, rampa e misto_geral");
+var toExcesso = Ce(C(E(new double[] { 15 }, 30, 16, "geral", "residencial")), "h10-unico");
+Certo("15 × 30 em h10 gera mensagem exata de TO ultrapassada", toExcesso.AvisoTaxaOcupacao == "Taxa de ocupação ultrapassada: 76,7 % (máximo 70 %). Reduza 30 m² da projeção.");
+var toOk = Ce(C(E(new double[] { 15 }, 30, 16, "geral", "residencial")), "h13-unico");
+Certo("15 × 30 em h13 respeita a TO e não gera mensagem", toOk.AvisoTaxaOcupacao == null);
+var toSep = Ce(C(E(new double[] { 10, 20 }, 30, 12, "geral", "residencial")), "h10-separados");
+Certo("lotes separados indicam apenas os lotes que passaram da TO", toSep.AvisoTaxaOcupacao != null && toSep.AvisoTaxaOcupacao.Contains("Lote 1:") && toSep.AvisoTaxaOcupacao.Contains("Lote 2:"));
+
+var passoPerm = loteRef.Passos.FirstOrDefault(p => p.Rotulo == "Área permeável mínima");
+Certo("passo da área permeável com 2 casas", passoPerm != null && passoPerm.Conta == "0,2 × 800" && passoPerm.Resultado == "160,00 m²");
+var passoElev = loteRef.Passos.FirstOrDefault(p => p.Rotulo == "Elevador");
+Certo("passo do elevador presente", passoElev != null && passoElev.Resultado == "não obrigatório");
+var comRampa = Ce(C(Cota(E(new double[] { 15 }, 30, 16, "geral", "residencial"), 0.5)), "h10-unico");
+var passoRampa = comRampa.Passos.FirstOrDefault(p => p.Rotulo == "Rampa acessível até o térreo");
+Certo("passo da rampa presente quando térreo > 0", passoRampa != null && passoRampa.Resultado == "6 m");
+Certo("sem rampa quando térreo = 0", toExcesso.Passos.All(p => p.Rotulo != "Rampa acessível até o térreo"));
+
+var mistoGeral = C(E(new double[] { 30 }, 30, 22, "geral", "misto_geral"));
+var cMistoGeral = Ce(mistoGeral, "h13-unico");
+Igual("misto_geral tem térreo de 3,00 m", 3.0, cMistoGeral.AlturaTerreo, 0.001);
+Certo("misto_geral não tem fachada ativa", mistoGeral.Cenarios.All(c => !c.FachadaAtiva));
+Certo("misto_geral com 4 pavimentos não exige elevador (como misto)", !cMistoGeral.Elevador);
+var mistoGeral5 = Ce(C(E(new double[] { 15 }, 40, 14, "art125", "misto_geral")), "h20p-unico");
+Certo("misto_geral com > 4 pavimentos exige elevador", mistoGeral5.Elevador);
+
+Console.WriteLine("\nCorreções Passo 3: blocos por pavimento e altura máxima");
+var bRes = Ce(C(E(new double[] { 15 }, 30, 16, "geral", "residencial")), "h13-unico");
+Certo("h13 residencial gera 4 blocos nomeados", bRes.Blocos.Count == 4 && bRes.Blocos[0].Nome == "Térreo" && bRes.Blocos[1].Nome == "2º pavimento" && bRes.Blocos[3].Nome == "4º pavimento");
+Certo("h13 residencial: todos com 3 m e bases 0, 3, 6, 9", bRes.Blocos.All(b => Math.Abs(b.Altura - 3) < 0.001) && Math.Abs(bRes.Blocos[3].Base - 9) < 0.001);
+Igual("h13 residencial: contorno de altura máxima em 13 m (sobra 1 m)", 13.0, bRes.AlturaContornoMaximo ?? 0, 0.001);
+
+var bMisto = Ce(C(E(new double[] { 15 }, 30, 16, "geral", "misto")), "h13-unico");
+Certo("h13 misto: térreo de 3,80 m e 2º pavimento começa em 3,80 m", Math.Abs(bMisto.Blocos[0].Altura - 3.8) < 0.001 && Math.Abs(bMisto.Blocos[1].Base - 3.8) < 0.001 && Math.Abs(bMisto.Blocos[3].Base - 9.8) < 0.001);
+Igual("h13 misto: contorno de altura máxima em 13 m (sobra 0,20 m)", 13.0, bMisto.AlturaContornoMaximo ?? 0, 0.001);
+
+var bCota = Ce(C(Cota(E(new double[] { 15 }, 30, 16, "geral", "residencial"), 0.5)), "h13-unico");
+Certo("térreo +0,50 m: bases 0,5 / 3,5 / 6,5 / 9,5", Math.Abs(bCota.Blocos[0].Base - 0.5) < 0.001 && Math.Abs(bCota.Blocos[3].Base - 9.5) < 0.001);
+Igual("térreo +0,50 m recuado: altura máxima em 13,50 m", 13.5, bCota.AlturaContornoMaximo ?? 0, 0.001);
+
+var bSep = Ce(C(E(new double[] { 10, 10 }, 30, 12, "geral", "residencial")), "h10-separados");
+Certo("lotes separados: 6 blocos com nome do lote", bSep.Blocos.Count == 6 && bSep.Blocos[0].Nome == "Lote 1 - Térreo" && bSep.Blocos[3].Nome == "Lote 2 - Térreo" && bSep.Blocos[5].Nome == "Lote 2 - 3º pavimento");
+
+var jsonFolga = @"{""id"":""t"",""nome"":""T"",""alturaPavimento"":3,""alturaTerreoComercial"":4.3,""folgaTerreo"":{""valor"":0.1,""artigo"":""a""},""zonas"":[{""id"":""z"",""nome"":""Z"",""regimes"":[""r""]}],""regimes"":[{""id"":""r"",""nome"":""13 m"",""artigo"":""a"",""altura"":13,""taxaOcupacao"":0.7,""recuoFrente"":4,""recuoFundos"":3}]}";
+var bPassa = Calculadora.Calcular(Cidade.Ler(jsonFolga), E(new double[] { 15 }, 30, 16, "z", "misto")).Cenarios.Single();
+Certo("quando passa da altura do regime na folga do térreo, não corta nem desenha contorno", bPassa.Pavimentos == 4 && bPassa.AlturaContornoMaximo == null && Math.Abs(bPassa.Blocos[0].Altura - 4.3) < 0.001);
+
+Console.WriteLine("\nCorreções Passo 5: localização por coordenada e mapa local");
+var mapas = Mapa.LerPasta(Path.Combine(AppContext.BaseDirectory, "cidades"));
+var mapaPelotas = mapas.First(m => m.Cidade == "pelotas");
+
+var locCentro = mapaPelotas.Localizar(pelotas, -31.7710, -52.3425);
+Certo("centro (-31.7710, -52.3425) -> zppc, CE.3.3, sem Aeroporto=true", locCentro.Ok && locCentro.Zona == "zppc" && locCentro.Microrregiao == "CE.3.3" && locCentro.Patrimonio && !locCentro.Aeroporto);
+
+var locTransicao = mapaPelotas.Localizar(pelotas, -31.7054, -52.3104);
+Certo("ponto na transição gera Aeroporto=true e aviso DECEA/COMAER", locTransicao.Ok && locTransicao.Aeroporto && locTransicao.Avisos.Any(a => a.Contains("DECEA/COMAER")));
+
+var locLaranjal = mapaPelotas.Localizar(pelotas, -31.7690, -52.2300);
+Certo("Laranjal (-31.7690, -52.2300) -> laranjal, LA.3.4, sem aeroporto nem nota", locLaranjal.Ok && locLaranjal.Zona == "laranjal" && locLaranjal.Microrregiao == "LA.3.4" && !locLaranjal.Aeroporto && string.IsNullOrEmpty(locLaranjal.NotaAeroporto) && locLaranjal.ZonaTexto.Contains("Laranjal") && locLaranjal.ZonaTexto.Contains("2020"));
+
+var locTv = mapaPelotas.Localizar(pelotas, -31.7300, -52.3420);
+Certo("Três Vendas (-31.7300, -52.3420) -> TV.7.1, eixo art126 e aviso de limite", locTv.Ok && locTv.Microrregiao == "TV.7.1" && locTv.Zona == "art126" && locTv.DistanciaEixo.HasValue && locTv.DistanciaEixo.Value < 100 && locTv.Avisos.Any(a => a.Contains("15 m")));
+
+var locFora = mapaPelotas.Localizar(pelotas, -30.0346, -51.2177);
+Certo("ponto fora da cidade retorna erro claro", !locFora.Ok && locFora.Erro.Contains("fora"));
+
+var p1 = Mapa.ParsearCoordenada("-31.7710, -52.3425");
+Certo("parse de coordenada simples", p1.ok && Math.Abs(p1.lat - (-31.7710)) < 1e-6 && Math.Abs(p1.lon - (-52.3425)) < 1e-6);
+var p2 = Mapa.ParsearCoordenada("https://www.google.com/maps/place/Pelotas/@-31.7690,-52.2300,17z/data=!3m1!4b1");
+Certo("parse de link Google Maps com @", p2.ok && Math.Abs(p2.lat - (-31.7690)) < 1e-6 && Math.Abs(p2.lon - (-52.2300)) < 1e-6);
+var p3 = Mapa.ParsearCoordenada("https://www.google.com/maps/place/X/@-31.70,-52.30,15z/data=!3d-31.7300!4d-52.3420");
+Certo("parse de link Google Maps prioriza !3d!4d", p3.ok && Math.Abs(p3.lat - (-31.7300)) < 1e-6 && Math.Abs(p3.lon - (-52.3420)) < 1e-6);
+var pCurto = Mapa.ParsearCoordenada("https://maps.app.goo.gl/abc123");
+Certo("link curto é recusado com explicação", !pCurto.ok && pCurto.erro.Contains("Link curto"));
+var pInv = Mapa.ParsearCoordenada("-52.3425, -31.7710");
+Certo("coordenada invertida é recusada com explicação", !pInv.ok && pInv.erro.Contains("invertidos"));
+
+var msgsSemMapa = new Mensagens(new List<Cidade> { Cidade.Ler(json) }, mapas);
+var iniciarSemMapa = msgsSemMapa.Responder(new Pedido { Id = 1, Tipo = "iniciar" }, false);
+Certo("cidade sem mapa informa temMapa:false", iniciarSemMapa.Contains("\"temMapa\":false"));
 
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

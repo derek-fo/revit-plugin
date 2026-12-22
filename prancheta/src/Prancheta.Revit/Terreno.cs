@@ -80,26 +80,65 @@ namespace Prancheta.Revit
             // Prefere "calçada" ou "passeio", depois "terreno". Sem eles, o mais próximo da cota zero.
             var sugerido = Chamado(niveis, "calcada", "passeio") ?? Chamado(niveis, "terreno")
                 ?? niveis.OrderBy(n => Math.Abs(n.ProjectElevation)).FirstOrDefault();
+            var gravado = EstudoGravado.Ler(doc);
             return new
             {
                 projeto = doc.Title,
                 sugerido = sugerido?.UniqueId ?? "",
-                niveis = niveis.Select(n => new { id = n.UniqueId, nome = n.Name, cota = Math.Round(Metros(n.ProjectElevation), 3) }).ToList()
+                niveis = niveis.Select(n => new { id = n.UniqueId, nome = n.Name, cota = Math.Round(Metros(n.ProjectElevation), 3) }).ToList(),
+                estudoGravado = gravado?.Limites == null ? null : new
+                {
+                    regime = gravado.Limites.RegimeNome,
+                    data = gravado.Data,
+                    versao = gravado.Versao,
+                    alturaMaxima = gravado.Limites.Altura?.Maxima ?? 0,
+                    balanco = gravado.Limites.Balanco?.Valor
+                }
             };
+        }
+
+        /// <summary>Recupera o estudo gravado no projeto ativo e restaura a posição do lote para redesenhar sem marcar de novo.</summary>
+        public static object Continuar(UIApplication app)
+        {
+            var doc = app.ActiveUIDocument?.Document;
+            if (doc == null || doc.IsFamilyDocument) throw new InvalidOperationException("Abra um projeto no Revit primeiro.");
+            var gravado = EstudoGravado.Ler(doc) ?? throw new InvalidOperationException("Este projeto ainda não tem um estudo gravado.");
+
+            var marcacao = "";
+            if (gravado.LoteMundo != null && gravado.LoteMundo.Count >= 2)
+            {
+                var a = gravado.LoteMundo[0];
+                var b = gravado.LoteMundo[1];
+                var dx = b.X - a.X;
+                var dy = b.Y - a.Y;
+                var comp = Math.Sqrt(dx * dx + dy * dy);
+                if (comp > 0.01)
+                {
+                    marcacao = Guid.NewGuid().ToString("N");
+                    _ultima = new Posicao
+                    {
+                        Id = marcacao,
+                        Doc = doc,
+                        Origem = new XYZ(Pes(a.X), Pes(a.Y), 0),
+                        Ex = new XYZ(dx / comp, dy / comp, 0)
+                    };
+                }
+            }
+
+            return new { entrada = gravado.Entrada, cenarioId = gravado.CenarioId, marcacao };
         }
 
         public static object Desenhar(UIApplication app, Entrada entrada, Cenario cenario, string idNivel)
         {
             var uidoc = Conferir(app);
             var doc = uidoc.Document;
-            var irregular = entrada.Poligono != null;
-            var frente = irregular ? Poligonos.Lado(entrada.Poligono, 0) : entrada.Testadas.Sum();
+            var frente = entrada.Poligono != null ? Poligonos.Lado(entrada.Poligono, 0) : entrada.Testadas.Sum();
             var aviso = "";
             // A base vem do nível escolhido, e não da planta em que a pessoa clicou.
             var nivel = (string.IsNullOrEmpty(idNivel) ? null : doc.GetElement(idNivel)) as Level
                 ?? throw new InvalidOperationException("O nível escolhido não existe neste projeto. Escolha a base do volume de novo.");
 
-            var posicao = irregular && _ultima != null && _ultima.Id == entrada.Marcacao && _ultima.Doc.IsValidObject && _ultima.Doc.Equals(doc) ? _ultima : null;
+            var posicao = !string.IsNullOrEmpty(entrada.Marcacao) && _ultima != null && _ultima.Id == entrada.Marcacao && _ultima.Doc.IsValidObject && _ultima.Doc.Equals(doc) ? _ultima : null;
             if (posicao == null)
             {
                 var a = uidoc.Selection.PickPoint(ObjectSnapTypes.Endpoints | ObjectSnapTypes.Intersections, "FRENTE do terreno: canto ESQUERDO, visto da rua");
@@ -123,15 +162,44 @@ namespace Prancheta.Revit
                 Criar(doc, "Lote", Lotes(entrada, cenario).Select(l => Prisma(posicao, l, -0.05, 0.05)).ToList(), "Lote informado no estudo de viabilidade");
                 var nota = string.Format(Br, "{0}: até {1:N0} m² de projeção, {2} pavimentos, {3:N0} m² construídos. Estudo preliminar.",
                     cenario.Nome, cenario.Projecao, cenario.Pavimentos, cenario.AreaConstruida);
-                var envoltoria = Criar(doc, "Envoltória " + cenario.Nome, cenario.Volumes.Select(v => Prisma(posicao, v.Pontos, v.Base, v.Altura)).ToList(), nota);
 
                 var vista = new OverrideGraphicSettings();
                 vista.SetSurfaceTransparency(60);
-                doc.ActiveView.SetElementOverrides(envoltoria.Id, vista);
+                foreach (var bloco in cenario.Blocos)
+                {
+                    var forma = Criar(doc, bloco.Nome, new List<GeometryObject> { Prisma(posicao, bloco.Pontos, bloco.Base, bloco.Altura) }, nota);
+                    doc.ActiveView.SetElementOverrides(forma.Id, vista);
+                }
+
+                if (cenario.AlturaContornoMaximo.HasValue)
+                {
+                    var arestas = cenario.Volumes.SelectMany(v => ContornoLinhas(posicao, v.Pontos, cenario.AlturaContornoMaximo.Value)).ToList();
+                    if (arestas.Count > 0)
+                        Criar(doc, "Altura máxima", arestas, string.Format(Br, "Altura máxima do regime ({0:0.##} m).", cenario.Altura));
+                }
+
+                EstudoGravado.Gravar(doc, entrada, cenario.Limites, ContornoLoteMundo(posicao, entrada), cenario.Id);
                 if (t.Commit() != TransactionStatus.Committed) throw new InvalidOperationException("O Revit recusou o desenho.");
             }
             var terreo = entrada.CotaTerreo == 0 ? "" : string.Format(Br, ", com o térreo {0:0.00} m {1} dele", Math.Abs(entrada.CotaTerreo), entrada.CotaTerreo > 0 ? "acima" : "abaixo");
-            return new { mensagem = string.Format(Br, "Envoltória desenhada a partir do nível {0} ({1:0.00} m){2}. Abra uma vista 3D para ver o volume.", nivel.Name, Metros(nivel.ProjectElevation), terreo) + aviso };
+            var avisoTo = string.IsNullOrEmpty(cenario.AvisoTaxaOcupacao) ? "" : " " + cenario.AvisoTaxaOcupacao;
+            return new { mensagem = string.Format(Br, "Envoltória desenhada com {0} pavimentos a partir do nível {1} ({2:0.00} m){3}. Limites gravados no projeto. Abra uma vista 3D para ver o volume.", cenario.Pavimentos, nivel.Name, Metros(nivel.ProjectElevation), terreo) + aviso + avisoTo };
+        }
+
+        private static List<Ponto> ContornoLoteMundo(Posicao o, Entrada e)
+        {
+            var local = e.Poligono ?? new List<Ponto>
+            {
+                new Ponto(0, 0),
+                new Ponto(e.Testadas.Sum(), 0),
+                new Ponto(e.Testadas.Sum(), e.Profundidade),
+                new Ponto(0, e.Profundidade)
+            };
+            return local.Select(p =>
+            {
+                var w = o.Origem + o.Ex * Pes(p.X) + o.Ey * Pes(p.Y);
+                return new Ponto(Metros(w.X), Metros(w.Y));
+            }).ToList();
         }
 
         private static IEnumerable<List<Ponto>> Lotes(Entrada e, Cenario c)
@@ -184,6 +252,13 @@ namespace Prancheta.Revit
             var linha = new CurveLoop();
             for (var i = 0; i < c.Count; i++) linha.Append(Line.CreateBound(c[i], c[(i + 1) % c.Count]));
             return GeometryCreationUtilities.CreateExtrusionGeometry(new List<CurveLoop> { linha }, XYZ.BasisZ, Pes(altura));
+        }
+
+        private static IEnumerable<GeometryObject> ContornoLinhas(Posicao o, List<Ponto> contorno, double z)
+        {
+            var c = contorno.Select(p => o.Origem + o.Ex * Pes(p.X) + o.Ey * Pes(p.Y) + XYZ.BasisZ * Pes(z)).ToList();
+            for (var i = 0; i < c.Count; i++)
+                yield return Line.CreateBound(c[i], c[(i + 1) % c.Count]);
         }
 
         /// <summary>Primeiro nível, de baixo para cima, cujo nome contém uma das palavras. Ignora maiúsculas e acentos.</summary>

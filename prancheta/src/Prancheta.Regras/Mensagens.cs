@@ -21,11 +21,18 @@ namespace Prancheta.Regras
         public string Nivel { get; set; }
     }
 
+    public class PedidoLocalizacao
+    {
+        public string Cidade { get; set; } = "";
+        public string Texto { get; set; } = "";
+    }
+
     /// <summary>Responde aos pedidos que não dependem do Revit. Usado pelo plugin e pela prévia no navegador.</summary>
     public class Mensagens
     {
         private readonly List<Cidade> _cidades;
-        public Mensagens(List<Cidade> cidades) { _cidades = cidades; }
+        private readonly List<Mapa> _mapas;
+        public Mensagens(List<Cidade> cidades, List<Mapa> mapas = null) { _cidades = cidades; _mapas = mapas ?? new List<Mapa>(); }
 
         public static Pedido Ler(string json) => JsonSerializer.Deserialize<Pedido>(json, Json.Opcoes);
         public static T Dados<T>(Pedido p) => JsonSerializer.Deserialize<T>(p.Dados.GetRawText(), Json.Opcoes);
@@ -48,10 +55,21 @@ namespace Prancheta.Regras
                         noRevit,
                         cidades = _cidades.Select(c => new
                         {
-                            c.Id, c.Nome, c.Situacao, c.Fonte, c.Aviso,
-                            zonas = c.Zonas.Select(z => new { z.Id, z.Nome, z.FaixaEixo })
+                            c.Id, c.Nome, c.Situacao, c.Fonte, c.Aviso, c.LinkMapa,
+                            temMapa = _mapas.Any(m => m.Cidade == c.Id),
+                            zonas = c.Zonas.Select(z => new { z.Id, z.Nome, z.Descricao, z.FaixaEixo })
                         })
                     });
+                case "localizar":
+                    var loc = Dados<PedidoLocalizacao>(p);
+                    var cidade = _cidades.FirstOrDefault(c => c.Id == loc.Cidade) ?? throw new ArgumentException("Cidade não encontrada: " + loc.Cidade);
+                    var mapa = _mapas.FirstOrDefault(m => m.Cidade == loc.Cidade);
+                    if (mapa == null)
+                        return Sucesso(p.Id, new ResultadoLocalizacao { Ok = false, Erro = "Esta cidade ainda não possui arquivo de mapa." });
+                    var parsed = Mapa.ParsearCoordenada(loc.Texto);
+                    if (!parsed.ok)
+                        return Sucesso(p.Id, new ResultadoLocalizacao { Ok = false, Erro = parsed.erro });
+                    return Sucesso(p.Id, mapa.Localizar(cidade, parsed.lat, parsed.lon));
                 case "calcular":
                     return Sucesso(p.Id, Calcular(Dados<Entrada>(p)));
                 default:

@@ -14,6 +14,12 @@ namespace Prancheta.Regras
         public string Artigo { get; set; } = "";
     }
 
+    public class RegraBalanco
+    {
+        public double Divisor { get; set; }
+        public string Artigo { get; set; } = "";
+    }
+
     public class RegraElevador
     {
         public int PavimentosHabitacao { get; set; }
@@ -25,6 +31,7 @@ namespace Prancheta.Regras
     {
         public string Id { get; set; } = "";
         public string Nome { get; set; } = "";
+        public string Descricao { get; set; } = "";
         public List<string> Regimes { get; set; } = new List<string>();
         public bool FachadaAtiva { get; set; }
         public bool Outorga { get; set; }
@@ -73,12 +80,14 @@ namespace Prancheta.Regras
         public string Situacao { get; set; } = "rascunho";
         public string Fonte { get; set; } = "";
         public string Aviso { get; set; } = "";
+        public string LinkMapa { get; set; } = "";
         public double AlturaPavimento { get; set; } = 3.0;
         public double AlturaTerreoComercial { get; set; } = 3.8;
         public Parametro FolgaSoleira { get; set; }
         public Parametro FolgaTerreo { get; set; }
         public Parametro ViaFachadaAtiva { get; set; }
         public Parametro Permeabilidade { get; set; }
+        public RegraBalanco Balanco { get; set; }
         public RegraElevador Elevador { get; set; }
         public List<Zona> Zonas { get; set; } = new List<Zona>();
         public List<Regime> Regimes { get; set; } = new List<Regime>();
@@ -94,7 +103,7 @@ namespace Prancheta.Regras
         public static List<Cidade> LerPasta(string pasta)
         {
             var cidades = new List<Cidade>();
-            foreach (var arquivo in Directory.GetFiles(pasta, "*.json").OrderBy(a => a, StringComparer.Ordinal))
+            foreach (var arquivo in Directory.GetFiles(pasta, "*.json").Where(a => !a.EndsWith(".mapa.json", StringComparison.OrdinalIgnoreCase)).OrderBy(a => a, StringComparer.Ordinal))
             {
                 try { cidades.Add(Ler(File.ReadAllText(arquivo))); }
                 catch (Exception e) { throw new InvalidDataException($"Erro no arquivo {Path.GetFileName(arquivo)}: {e.Message}", e); }
@@ -109,6 +118,11 @@ namespace Prancheta.Regras
             if (string.IsNullOrWhiteSpace(Id)) erros.Add("falta o id da cidade");
             if (Zonas.Count == 0) erros.Add("nenhuma zona");
             if (AlturaPavimento <= 0 || AlturaTerreoComercial <= 0) erros.Add("altura de pavimento inválida");
+            if (Balanco != null)
+            {
+                if (Balanco.Divisor <= 0) erros.Add("balanço: divisor inválido");
+                if (string.IsNullOrWhiteSpace(Balanco.Artigo)) erros.Add("balanço: falta o artigo");
+            }
             foreach (var r in Regimes)
             {
                 if (r.Altura <= 0) erros.Add($"regime {r.Id}: falta a altura");

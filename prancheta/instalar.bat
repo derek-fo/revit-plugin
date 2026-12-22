@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 echo.
-echo  Instalador do Prancheta para Revit - versao 0.2.1
+echo  Instalador do Prancheta para Revit - versao 0.3.0
 echo.
 where dotnet >nul 2>nul
 if errorlevel 1 (

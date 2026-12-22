@@ -1,6 +1,8 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using Autodesk.Revit.UI;
@@ -29,10 +31,14 @@ namespace Prancheta.Revit
             _evento = evento;
             _consulta = consulta;
             _eventoConsulta = eventoConsulta;
-            _mensagens = new Mensagens(Cidade.LerPasta(Path.Combine(Aplicativo.Pasta, "cidades")));
-            Title = "Viabilidade";
+            var pastaCidades = Path.Combine(Aplicativo.Pasta, "cidades");
+            _mensagens = new Mensagens(Cidade.LerPasta(pastaCidades), Mapa.LerPasta(pastaCidades));
+            var v = Assembly.GetExecutingAssembly().GetName().Version;
+            Title = v != null ? $"Viabilidade {v.Major}.{v.Minor}.{v.Build}" : "Viabilidade";
             Width = 1180; Height = 820; MinWidth = 700; MinHeight = 500;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x22, 0x29, 0x33));
+            _web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x22, 0x29, 0x33);
             Content = _web;
             Loaded += async (s, e) =>
             {
@@ -77,7 +83,13 @@ namespace Prancheta.Revit
                 id = pedido.Id;
                 if (pedido.Tipo == "marcar") NoRevit(pedido.Id, Terreno.Marcar);
                 else if (pedido.Tipo == "niveis") Consultar(pedido.Id, Terreno.Niveis);
+                else if (pedido.Tipo == "continuar") Consultar(pedido.Id, Terreno.Continuar);
                 else if (pedido.Tipo == "desenhar") Desenhar(pedido);
+                else if (pedido.Tipo == "abrir_maps")
+                {
+                    Process.Start(new ProcessStartInfo("https://www.google.com/maps/@-31.7654,-52.3376,13z") { UseShellExecute = true });
+                    Enviar(Mensagens.Sucesso(pedido.Id, new { ok = true }));
+                }
                 else Enviar(_mensagens.Responder(pedido, noRevit: true));
             }
             catch (Exception e) { Enviar(Mensagens.Falha(id, e.Message)); }
