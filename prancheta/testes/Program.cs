@@ -555,5 +555,42 @@ Certo("TO 80% > 0,70 (70%) sinaliza TaxaOcupacaoPassou e avisa", foraLimites.Tax
 Certo("permeabilidade 10% < 0,20 (20%) sinaliza PermeabilidadeAbaixoMinimo e avisa", foraLimites.PermeabilidadeAbaixoMinimo && foraLimites.Avisos.Any(a => a.Contains("20,00 %")));
 Certo("topo nas paredes emite aviso da caixa d'água", foraLimites.Avisos.Any(a => a.Contains("caixa d'água")));
 
+// ============================================================
+// Quadro de áreas (Passo 5): montagem das linhas no Prancheta.Regras
+// ============================================================
+
+var entQuadro = E(new[] { 20.0 }, 40, 18, "geral", "misto");
+entQuadro.AreaTerrenoRI = 800.0;
+entQuadro.Microrregiao = "XX.0.0";
+var estQuadro = C(entQuadro);
+var limQuadro = Ce(estQuadro, "h13-unico").Limites;
+
+var tabela = QuadroAreas.Montar(
+    foraLimites,
+    entQuadro,
+    limQuadro,
+    nomesPersonalizados: new Dictionary<string, string> { ["areas.pav.terreo"] = "Térreo (pilotis)" });
+
+var linhasQ = tabela.TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("quadro traz os 5 grupos na ordem esperada",
+    tabela.Grupos.Select(g => g.Nome).SequenceEqual(new[] { "Terreno", "Áreas", "Índices", "Altura", "Recuos" }));
+Certo("quadro formata área R.I. no padrão brasileiro", linhasQ["terreno.area"].Projeto == "800,00 m²");
+Certo("quadro preserva nome personalizado do pavimento", linhasQ["areas.pav.terreo"].Item == "Térreo (pilotis)");
+Certo("quadro formata total em m²", linhasQ["areas.total"].Projeto == "80,00 m²" && linhasQ["areas.total"].EhTotal);
+Certo("quadro mostra limite de TO 70,00 % e marca excesso", linhasQ["indices.to"].Limite == "70,00 %" && linhasQ["indices.to"].Excesso);
+Certo("quadro mostra limite de permeabilidade 20,00 % e marca excesso", linhasQ["indices.perm"].Limite == "20,00 %" && linhasQ["indices.perm"].Excesso);
+Certo("quadro mostra índice de aproveitamento sem máximo", linhasQ["indices.ia"].Limite == "— (sem máximo)");
+Certo("quadro mostra recuos do projeto como '—' até existir módulo de cotas",
+    linhasQ["recuos.frontal"].Projeto == "—" && linhasQ["recuos.laterais"].Projeto == "—");
+
+// Sem estudo gravado: limites viram "—"
+var tabelaSemEstudo = QuadroAreas.Montar(semTerreno);
+var linhasSem = tabelaSemEstudo.TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("sem estudo gravado, limites e itens não medidos viram '—'",
+    linhasSem["terreno.area"].Projeto == "—"
+    && linhasSem["indices.to"].Limite == "—"
+    && linhasSem["indices.to"].Projeto == "—"
+    && linhasSem["altura.edificacao"].Projeto == "—");
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;
