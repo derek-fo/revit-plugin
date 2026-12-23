@@ -18,6 +18,7 @@ namespace Prancheta.Revit
         public static string Pasta => Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         private PushButton _viabilidade;
         private PushButton _planosArea;
+        private PushButton _atualizarQuadro;
 
         public Result OnStartup(UIControlledApplication app)
         {
@@ -34,6 +35,12 @@ namespace Prancheta.Revit
                 ToolTip = "Cria planos de área pela face externa das paredes para o quadro de áreas."
             };
             _planosArea = painel.AddItem(dadosArea) as PushButton;
+
+            var dadosQuadro = new PushButtonData("Prancheta.AtualizarQuadro", "Atualizar quadro", Assembly.GetExecutingAssembly().Location, typeof(ComandoAtualizarQuadro).FullName)
+            {
+                ToolTip = "Mede os planos de área, projeção, permeabilidade e altura do projeto e mostra o relatório."
+            };
+            _atualizarQuadro = painel.AddItem(dadosQuadro) as PushButton;
 
             AplicarIcone();
 #if NET8_0_OR_GREATER
@@ -66,6 +73,11 @@ namespace Prancheta.Revit
             {
                 _planosArea.LargeImage = Icone.PlanosArea(32, escuro);
                 _planosArea.Image = Icone.PlanosArea(16, escuro);
+            }
+            if (_atualizarQuadro != null)
+            {
+                _atualizarQuadro.LargeImage = Icone.AtualizarQuadro(32, escuro);
+                _atualizarQuadro.Image = Icone.AtualizarQuadro(16, escuro);
             }
         }
     }

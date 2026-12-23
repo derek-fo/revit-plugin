@@ -25,6 +25,9 @@ namespace Prancheta.Revit
                 else DesenharAreaGrande(dc, escuro);
             });
 
+        public static BitmapSource AtualizarQuadro(int tamanho, bool escuro) =>
+            Gerar(tamanho, dc => DesenharQuadro(dc, tamanho, escuro));
+
         private static BitmapSource Gerar(int tamanho, System.Action<DrawingContext> desenhar)
         {
             var visual = new DrawingVisual();
@@ -161,6 +164,26 @@ namespace Prancheta.Revit
             dc.DrawLine(canetaDivisa, new Point(13.5, 11.5), new Point(13.5, 15.0));
 
             dc.DrawLine(Caneta(corChao, 1.5), new Point(1.0, 13.75), new Point(15.0, 13.75));
+        }
+
+        private static void DesenharQuadro(DrawingContext dc, int tamanho, bool escuro)
+        {
+            var s = tamanho / 16.0;
+            var corFundo = escuro ? Cor(0x2B, 0x34, 0x40) : Cor(0xF0, 0xF4, 0xF8);
+            var corCabecalho = Cor(0x06, 0x96, 0xD7);
+            var corBorda = escuro ? Cor(0x8D, 0x9D, 0xB0) : Cor(0x47, 0x55, 0x69);
+            var corLinha = escuro ? Cor(0x52, 0x60, 0x71) : Cor(0x94, 0xA3, 0xB8);
+
+            var quadro = new Rect(2.0 * s, 2.0 * s, 12.0 * s, 12.0 * s);
+            dc.DrawRectangle(corFundo, null, quadro);
+            dc.DrawRectangle(corCabecalho, null, new Rect(2.0 * s, 2.0 * s, 12.0 * s, 3.0 * s));
+
+            var canetaGrade = Caneta(corLinha, 0.8 * s);
+            dc.DrawLine(canetaGrade, new Point(2.0 * s, 8.0 * s), new Point(14.0 * s, 8.0 * s));
+            dc.DrawLine(canetaGrade, new Point(2.0 * s, 11.0 * s), new Point(14.0 * s, 11.0 * s));
+            dc.DrawLine(canetaGrade, new Point(9.0 * s, 5.0 * s), new Point(9.0 * s, 14.0 * s));
+
+            dc.DrawRectangle(null, Caneta(corBorda, 1.0 * s), quadro);
         }
 
         private static SolidColorBrush Cor(byte r, byte g, byte b)
