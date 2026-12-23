@@ -62,20 +62,39 @@ namespace Prancheta.Revit
 
             while (true)
             {
-                var (resultado, entrada, vistasSomadas) = CalcularTudo(doc, esquema, prefs);
+                var (resultado, entrada, estudo, vistasSomadas) = CalcularTudo(doc, esquema, prefs);
                 if (vistasSomadas == null) return Result.Cancelled;
 
                 var acao = MostrarRelatorio(resultado, entrada, vistasSomadas);
-                if (acao != TaskDialogResult.CommandLink1)
-                    return Result.Succeeded;
+                if (acao == TaskDialogResult.CommandLink1)
+                {
+                    var prefsQuadro = ObterOuPerguntarEstiloQuadro(doc, commandData.Application.MainWindowHandle, forcarPergunta: false);
+                    if (prefsQuadro == null) continue;
 
-                var novasPrefs = ObterOuPerguntarPermeaveis(doc, commandData.Application.MainWindowHandle, forcarPergunta: true);
-                if (novasPrefs == null) continue;
-                prefs = novasPrefs;
+                    var (vista, avisosDesenho) = DesenhadorQuadro.Desenhar(doc, resultado, estudo, prefsQuadro);
+                    var msg = $"Quadro atualizado na vista \"{vista.Name}\" (escala 1:{vista.Scale}).";
+                    if (avisosDesenho.Count > 0)
+                        msg += "\n\nObservações:\n• " + string.Join("\n• ", avisosDesenho);
+                    TaskDialog.Show(Titulo, msg);
+                    return Result.Succeeded;
+                }
+                if (acao == TaskDialogResult.CommandLink2)
+                {
+                    var novasPrefs = ObterOuPerguntarPermeaveis(doc, commandData.Application.MainWindowHandle, forcarPergunta: true);
+                    if (novasPrefs != null) prefs = novasPrefs;
+                    continue;
+                }
+                if (acao == TaskDialogResult.CommandLink3)
+                {
+                    ObterOuPerguntarEstiloQuadro(doc, commandData.Application.MainWindowHandle, forcarPergunta: true);
+                    continue;
+                }
+
+                return Result.Succeeded;
             }
         }
 
-        private static (ResultadoMedicao Resultado, EntradaMedicao Entrada, List<VistaSomada> Vistas) CalcularTudo(
+        private static (ResultadoMedicao Resultado, EntradaMedicao Entrada, RegistroEstudo Estudo, List<VistaSomada> Vistas) CalcularTudo(
             Document doc,
             AreaScheme esquema,
             PreferenciasPermeaveis prefs)
@@ -101,7 +120,7 @@ namespace Prancheta.Revit
                 TaskDialog.Show(Titulo,
                     $"Nenhum plano de área encontrado no esquema \"{ComandoPlanosArea.NomeEsquema}\".\n\n" +
                     "Rode primeiro o botão \"Planos de área\".");
-                return (null, null, null);
+                return (null, null, null, null);
             }
 
             var tiposPisoPerm = new HashSet<string>(prefs.TiposPiso ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
@@ -146,7 +165,52 @@ namespace Prancheta.Revit
                 resultado.Avisos.Insert(0, a);
 
             resultado.Avisos.Add("Pergolados e coberturas modelados como família genérica não entram automaticamente na projeção.");
-            return (resultado, entrada, vistasSomadas);
+            return (resultado, entrada, estudo, vistasSomadas);
+        }
+
+        private static PreferenciasQuadro ObterOuPerguntarEstiloQuadro(Document doc, IntPtr revitHandle, bool forcarPergunta)
+        {
+            var prefs = QuadroGravado.Ler(doc);
+            var tiposTexto = new FilteredElementCollector(doc)
+                .OfClass(typeof(TextNoteType))
+                .Cast<TextNoteType>()
+                .Select(t => t.Name)
+                .Where(n => !n.EndsWith(" (Prancheta - Alerta)", StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var estilosLinha = DesenhadorQuadro.ObterEstilosLinha(doc)
+                .Select(g => g.Name)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (tiposTexto.Count == 0 || estilosLinha.Count == 0)
+                throw new InvalidOperationException("O projeto não possui tipos de texto ou estilos de linha disponíveis.");
+
+            var textoValido = tiposTexto.Contains(prefs.NomeTipoTexto, StringComparer.OrdinalIgnoreCase);
+            var linhaValida = estilosLinha.Contains(prefs.NomeEstiloLinha, StringComparer.OrdinalIgnoreCase);
+            if (!forcarPergunta && textoValido && linhaValida)
+                return prefs;
+
+            var janela = new JanelaEstiloQuadro(tiposTexto, estilosLinha, prefs.NomeTipoTexto, prefs.NomeEstiloLinha);
+            if (revitHandle != IntPtr.Zero)
+                new WindowInteropHelper(janela) { Owner = revitHandle };
+
+            if (janela.ShowDialog() != true) return null;
+
+            prefs.NomeTipoTexto = janela.TipoTextoSelecionado;
+            prefs.NomeEstiloLinha = janela.EstiloLinhaSelecionado;
+
+            using (var t = new Transaction(doc, "Salvar estilo do quadro"))
+            {
+                t.Start();
+                QuadroGravado.Gravar(doc, prefs);
+                t.Commit();
+            }
+
+            return prefs;
         }
 
         private static PreferenciasPermeaveis ObterOuPerguntarPermeaveis(Document doc, IntPtr revitHandle, bool forcarPergunta)
@@ -622,8 +686,16 @@ namespace Prancheta.Revit
             };
             td.AddCommandLink(
                 TaskDialogCommandLinkId.CommandLink1,
+                "Desenhar quadro",
+                "Cria ou atualiza a vista de desenho \"Quadro de áreas\".");
+            td.AddCommandLink(
+                TaskDialogCommandLinkId.CommandLink2,
                 "Alterar tipos permeáveis",
                 "Escolher outros tipos de piso ou região preenchida permeáveis e recalcular.");
+            td.AddCommandLink(
+                TaskDialogCommandLinkId.CommandLink3,
+                "Alterar estilo do quadro",
+                "Escolher outro tipo de texto ou estilo de linha para o desenho.");
 
             if (r.Avisos.Count > 0)
             {
