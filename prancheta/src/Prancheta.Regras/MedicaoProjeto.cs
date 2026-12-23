@@ -1,0 +1,508 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using Clipper2Lib;
+
+namespace Prancheta.Regras
+{
+    public class PavimentoMedido
+    {
+        public string Nome { get; set; } = "";
+        public double Elevacao { get; set; }
+        public double Area { get; set; }
+        public bool EhSubsolo { get; set; }
+        public List<List<Ponto>> Contornos { get; set; } = new List<List<Ponto>>();
+    }
+
+    public class ParcelaPermeavel
+    {
+        public string Nome { get; set; } = "";
+        public List<List<Ponto>> Poligonos { get; set; } = new List<List<Ponto>>();
+    }
+
+    public class EntradaMedicao
+    {
+        public List<PavimentoMedido> Pavimentos { get; set; } = new List<PavimentoMedido>();
+        public List<List<List<Ponto>>> LajesAcimaTerreo { get; set; } = new List<List<List<Ponto>>>();
+        public List<List<List<Ponto>>> Telhados { get; set; } = new List<List<List<Ponto>>>();
+        public List<ParcelaPermeavel> ParcelasPermeaveis { get; set; } = new List<ParcelaPermeavel>();
+        public List<Ponto> LoteMundo { get; set; } = new List<Ponto>();
+        public double? AreaTerrenoRI { get; set; }
+        public double? CotaTerreo { get; set; }
+        public double? CotaCalcada { get; set; }
+        public double? CotaPlatibanda { get; set; }
+        public double? TopoMaximoParedes { get; set; }
+        public double? RecuoFrente { get; set; }
+        public double? AlturaLimite { get; set; }
+        public double? TaxaOcupacaoMaxima { get; set; }
+        public double? IndiceMaximo { get; set; }
+        public double? PermeabilidadeMinima { get; set; }
+    }
+
+    public class LinhaPavimento
+    {
+        public string Nome { get; set; } = "";
+        public double Area { get; set; }
+        public int Quantidade { get; set; }
+        public bool EhSubsolo { get; set; }
+    }
+
+    public class ParcelaPermeavelCalculada
+    {
+        public string Nome { get; set; } = "";
+        public double Area { get; set; }
+    }
+
+    public class ResultadoMedicao
+    {
+        public List<LinhaPavimento> PavimentosAgrupados { get; set; } = new List<LinhaPavimento>();
+        public double AreaConstruidaTotal { get; set; }
+        public double? AreaTerrenoReferencia { get; set; }
+        public bool UsouAreaLoteMedida { get; set; }
+        public double? TaxaOcupacao { get; set; }
+        public double? IndiceAproveitamento { get; set; }
+        public double? AreaProjecao { get; set; }
+        public bool ProjecaoExcedeLote { get; set; }
+        public double? AreaExcedenteLote { get; set; }
+        public double? AreaPermeavel { get; set; }
+        public double? PermeabilidadePercentual { get; set; }
+        public List<ParcelaPermeavelCalculada> ParcelasPermeaveis { get; set; } = new List<ParcelaPermeavelCalculada>();
+        public string TextoPermeavel { get; set; } = "não medido";
+        public double? AlturaProjeto { get; set; }
+        public double? AlturaTopo { get; set; }
+        public double? AlturaBase { get; set; }
+        public bool AlturaMedidaNasParedes { get; set; }
+        public bool AlturaBaseNaCalcada { get; set; }
+        public double? AlturaLimite { get; set; }
+        public bool AlturaPassouLimite { get; set; }
+        public double? AlturaExcesso { get; set; }
+        public List<string> Avisos { get; set; } = new List<string>();
+    }
+
+    /// <summary>
+    /// Contas do quadro de áreas medido no modelo: agrupamento de pavimentos tipo,
+    /// projeção por união booleana, permeabilidade recortada pelo lote e altura do projeto.
+    /// </summary>
+    public static class MedicaoProjeto
+    {
+        private const int PrecisaoClipper = 4;
+        private const double ToleranciaTipo = 0.01;
+        private const double AreaMinima = 1e-4;
+        private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
+
+        public static ResultadoMedicao Calcular(EntradaMedicao entrada)
+        {
+            if (entrada == null) throw new ArgumentNullException(nameof(entrada));
+
+            var res = new ResultadoMedicao();
+            var pavimentosOrdenados = (entrada.Pavimentos ?? new List<PavimentoMedido>())
+                .OrderBy(p => p.Elevacao)
+                .ThenBy(p => p.Nome, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var marcados = pavimentosOrdenados
+                .Select(p => new PavimentoClassificado
+                {
+                    Origem = p,
+                    EhSubsolo = EhSubsolo(p, entrada.CotaTerreo)
+                })
+                .ToList();
+
+            res.PavimentosAgrupados = AgruparPavimentos(marcados);
+            res.AreaConstruidaTotal = pavimentosOrdenados.Sum(p => p.Area);
+
+            var loteValido = entrada.LoteMundo != null && entrada.LoteMundo.Count >= 3;
+            var areaLote = loteValido ? Math.Abs(Poligonos.Area(entrada.LoteMundo!)) : 0.0;
+            if (entrada.AreaTerrenoRI.HasValue && entrada.AreaTerrenoRI.Value > AreaMinima)
+            {
+                res.AreaTerrenoReferencia = entrada.AreaTerrenoRI.Value;
+            }
+            else if (loteValido && areaLote > AreaMinima)
+            {
+                res.AreaTerrenoReferencia = areaLote;
+                res.UsouAreaLoteMedida = true;
+                res.Avisos.Add("Área do terreno do R.I. não informada; índices calculados pela área do lote marcado.");
+            }
+            else
+            {
+                res.Avisos.Add("Área do terreno não informada; taxa de ocupação, índice e permeabilidade não medidos.");
+            }
+
+            if (res.AreaTerrenoReferencia.HasValue)
+            {
+                res.IndiceAproveitamento = res.AreaConstruidaTotal / res.AreaTerrenoReferencia.Value;
+            }
+
+            CalcularProjecao(entrada, marcados, loteValido, res);
+            CalcularPermeavel(entrada, loteValido, res);
+            CalcularAltura(entrada, res);
+
+            return res;
+        }
+
+        public static List<LinhaPavimento> AgruparPavimentos(IList<PavimentoMedido> pavimentos, double? cotaTerreo = null)
+        {
+            var ordenados = pavimentos
+                .OrderBy(p => p.Elevacao)
+                .ThenBy(p => p.Nome, StringComparer.OrdinalIgnoreCase)
+                .Select(p => new PavimentoClassificado { Origem = p, EhSubsolo = EhSubsolo(p, cotaTerreo) })
+                .ToList();
+            return AgruparPavimentos(ordenados);
+        }
+
+        private static List<LinhaPavimento> AgruparPavimentos(List<PavimentoClassificado> ordenados)
+        {
+            var linhas = new List<LinhaPavimento>();
+            var i = 0;
+            while (i < ordenados.Count)
+            {
+                var atual = ordenados[i];
+                var j = i + 1;
+                while (j < ordenados.Count
+                    && ordenados[j].EhSubsolo == atual.EhSubsolo
+                    && Math.Abs(ordenados[j].Origem.Area - atual.Origem.Area) <= ToleranciaTipo)
+                {
+                    j++;
+                }
+
+                var qtd = j - i;
+                var soma = 0.0;
+                var nomes = new List<string>(qtd);
+                for (var k = i; k < j; k++)
+                {
+                    soma += ordenados[k].Origem.Area;
+                    nomes.Add(ordenados[k].Origem.Nome);
+                }
+
+                linhas.Add(new LinhaPavimento
+                {
+                    Nome = FormatarNomeGrupo(nomes),
+                    Area = soma,
+                    Quantidade = qtd,
+                    EhSubsolo = atual.EhSubsolo
+                });
+
+                i = j;
+            }
+            return linhas;
+        }
+
+        private static void CalcularProjecao(
+            EntradaMedicao entrada,
+            List<PavimentoClassificado> pavimentos,
+            bool loteValido,
+            ResultadoMedicao res)
+        {
+            var formas = new PathsD();
+
+            foreach (var p in pavimentos)
+            {
+                if (p.EhSubsolo || p.Origem.Contornos == null || p.Origem.Contornos.Count == 0) continue;
+                formas.AddRange(NormalizarContornos(p.Origem.Contornos));
+            }
+
+            if (entrada.LajesAcimaTerreo != null)
+            {
+                foreach (var laje in entrada.LajesAcimaTerreo)
+                {
+                    if (laje == null || laje.Count == 0) continue;
+                    formas.AddRange(NormalizarContornos(laje));
+                }
+            }
+
+            if (entrada.Telhados != null)
+            {
+                foreach (var telhado in entrada.Telhados)
+                {
+                    if (telhado == null || telhado.Count == 0) continue;
+                    formas.AddRange(NormalizarContornos(telhado));
+                }
+            }
+
+            if (formas.Count == 0) return;
+
+            var uniao = Unir(formas);
+            if (uniao.Count == 0) return;
+
+            if (loteValido)
+            {
+                var lotePath = ParaPathsD(entrada.LoteMundo!);
+                var fora = Diferenca(uniao, lotePath);
+                var areaFora = AreaTotal(fora);
+                if (areaFora > ToleranciaTipo)
+                {
+                    res.ProjecaoExcedeLote = true;
+                    res.AreaExcedenteLote = areaFora;
+                    res.Avisos.Add($"Projeção ultrapassa os limites do lote marcado em {areaFora.ToString("0.00", PtBr)} m².");
+                }
+
+                var dentro = Intersecao(uniao, lotePath);
+                res.AreaProjecao = AreaTotal(dentro);
+            }
+            else
+            {
+                res.AreaProjecao = AreaTotal(uniao);
+            }
+
+            if (res.AreaTerrenoReferencia.HasValue && res.AreaProjecao.HasValue)
+            {
+                res.TaxaOcupacao = (res.AreaProjecao.Value / res.AreaTerrenoReferencia.Value) * 100.0;
+            }
+        }
+
+        private static void CalcularPermeavel(EntradaMedicao entrada, bool loteValido, ResultadoMedicao res)
+        {
+            var parcelas = entrada.ParcelasPermeaveis ?? new List<ParcelaPermeavel>();
+            if (parcelas.Count == 0)
+            {
+                res.TextoPermeavel = "não medido";
+                return;
+            }
+
+            var lotePath = loteValido ? ParaPathsD(entrada.LoteMundo!) : null;
+            var acumulado = new PathsD();
+            var temPoligono = false;
+
+            foreach (var parcela in parcelas)
+            {
+                if (parcela.Poligonos == null || parcela.Poligonos.Count == 0) continue;
+                var pths = new PathsD();
+                foreach (var poly in parcela.Poligonos)
+                {
+                    if (poly == null || poly.Count < 3) continue;
+                    pths.AddRange(ParaPathsD(poly));
+                }
+                if (pths.Count == 0) continue;
+
+                temPoligono = true;
+                var unida = Unir(pths);
+                if (lotePath != null) unida = Intersecao(unida, lotePath);
+
+                // Desconta o que já foi contado em parcelas anteriores para que sobreposições não dobrem a área.
+                var nova = acumulado.Count > 0 ? Diferenca(unida, acumulado) : unida;
+                var areaParcela = AreaTotal(nova);
+                if (areaParcela > AreaMinima)
+                {
+                    res.ParcelasPermeaveis.Add(new ParcelaPermeavelCalculada
+                    {
+                        Nome = string.IsNullOrWhiteSpace(parcela.Nome) ? "Permeável" : parcela.Nome,
+                        Area = areaParcela
+                    });
+                    acumulado.AddRange(nova);
+                    acumulado = Unir(acumulado);
+                }
+            }
+
+            if (!temPoligono)
+            {
+                res.TextoPermeavel = "não medido";
+                return;
+            }
+
+            var total = AreaTotal(acumulado);
+            res.AreaPermeavel = total;
+            if (res.AreaTerrenoReferencia.HasValue)
+            {
+                res.PermeabilidadePercentual = (total / res.AreaTerrenoReferencia.Value) * 100.0;
+            }
+
+            res.TextoPermeavel = FormatarTextoPermeavel(res.ParcelasPermeaveis, total, res.PermeabilidadePercentual);
+        }
+
+        private static void CalcularAltura(EntradaMedicao entrada, ResultadoMedicao res)
+        {
+            double? topo = null;
+            if (entrada.CotaPlatibanda.HasValue)
+            {
+                topo = entrada.CotaPlatibanda.Value;
+            }
+            else if (entrada.TopoMaximoParedes.HasValue)
+            {
+                topo = entrada.TopoMaximoParedes.Value;
+                res.AlturaMedidaNasParedes = true;
+                res.Avisos.Add("Nível de platibanda não encontrado; altura medida pelo topo mais alto das paredes.");
+            }
+
+            var noAlinhamento = entrada.RecuoFrente.HasValue && entrada.RecuoFrente.Value <= ToleranciaTipo;
+            double? baseAltura = null;
+            if (noAlinhamento)
+            {
+                if (entrada.CotaCalcada.HasValue)
+                {
+                    baseAltura = entrada.CotaCalcada.Value;
+                    res.AlturaBaseNaCalcada = true;
+                }
+                else if (entrada.CotaTerreo.HasValue)
+                {
+                    baseAltura = entrada.CotaTerreo.Value;
+                    res.Avisos.Add("Nível da calçada não informado para prédio no alinhamento; altura medida a partir do térreo.");
+                }
+            }
+            else
+            {
+                if (entrada.CotaTerreo.HasValue)
+                {
+                    baseAltura = entrada.CotaTerreo.Value;
+                }
+                else if (entrada.CotaCalcada.HasValue)
+                {
+                    baseAltura = entrada.CotaCalcada.Value;
+                    res.AlturaBaseNaCalcada = true;
+                    res.Avisos.Add("Nível do térreo não informado; altura medida a partir da calçada.");
+                }
+            }
+
+            res.AlturaTopo = topo;
+            res.AlturaBase = baseAltura;
+            res.AlturaLimite = entrada.AlturaLimite;
+
+            if (topo.HasValue && baseAltura.HasValue)
+            {
+                var altura = topo.Value - baseAltura.Value;
+                res.AlturaProjeto = altura;
+                if (entrada.AlturaLimite.HasValue && altura > entrada.AlturaLimite.Value + AreaMinima)
+                {
+                    res.AlturaPassouLimite = true;
+                    res.AlturaExcesso = altura - entrada.AlturaLimite.Value;
+                }
+            }
+        }
+
+        private static string FormatarNomeGrupo(List<string> nomes)
+        {
+            if (nomes.Count == 1) return nomes[0];
+            if (nomes.All(n => string.Equals(n, nomes[0], StringComparison.OrdinalIgnoreCase)))
+                return $"{nomes[0]} ×{nomes.Count}";
+
+            var prefixo = ComumSemNumeroFinal(nomes);
+            var baseNome = string.IsNullOrWhiteSpace(prefixo) ? nomes[0] : prefixo;
+            return $"{baseNome} ×{nomes.Count}";
+        }
+
+        private static string ComumSemNumeroFinal(List<string> nomes)
+        {
+            var primeiro = nomes[0];
+            var minLen = nomes.Min(n => n.Length);
+            var comum = 0;
+            while (comum < minLen)
+            {
+                var ch = char.ToLowerInvariant(primeiro[comum]);
+                if (nomes.Any(n => char.ToLowerInvariant(n[comum]) != ch)) break;
+                comum++;
+            }
+
+            var corte = primeiro.Substring(0, comum).TrimEnd(' ', '-', '_', '.', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
+            return corte.Length >= 3 ? corte : "";
+        }
+
+        private static string FormatarTextoPermeavel(List<ParcelaPermeavelCalculada> parcelas, double total, double? percentual)
+        {
+            var pct = percentual.HasValue ? $" ({percentual.Value.ToString("0.00", PtBr)} %)" : "";
+            if (parcelas.Count <= 1)
+                return $"{total.ToString("0.00", PtBr)} m²{pct}";
+
+            var somaPartes = string.Join(" + ", parcelas.Select(p => p.Area.ToString("0.00", PtBr)));
+            return $"{somaPartes} m² = {total.ToString("0.00", PtBr)} m²{pct}";
+        }
+
+        private static bool EhSubsolo(PavimentoMedido p, double? cotaTerreo)
+        {
+            if (p.EhSubsolo) return true;
+            var norm = NormalizarTexto(p.Nome);
+            if (norm.Contains("subsolo")) return true;
+            if (cotaTerreo.HasValue && p.Elevacao < cotaTerreo.Value - ToleranciaTipo) return true;
+            return false;
+        }
+
+        public static string NormalizarTexto(string texto)
+        {
+            if (string.IsNullOrEmpty(texto)) return "";
+            var n = texto.Normalize(NormalizationForm.FormD);
+            var sb = new StringBuilder(n.Length);
+            foreach (var c in n)
+            {
+                if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+                    sb.Append(char.ToLowerInvariant(c));
+            }
+            return sb.ToString().Normalize(NormalizationForm.FormC);
+        }
+
+        private static PathsD NormalizarContornos(List<List<Ponto>> contornos)
+        {
+            var validos = contornos.Where(c => c != null && c.Count >= 3).ToList();
+            if (validos.Count == 0) return new PathsD();
+
+            if (validos.Count == 1) return ParaPathsD(validos[0]);
+
+            // Em um elemento com contorno externo + furos, o maior laço em área é o contorno externo (anti-horário).
+            var maior = validos.Max(c => Math.Abs(Poligonos.Area(c)));
+            var indiceMaior = validos.FindIndex(c => Math.Abs(Poligonos.Area(c)) >= maior - 1e-9);
+            var inverterTodos = Poligonos.Area(validos[indiceMaior]) < 0;
+
+            var paths = new PathsD();
+            foreach (var c in validos)
+            {
+                var pts = inverterTodos ? c.AsEnumerable().Reverse().ToList() : c;
+                paths.Add(ParaPathD(pts));
+            }
+            return paths;
+        }
+
+        private static PathsD ParaPathsD(IList<Ponto> pts)
+        {
+            var orientada = Poligonos.Orientar(pts);
+            return new PathsD { ParaPathD(orientada) };
+        }
+
+        private static PathD ParaPathD(IList<Ponto> pts)
+        {
+            var path = new PathD(pts.Count);
+            foreach (var p in pts) path.Add(new PointD(p.X, p.Y));
+            return path;
+        }
+
+        private static PathsD Unir(PathsD paths)
+        {
+            var c = new ClipperD(PrecisaoClipper);
+            c.AddSubject(paths);
+            var res = new PathsD();
+            c.Execute(ClipType.Union, FillRule.NonZero, res);
+            return res;
+        }
+
+        private static PathsD Intersecao(PathsD sujeito, PathsD recorte)
+        {
+            var c = new ClipperD(PrecisaoClipper);
+            c.AddSubject(sujeito);
+            c.AddClip(recorte);
+            var res = new PathsD();
+            c.Execute(ClipType.Intersection, FillRule.NonZero, res);
+            return res;
+        }
+
+        private static PathsD Diferenca(PathsD sujeito, PathsD recorte)
+        {
+            var c = new ClipperD(PrecisaoClipper);
+            c.AddSubject(sujeito);
+            c.AddClip(recorte);
+            var res = new PathsD();
+            c.Execute(ClipType.Difference, FillRule.NonZero, res);
+            return res;
+        }
+
+        private static double AreaTotal(PathsD paths)
+        {
+            var s = 0.0;
+            foreach (var p in paths) s += Clipper.Area(p);
+            return Math.Max(0.0, s);
+        }
+
+        private class PavimentoClassificado
+        {
+            public PavimentoMedido Origem { get; set; } = null!;
+            public bool EhSubsolo { get; set; }
+        }
+    }
+}

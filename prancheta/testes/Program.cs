@@ -373,5 +373,117 @@ var girada = ContornoParedes.Calcular(new[] {
 });
 Igual("planta girada 30° dá 80,00 m²", 80.0, girada.Contornos.Single().Area, 0.01);
 
+// ============================================================
+// Quadro de áreas (Passo 4): agrupamento, projeção, permeável e altura
+// ============================================================
+
+static List<Ponto> Retangulo(double x0, double y0, double x1, double y1) => new List<Ponto>
+{
+    new Ponto(x0, y0), new Ponto(x1, y0), new Ponto(x1, y1), new Ponto(x0, y1)
+};
+
+// Agrupamento de tipos consecutivos (<= 0,01 m²) e subsolo separado
+var agrupados = MedicaoProjeto.AgruparPavimentos(new[]
+{
+    new PavimentoMedido { Nome = "Subsolo", Elevacao = -3.0, Area = 400.00 },
+    new PavimentoMedido { Nome = "Térreo", Elevacao = 0.0, Area = 180.00 },
+    new PavimentoMedido { Nome = "1º Pavimento", Elevacao = 3.0, Area = 400.00 },
+    new PavimentoMedido { Nome = "Pav. tipo 1", Elevacao = 6.0, Area = 400.005 },
+    new PavimentoMedido { Nome = "Pav. tipo 2", Elevacao = 9.0, Area = 400.00 },
+    new PavimentoMedido { Nome = "Cobertura", Elevacao = 12.0, Area = 50.00 },
+}, cotaTerreo: 0.0);
+// Subsolo não agrupa com Térreo nem com 1º Pavimento; 1º Pavimento + Pav. tipo 1 + Pav. tipo 2 (3 pavimentos consecutivos com ~400 m²) agrupam
+Certo("agrupamento separa subsolo dos demais pavimentos", agrupados.Count == 4 && agrupados[0].EhSubsolo);
+Certo("agrupamento junta consecutivos com diferença <= 0,01 m²", agrupados[2].Quantidade == 3 && agrupados[2].Nome.Contains("×3"));
+Igual("soma da área do grupo", 1200.005, agrupados[2].Area, 0.001);
+
+// União com sobreposição + beiral + subsolo fora da projeção
+var loteMedicao = Retangulo(0, 0, 20, 40); // 800 m²
+var med1 = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    LoteMundo = loteMedicao,
+    AreaTerrenoRI = 800.0,
+    CotaTerreo = 0.35,
+    CotaCalcada = 0.0,
+    CotaPlatibanda = 14.90,
+    RecuoFrente = 4.0,
+    AlturaLimite = 14.95,
+    Pavimentos = new List<PavimentoMedido>
+    {
+        // Subsolo maior que os tipos (não entra na projeção, mas entra na área construída)
+        new PavimentoMedido { Nome = "Subsolo", Elevacao = -2.8, Area = 600.0, Contornos = new List<List<Ponto>> { Retangulo(2, 2, 18, 39.5) } },
+        new PavimentoMedido { Nome = "Térreo", Elevacao = 0.35, Area = 200.0, Contornos = new List<List<Ponto>> { Retangulo(4, 6, 14, 26) } },
+        new PavimentoMedido { Nome = "Pav. tipo 1", Elevacao = 3.35, Area = 300.0, Contornos = new List<List<Ponto>> { Retangulo(3, 5, 18, 25) } },
+        new PavimentoMedido { Nome = "Pav. tipo 2", Elevacao = 6.35, Area = 300.0, Contornos = new List<List<Ponto>> { Retangulo(3, 5, 18, 25) } },
+    },
+    // Beiral/telhado estende 1 m para a frente (y de 4 a 25) sem alterar área construída
+    Telhados = new List<List<List<Ponto>>>
+    {
+        new List<List<Ponto>> { Retangulo(3, 4, 18, 25) } // 15 x 21 = 315 m² (sobrepõe 300 m² dos tipos)
+    }
+});
+Igual("área construída inclui subsolo e não inclui beiral", 1400.0, med1.AreaConstruidaTotal, 0.01);
+Igual("projeção une sobreposições, inclui térreo e beiral e exclui subsolo", 325.0, med1.AreaProjecao ?? -1, 0.01);
+Igual("taxa de ocupação usa projeção / terreno", 325.0 / 800.0 * 100.0, med1.TaxaOcupacao ?? -1, 0.01);
+Igual("índice de aproveitamento usa área construída / terreno", 1400.0 / 800.0, med1.IndiceAproveitamento ?? -1, 0.001);
+Igual("altura com recuo mede a partir do térreo", 14.55, med1.AlturaProjeto ?? -1, 0.001);
+Certo("altura abaixo do limite não sinaliza excesso", !med1.AlturaPassouLimite);
+
+// Sem AreaTerrenoRI usa área do LoteMundo com aviso
+var semRI = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    LoteMundo = Retangulo(0, 0, 20, 40),
+    Pavimentos = new List<PavimentoMedido>
+    {
+        new PavimentoMedido { Nome = "Térreo", Elevacao = 0.0, Area = 200.0, Contornos = new List<List<Ponto>> { Retangulo(2, 5, 12, 25) } }
+    }
+});
+Igual("sem R.I. usa área do lote marcado (800 m²)", 800.0, semRI.AreaTerrenoReferencia ?? -1, 0.01);
+Certo("sem R.I. marca UsouAreaLoteMedida e avisa", semRI.UsouAreaLoteMedida && semRI.Avisos.Any(a => a.Contains("R.I.")));
+Igual("sem R.I. calcula TO pelo lote marcado", 25.0, semRI.TaxaOcupacao ?? -1, 0.01);
+
+// Sem AreaTerrenoRI e sem LoteMundo deixa índices não medidos
+var semTerreno = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = new List<PavimentoMedido>
+    {
+        new PavimentoMedido { Nome = "Térreo", Elevacao = 0.0, Area = 200.0, Contornos = new List<List<Ponto>> { Retangulo(2, 5, 12, 25) } }
+    }
+});
+Certo("sem terreno nem R.I. deixa índices nulos (não medido)",
+    semTerreno.AreaTerrenoReferencia == null
+    && semTerreno.TaxaOcupacao == null
+    && semTerreno.IndiceAproveitamento == null
+    && semTerreno.PermeabilidadePercentual == null);
+
+// Permeável recortado pelo lote e sem duplicar sobreposição entre parcelas
+var perm = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    LoteMundo = Retangulo(0, 0, 20, 40), // 800 m²
+    AreaTerrenoRI = 800.0,
+    ParcelasPermeaveis = new List<ParcelaPermeavel>
+    {
+        // Passa 2 m para fora do lote à esquerda (x de -2 a 8, y de 0 a 10 -> dentro do lote: 8 x 10 = 80 m²)
+        new ParcelaPermeavel { Nome = "Grama", Poligonos = new List<List<Ponto>> { Retangulo(-2, 0, 8, 10) } },
+        // Sobrepõe 2 m em x com a anterior (x de 6 a 16, y de 0 a 10 -> novo: 8 x 10 = 80 m²)
+        new ParcelaPermeavel { Nome = "Piso drenante", Poligonos = new List<List<Ponto>> { Retangulo(6, 0, 16, 10) } }
+    }
+});
+Igual("permeável recorta fora do lote e não duplica sobreposição", 160.0, perm.AreaPermeavel ?? -1, 0.01);
+Igual("permeabilidade percentual correta (20%)", 20.0, perm.PermeabilidadePercentual ?? -1, 0.01);
+
+// Altura no alinhamento (recuo frente = 0) mede da calçada; sem platibanda usa topo das paredes
+var altAlinhamento = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    CotaTerreo = 0.35,
+    CotaCalcada = 0.0,
+    TopoMaximoParedes = 15.20,
+    RecuoFrente = 0.0,
+    AlturaLimite = 15.0
+});
+Igual("altura no alinhamento mede da calçada", 15.20, altAlinhamento.AlturaProjeto ?? -1, 0.001);
+Certo("sem platibanda usa topo das paredes e marca base na calçada", altAlinhamento.AlturaMedidaNasParedes && altAlinhamento.AlturaBaseNaCalcada);
+Certo("altura acima do limite marca excesso", altAlinhamento.AlturaPassouLimite && Math.Abs((altAlinhamento.AlturaExcesso ?? 0) - 0.20) < 0.001);
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;
