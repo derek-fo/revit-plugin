@@ -4,7 +4,7 @@ O plugin monta o quadro da prancha de situação (situação e localização), q
 
 | Item | Valor |
 |---|---|
-| Situação | Passos 1 e 2 prontos. Passo 3 validado em projeto real; falta a correção 3D. Próximo: Passo 4 |
+| Situação | Passos 1 e 2 prontos. Passo 3 validado em projeto real; Passo 4 testado em casa real (área construída conferida). Próximo: Passo 5 |
 | Data | 18/12/2026 |
 | Base | `main` (`de9d61b`): viabilidade 0.2.1 + piso acabado do térreo |
 
@@ -168,6 +168,7 @@ O botão "Atualizar quadro" já nasce neste passo e, por enquanto, só mostra o 
 3. **Total e índice de aproveitamento:** soma de todos os planos, **com o subsolo**, dividida pela área R.I.
 4. **Projeção: conta tudo que for coberto** (decisão do arquiteto, 23/12/2026), inclusive garagem, varanda, sacada, beiral e a parte do pilotis sob o prédio. Taxa de ocupação = projeção ÷ área R.I.
    - Vista de cima, é a união dos contornos dos planos de área (térreo e acima), das lajes acima do térreo e dos telhados. A união evita contar duas vezes. O subsolo não entra.
+   - A garagem entra inteira, mesmo com o desconto de até 1 vaga por unidade que o CO art. 204, §2º permite (decisão do arquiteto, 23/12/2026).
    - Só o que está dentro do lote. Se algo passar da divisa, avisar.
    - Por isso a projeção pode ser maior que a área do térreo. Não confundir com a área construída, que segue os planos de área e deixa o pilotis de fora.
    - Pergolado e cobertura feitos como família não são detectados nesta versão: citar no relatório.
@@ -176,7 +177,8 @@ O botão "Atualizar quadro" já nasce neste passo e, por enquanto, só mostra o 
    - somar a área desses elementos dentro do lote, recortando pelo contorno e unindo sobreposições, para não contar duas vezes;
    - o quadro mostra a conta por parcela.
 6. **Altura do projeto:**
-   - **topo:** o nível cujo nome contém "platibanda". Sem ele, o ponto mais alto das paredes dentro do lote, com o aviso "medido no topo das paredes";
+   - **topo:** o nível cujo nome contém "platibanda". Sem ele, o ponto mais alto das paredes dentro do lote, com o aviso "medido no topo das paredes; pode incluir a caixa d'água. Crie um nível 'Platibanda' no topo da platibanda e atualize";
+   - **reservatório e casa de máquinas não contam** na altura (CO art. 18), dentro das condições do artigo: afastamentos das fachadas, até 30 % do pavimento tipo e altura própria limitada. O plugin não confere essas condições nesta versão;
    - **base:** a mesma regra do motor (CO art. 17). Prédio recuado mede da soleira, ou seja do piso acabado do térreo; no alinhamento, da calçada;
    - **comparação:** "14,90 m ≤ 14,95 m". Se passar, o quadro marca em vermelho e o relatório avisa quanto passou.
 
@@ -198,6 +200,17 @@ O botão "Atualizar quadro" já nasce neste passo e, por enquanto, só mostra o 
 3. **Texto do arquiteto preservado:** se ele renomear uma linha (ex.: "Primeiro pav." → "Pav. tipo (PNE)"), o novo nome precisa sobreviver. Guardar os nomes personalizados no projeto, por nível, e usar na próxima atualização.
 4. Valores no formato brasileiro: "1.200,00 m²", "55,00 %", "12,00 m".
 5. Item não medido: "—", com o motivo no relatório.
+
+**Detalhes de implementação (23/12/2026):**
+
+- **Fluxo do botão:** mede, mostra o relatório e oferece "Desenhar quadro", "Alterar tipos permeáveis" e "Fechar". Só desenha se o arquiteto mandar.
+- **Conteúdo:** as linhas de "O quadro proposto", na mesma ordem. A montagem das linhas (texto, limite, projeto, excesso) fica no `Prancheta.Regras`, com testes. O Revit só desenha.
+- **Medidas no papel:** posições e larguras em milímetros de papel, multiplicadas pela escala da vista. Se a escala mudar, atualizar redesenha certo.
+- **Textos editados:** cada texto criado guarda a chave da linha e o texto original. Antes de apagar, comparar: na primeira coluna, o que mudou vira nome personalizado. Se o arquiteto editou um número, o valor é refeito e o relatório avisa.
+- **Só apagar o que tem a marca do plugin.** Linha ou texto do arquiteto na mesma vista fica.
+- **Escolhas gravadas no projeto:** tipo de texto e estilo de linha, com opção de trocar.
+- **Fora do limite:** o valor sai em vermelho.
+- Uma transação só: um Ctrl+Z desfaz o desenho.
 
 **Pronto quando:** o quadro do lote de referência sai completo e legível em 1:100 e em 1:50; atualizar depois de mudar uma parede muda os números e não mexe na posição da vista na prancha.
 

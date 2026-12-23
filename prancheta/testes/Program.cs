@@ -534,5 +534,26 @@ Igual("áreas redundantes contam o espaço uma vez (101 + 103 = 2 áreas)", 2, r
 Igual("área total mantém 300 + 100 = 400 m²", 400.0, red.AreasValidas.Sum(x => x.Area), 0.01);
 Certo("grupo redundante registra IDs 101 e 102", red.GruposRedundantes.Count == 1 && red.GruposRedundantes[0].Contains("101") && red.GruposRedundantes[0].Contains("102"));
 
+// Limites em fração (0,70 e 0,20) e avisos de TO > máximo e permeabilidade < mínimo
+var foraLimites = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    AreaTerrenoRI = 100.0,
+    TaxaOcupacaoMaxima = 0.70,
+    PermeabilidadeMinima = 0.20,
+    TopoMaximoParedes = 10.0,
+    CotaTerreo = 0.0,
+    Pavimentos = new List<PavimentoMedido>
+    {
+        new PavimentoMedido { Nome = "Térreo", Elevacao = 0.0, Area = 80.0, Contornos = new List<List<Ponto>> { Retangulo(0, 0, 8, 10) } }
+    },
+    ParcelasPermeaveis = new List<ParcelaPermeavel>
+    {
+        new ParcelaPermeavel { Nome = "Grama", Poligonos = new List<List<Ponto>> { Retangulo(8, 0, 10, 5) } } // 10 m² = 10%
+    }
+});
+Certo("TO 80% > 0,70 (70%) sinaliza TaxaOcupacaoPassou e avisa", foraLimites.TaxaOcupacaoPassou && foraLimites.Avisos.Any(a => a.Contains("70,00 %")));
+Certo("permeabilidade 10% < 0,20 (20%) sinaliza PermeabilidadeAbaixoMinimo e avisa", foraLimites.PermeabilidadeAbaixoMinimo && foraLimites.Avisos.Any(a => a.Contains("20,00 %")));
+Certo("topo nas paredes emite aviso da caixa d'água", foraLimites.Avisos.Any(a => a.Contains("caixa d'água")));
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

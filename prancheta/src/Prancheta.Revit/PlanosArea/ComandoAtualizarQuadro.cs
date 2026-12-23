@@ -44,6 +44,19 @@ namespace Prancheta.Revit
                 return Result.Cancelled;
             }
 
+            var temPlanos = new FilteredElementCollector(doc)
+                .OfClass(typeof(ViewPlan))
+                .Cast<ViewPlan>()
+                .Any(v => !v.IsTemplate && v.ViewType == ViewType.AreaPlan && v.AreaScheme?.Id == esquema.Id && v.GenLevel != null);
+
+            if (!temPlanos)
+            {
+                TaskDialog.Show(Titulo,
+                    $"Nenhum plano de área encontrado no esquema \"{ComandoPlanosArea.NomeEsquema}\".\n\n" +
+                    "Rode primeiro o botão \"Planos de área\".");
+                return Result.Cancelled;
+            }
+
             var prefs = ObterOuPerguntarPermeaveis(doc, commandData.Application.MainWindowHandle, forcarPergunta: false);
             if (prefs == null) return Result.Cancelled;
 
@@ -560,7 +573,11 @@ namespace Prancheta.Revit
                 ? $"{FmtArea(r.AreaProjecao.Value)} ({(r.TaxaOcupacao.HasValue ? FmtNum(r.TaxaOcupacao.Value) + " %" : "não medido")})"
                 : "não medido";
             if (entrada.TaxaOcupacaoMaxima.HasValue && r.TaxaOcupacao.HasValue)
-                textoTo += $" — máx. {FmtNum(entrada.TaxaOcupacaoMaxima.Value)} %";
+            {
+                var maxPct = MedicaoProjeto.ParaPercentual(entrada.TaxaOcupacaoMaxima.Value);
+                textoTo += $" — máx. {FmtNum(maxPct)} %";
+                if (r.TaxaOcupacaoPassou) textoTo += " (ULTRAPASSOU)";
+            }
             sb.AppendLine($"Projeção / Taxa de ocupação: {textoTo}");
 
             var textoIndice = r.IndiceAproveitamento.HasValue ? FmtNum(r.IndiceAproveitamento.Value) : "não medido";
@@ -570,7 +587,11 @@ namespace Prancheta.Revit
 
             var textoPerm = r.TextoPermeavel;
             if (entrada.PermeabilidadeMinima.HasValue && r.PermeabilidadePercentual.HasValue)
-                textoPerm += $" — mín. {FmtNum(entrada.PermeabilidadeMinima.Value)} %";
+            {
+                var minPct = MedicaoProjeto.ParaPercentual(entrada.PermeabilidadeMinima.Value);
+                textoPerm += $" — mín. {FmtNum(minPct)} %";
+                if (r.PermeabilidadeAbaixoMinimo) textoPerm += " (ABAIXO DO MÍNIMO)";
+            }
             sb.AppendLine($"Área permeável: {textoPerm}");
 
             string textoAltura;

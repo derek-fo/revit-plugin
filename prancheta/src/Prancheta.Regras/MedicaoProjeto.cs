@@ -77,12 +77,14 @@ namespace Prancheta.Regras
         public double? AreaTerrenoReferencia { get; set; }
         public bool UsouAreaLoteMedida { get; set; }
         public double? TaxaOcupacao { get; set; }
+        public bool TaxaOcupacaoPassou { get; set; }
         public double? IndiceAproveitamento { get; set; }
         public double? AreaProjecao { get; set; }
         public bool ProjecaoExcedeLote { get; set; }
         public double? AreaExcedenteLote { get; set; }
         public double? AreaPermeavel { get; set; }
         public double? PermeabilidadePercentual { get; set; }
+        public bool PermeabilidadeAbaixoMinimo { get; set; }
         public List<ParcelaPermeavelCalculada> ParcelasPermeaveis { get; set; } = new List<ParcelaPermeavelCalculada>();
         public string TextoPermeavel { get; set; } = "não medido";
         public double? AlturaProjeto { get; set; }
@@ -264,6 +266,15 @@ namespace Prancheta.Regras
             if (res.AreaTerrenoReferencia.HasValue && res.AreaProjecao.HasValue)
             {
                 res.TaxaOcupacao = (res.AreaProjecao.Value / res.AreaTerrenoReferencia.Value) * 100.0;
+                if (entrada.TaxaOcupacaoMaxima.HasValue)
+                {
+                    var maxPct = ParaPercentual(entrada.TaxaOcupacaoMaxima.Value);
+                    if (res.TaxaOcupacao.Value > maxPct + 0.01)
+                    {
+                        res.TaxaOcupacaoPassou = true;
+                        res.Avisos.Add($"Taxa de ocupação ({res.TaxaOcupacao.Value.ToString("0.00", PtBr)} %) ultrapassou o máximo ({maxPct.ToString("0.00", PtBr)} %).");
+                    }
+                }
             }
         }
 
@@ -336,6 +347,15 @@ namespace Prancheta.Regras
             if (res.AreaTerrenoReferencia.HasValue)
             {
                 res.PermeabilidadePercentual = (total / res.AreaTerrenoReferencia.Value) * 100.0;
+                if (entrada.PermeabilidadeMinima.HasValue)
+                {
+                    var minPct = ParaPercentual(entrada.PermeabilidadeMinima.Value);
+                    if (res.PermeabilidadePercentual.Value < minPct - 0.01)
+                    {
+                        res.PermeabilidadeAbaixoMinimo = true;
+                        res.Avisos.Add($"Permeabilidade ({res.PermeabilidadePercentual.Value.ToString("0.00", PtBr)} %) ficou abaixo do mínimo ({minPct.ToString("0.00", PtBr)} %).");
+                    }
+                }
             }
 
             res.TextoPermeavel = FormatarTextoPermeavel(res.ParcelasPermeaveis, total, res.PermeabilidadePercentual);
@@ -352,7 +372,7 @@ namespace Prancheta.Regras
             {
                 topo = entrada.TopoMaximoParedes.Value;
                 res.AlturaMedidaNasParedes = true;
-                res.Avisos.Add("Nível de platibanda não encontrado; altura medida pelo topo mais alto das paredes.");
+                res.Avisos.Add("Altura medida no topo das paredes; pode incluir a caixa d'água. Crie um nível 'Platibanda' no topo da platibanda e atualize.");
             }
 
             var noAlinhamento = entrada.RecuoFrente.HasValue && entrada.RecuoFrente.Value <= ToleranciaTipo;
@@ -396,9 +416,12 @@ namespace Prancheta.Regras
                 {
                     res.AlturaPassouLimite = true;
                     res.AlturaExcesso = altura - entrada.AlturaLimite.Value;
+                    res.Avisos.Add($"Altura do projeto ({altura.ToString("0.00", PtBr)} m) ultrapassou o limite ({entrada.AlturaLimite.Value.ToString("0.00", PtBr)} m) em {res.AlturaExcesso.Value.ToString("0.00", PtBr)} m.");
                 }
             }
         }
+
+        public static double ParaPercentual(double valor) => valor <= 1.0 ? valor * 100.0 : valor;
 
         private static string FormatarNomeGrupo(List<string> nomes)
         {
