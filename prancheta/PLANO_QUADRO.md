@@ -4,7 +4,7 @@ O plugin monta o quadro da prancha de situação (situação e localização), q
 
 | Item | Valor |
 |---|---|
-| Situação | Passos 1 e 2 prontos. Próximo: Passo 3 |
+| Situação | Passos 1 e 2 prontos. Passo 3 validado em projeto real; falta a correção 3D. Próximo: Passo 4 |
 | Data | 18/12/2026 |
 | Base | `main` (`de9d61b`): viabilidade 0.2.1 + piso acabado do térreo |
 
@@ -145,16 +145,32 @@ Sacadas, recortes e área coberta aberta que conta, como garagem, são desenhado
 
 **Pronto quando:** as áreas conferem com o quadro manual de um projeto real, guardado fora do repositório; ajustar uma linha à mão e rodar de novo mantém o ajuste; um Ctrl+Z desfaz tudo; os esquemas do template continuam iguais.
 
+### 3D. Correção pendente (23/12/2026)
+
+O contorno foi validado em projeto real e os ajustes do botão estão em `37d8946`. Falta um erro que pode estragar um plano editado à mão:
+
+1. **Plano escondido não é plano vazio.** `VistaSemLinhasNemAreas` e `ApagarContorno` usam `FilteredElementCollector(doc, vista.Id)`, que só devolve o que está **visível**. Se os limites ou as áreas estiverem desligados na vista (VV, modelo de vista ou recorte), um plano pronto aparece como "vazio", já marcado para refazer, e o contorno novo é desenhado por cima do antigo.
+   - Procurar as áreas no documento, pelo esquema e pelo nível, e não pela vista.
+   - Se a vista esconder os limites de área, não tratar como vazia e não refazer: avisar para ligar os limites (VV → Linhas → Limite de área).
+   - Na dúvida, o plano **não** é vazio.
+2. **Aviso de "Refazer contorno"** só quando houver plano não vazio marcado. Plano vazio não tem edição a perder.
+
 ---
 
 ## Passo 4: medir o projeto (`Atualizar quadro`, parte 1)
 
 Tudo é lido do modelo e as contas ficam no `Prancheta.Regras`.
 
-1. **Área por pavimento:** soma das `Area` de cada plano do esquema "Prancheta". Áreas redundantes (mais de uma área no mesmo espaço fechado) ou sem limite fechado não entram na soma e geram aviso.
+O botão "Atualizar quadro" já nasce neste passo e, por enquanto, só mostra o relatório com as medidas e as contas. O desenho vem no Passo 5. Sem área R.I., usar a área do lote gravado e avisar. Sem nenhuma das duas, mostrar as áreas em m² e deixar os índices como "não medido".
+
+1. **Área por pavimento:** soma das `Area` de cada plano do esquema "Prancheta", criadas pelo plugin ou pelo arquiteto. Procurar pelo esquema e pelo nível no documento, não pela vista, para não perder o que estiver escondido. Áreas redundantes (mais de uma área no mesmo espaço fechado) ou sem limite fechado não entram na soma e geram aviso.
 2. **Agrupar tipos:** pavimentos consecutivos com a mesma área (diferença ≤ 0,01 m²) viram uma linha "Pav. tipo ×N", com a área somada, como no EV ("Pav. tipo (x2) = 864,02 m²"). O nome da linha vem do nível; o arquiteto pode renomear no quadro (Passo 5).
 3. **Total e índice de aproveitamento:** soma de todos os planos, **com o subsolo**, dividida pela área R.I.
-4. **Projeção:** projeção horizontal máxima considerando térreo e pavimentos acima, sem o subsolo. Taxa de ocupação = projeção ÷ área R.I.
+4. **Projeção: conta tudo que for coberto** (decisão do arquiteto, 23/12/2026), inclusive garagem, varanda, sacada, beiral e a parte do pilotis sob o prédio. Taxa de ocupação = projeção ÷ área R.I.
+   - Vista de cima, é a união dos contornos dos planos de área (térreo e acima), das lajes acima do térreo e dos telhados. A união evita contar duas vezes. O subsolo não entra.
+   - Só o que está dentro do lote. Se algo passar da divisa, avisar.
+   - Por isso a projeção pode ser maior que a área do térreo. Não confundir com a área construída, que segue os planos de área e deixa o pilotis de fora.
+   - Pergolado e cobertura feitos como família não são detectados nesta versão: citar no relatório.
 5. **Permeável:**
    - na primeira vez, uma lista dos tipos de piso e dos tipos de região hachurada do projeto; o arquiteto marca os permeáveis (grama, piso drenante). Guardar a escolha no projeto;
    - somar a área desses elementos dentro do lote, recortando pelo contorno e unindo sobreposições, para não contar duas vezes;
@@ -164,7 +180,7 @@ Tudo é lido do modelo e as contas ficam no `Prancheta.Regras`.
    - **base:** a mesma regra do motor (CO art. 17). Prédio recuado mede da soleira, ou seja do piso acabado do térreo; no alinhamento, da calçada;
    - **comparação:** "14,90 m ≤ 14,95 m". Se passar, o quadro marca em vermelho e o relatório avisa quanto passou.
 
-**Testes:** agrupamento de tipos; união com sobreposição; permeável recortado pelo lote; altura no recuo e no alinhamento.
+**Testes:** agrupamento de tipos; união com sobreposição; beiral aumenta a projeção sem mudar a área construída; subsolo fora da projeção; permeável recortado pelo lote; altura no recuo e no alinhamento.
 
 **Pronto quando:** conferir com o quadro manual de um projeto real, guardado fora do repositório, ou a diferença é explicada.
 

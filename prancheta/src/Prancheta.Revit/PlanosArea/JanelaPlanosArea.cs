@@ -15,6 +15,7 @@ namespace Prancheta.Revit
         public double CotaMetros { get; set; }
         public bool JaCriado { get; set; }
         public bool Vazio { get; set; }
+        public bool LimitesOcultos { get; set; }
         public bool Criar { get; set; }
         public bool Refazer { get; set; }
     }
@@ -83,7 +84,9 @@ namespace Prancheta.Revit
                 linha.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
                 var cota = item.CotaMetros.ToString("0.00", br);
-                var sufixo = item.Vazio ? " — vazio" : item.JaCriado ? " — já criado" : "";
+                var sufixo = item.LimitesOcultos
+                    ? " — limites ocultos (ligue VV → Linhas → Limite de área)"
+                    : item.Vazio ? " — vazio" : item.JaCriado ? " — já criado" : "";
                 var chk = new CheckBox
                 {
                     Content = $"{item.Nome} ({cota} m){sufixo}",
@@ -103,7 +106,8 @@ namespace Prancheta.Revit
                     {
                         Content = "Refazer contorno",
                         IsChecked = item.Refazer,
-                        Foreground = Texto,
+                        IsEnabled = !item.LimitesOcultos,
+                        Foreground = item.LimitesOcultos ? TextoSuave : Texto,
                         Margin = new Thickness(12, 0, 0, 0),
                         VerticalAlignment = VerticalAlignment.Center
                     };
@@ -188,7 +192,7 @@ namespace Prancheta.Revit
                     MessageBox.Show(this, "Marque pelo menos um nível para criar ou refazer.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
-                if (Itens.Any(i => i.Refazer))
+                if (Itens.Any(i => i.Refazer && !i.Vazio))
                 {
                     var resp = MessageBox.Show(
                         this,
@@ -229,7 +233,7 @@ namespace Prancheta.Revit
                 _avisoProximos.Visibility = Visibility.Collapsed;
             }
 
-            _avisoRefazer.Visibility = Itens.Any(i => i.Refazer) ? Visibility.Visible : Visibility.Collapsed;
+            _avisoRefazer.Visibility = Itens.Any(i => i.Refazer && !i.Vazio) ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private static SolidColorBrush Cor(byte r, byte g, byte b)

@@ -77,11 +77,28 @@ namespace Prancheta.Revit
                 if (niveis.Count == 0)
                     throw new InvalidOperationException("O projeto não tem nenhum nível.");
 
+                var linhasNoDoc = new FilteredElementCollector(doc)
+                    .OfCategory(BuiltInCategory.OST_AreaSchemeLines)
+                    .WhereElementIsNotElementType()
+                    .Select(e => e.OwnerViewId)
+                    .ToHashSet();
+                var areasNoDoc = new FilteredElementCollector(doc)
+                    .OfCategory(BuiltInCategory.OST_Areas)
+                    .WhereElementIsNotElementType()
+                    .Cast<Area>()
+                    .Where(a => a.AreaScheme?.Id == esquema.Id && a.LevelId != ElementId.InvalidElementId)
+                    .GroupBy(a => a.LevelId)
+                    .ToDictionary(g => g.Key, g => g.ToList());
+
                 var itens = niveis.Select(n =>
                 {
                     var jaCriado = planosExistentes.TryGetValue(n.Id, out var vistaEx);
-                    var vazio = jaCriado && VistaSemLinhasNemAreas(doc, vistaEx);
-                    var ignorar = DeveDesmarcarPorPadrao(n.Name);
+                    var limitesOcultos = jaCriado && LimitesOcultosNaVista(vistaEx);
+                    var vazio = jaCriado && !limitesOcultos
+                        && !linhasNoDoc.Contains(vistaEx.Id)
+                        && (!areasNoDoc.TryGetValue(n.Id, out var listaAreas) || listaAreas.Count == 0);
+                    var normNivel = NormalizarTexto(n.Name);
+                    var ignorar = DesmarcadosPorPadrao.Any(p => normNivel.Contains(p)) || Regex.IsMatch(normNivel, @"\brua\b");
                     return new NivelItemPlano
                     {
                         UniqueId = n.UniqueId,
@@ -89,6 +106,7 @@ namespace Prancheta.Revit
                         CotaMetros = Metros(n.ProjectElevation),
                         JaCriado = jaCriado,
                         Vazio = vazio,
+                        LimitesOcultos = limitesOcultos,
                         Criar = !jaCriado && !ignorar,
                         Refazer = vazio
                     };
@@ -219,7 +237,7 @@ namespace Prancheta.Revit
 
                         doc.Regenerate();
 
-                        var (areaRevit, idsRedundantes, idsSemLimite) = InspecionarAreasVista(doc, vista);
+                        var (areaRevit, idsRedundantes, idsSemLimite) = InspecionarAreasNoDocumento(doc, esquema.Id, nivel.Id);
                         if (idsRedundantes.Count > 0)
                             avisos.Add($"{nivel.Name}: há mais de uma área no mesmo espaço fechado (IDs: {string.Join(", ", idsRedundantes)}). Não entram na soma.");
                         if (idsSemLimite.Count > 0)
@@ -256,19 +274,22 @@ namespace Prancheta.Revit
             }
         }
 
-        private static bool VistaSemLinhasNemAreas(Document doc, ViewPlan vista)
+        private static bool LimitesOcultosNaVista(ViewPlan vista)
         {
-            var temLinha = new FilteredElementCollector(doc, vista.Id).OfClass(typeof(CurveElement)).Any();
-            if (temLinha) return false;
-            var temArea = new FilteredElementCollector(doc, vista.Id).OfCategory(BuiltInCategory.OST_Areas).WhereElementIsNotElementType().Any();
-            return !temArea;
-        }
-
-        private static bool DeveDesmarcarPorPadrao(string nome)
-        {
-            var norm = NormalizarTexto(nome);
-            if (Regex.IsMatch(norm, @"\brua\b")) return true;
-            return DesmarcadosPorPadrao.Any(p => norm.Contains(p));
+            try
+            {
+                var catLinhas = new ElementId(BuiltInCategory.OST_AreaSchemeLines);
+                if (vista.CanCategoryBeHidden(catLinhas) && vista.GetCategoryHidden(catLinhas))
+                    return true;
+                var catLinhasPai = new ElementId(BuiltInCategory.OST_Lines);
+                if (vista.CanCategoryBeHidden(catLinhasPai) && vista.GetCategoryHidden(catLinhasPai))
+                    return true;
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static string NormalizarTexto(string texto)
@@ -295,15 +316,16 @@ namespace Prancheta.Revit
             return $"{c.PassamNoCorte} paredes a 1,50 m ({desc})";
         }
 
-        private static (double soma, List<long> redundantes, List<long> semLimite) InspecionarAreasVista(Document doc, ViewPlan vista)
+        private static (double soma, List<long> redundantes, List<long> semLimite) InspecionarAreasNoDocumento(Document doc, ElementId esquemaId, ElementId nivelId)
         {
             double pes2 = 0;
             var redundantes = new List<long>();
             var semLimite = new List<long>();
             var opts = new SpatialElementBoundaryOptions();
 
-            foreach (Area a in new FilteredElementCollector(doc, vista.Id).OfCategory(BuiltInCategory.OST_Areas).WhereElementIsNotElementType())
+            foreach (Area a in new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_Areas).WhereElementIsNotElementType())
             {
+                if (a.AreaScheme?.Id != esquemaId || a.LevelId != nivelId) continue;
                 if (a.Area > 1e-6)
                 {
                     pes2 += a.Area;

@@ -41,17 +41,24 @@ namespace Prancheta.Revit
             return ent != null && ent.IsValid();
         }
 
-        /// <summary>Apaga da vista apenas linhas de limite e áreas marcadas pelo plugin.</summary>
+        /// <summary>Apaga apenas linhas de limite da vista e áreas do esquema/nível marcadas pelo plugin, mesmo se ocultas na vista.</summary>
         public static int ApagarContorno(Document doc, ViewPlan vista)
         {
             var ids = new List<ElementId>();
-            foreach (var c in new FilteredElementCollector(doc, vista.Id).OfClass(typeof(CurveElement)).Cast<CurveElement>())
+            foreach (var c in new FilteredElementCollector(doc)
+                .OfCategory(BuiltInCategory.OST_AreaSchemeLines)
+                .WhereElementIsNotElementType())
             {
-                if (TemMarca(c)) ids.Add(c.Id);
+                if (c.OwnerViewId == vista.Id && TemMarca(c)) ids.Add(c.Id);
             }
-            foreach (var a in new FilteredElementCollector(doc, vista.Id).OfCategory(BuiltInCategory.OST_Areas).WhereElementIsNotElementType())
+            var esquemaId = vista.AreaScheme?.Id;
+            var nivelId = vista.GenLevel?.Id;
+            foreach (Area a in new FilteredElementCollector(doc)
+                .OfCategory(BuiltInCategory.OST_Areas)
+                .WhereElementIsNotElementType())
             {
-                if (TemMarca(a)) ids.Add(a.Id);
+                if (a.AreaScheme?.Id == esquemaId && a.LevelId == nivelId && TemMarca(a))
+                    ids.Add(a.Id);
             }
             if (ids.Count > 0) doc.Delete(ids);
             return ids.Count;
