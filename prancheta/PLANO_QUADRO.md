@@ -126,7 +126,7 @@ Botão no painel "Estudos", com ícone no estilo do `Icone.cs`. Abre uma janela 
    - copiar um esquema do projeto com `ElementTransformUtils.CopyElement` e renomear a cópia. **Não está confirmado que o Revit aceita: testar isto primeiro**;
    - se recusar, desfazer e explicar como criar à mão: Arquitetura → Sala e área → Cálculos de área e volume → Esquemas de área.
    Nunca renomear nem alterar os esquemas do template.
-2. **Lista de níveis** com caixas de marcar, de baixo para cima. Desmarcados pelo nome, sem acento nem maiúsculas: calçada, passeio, terreno, platibanda, cobertura, reservatório, barrilete. Área técnica coberta fica marcada. O arquiteto confirma. Níveis que já têm plano aparecem como "já criado".
+2. **Lista de níveis** com caixas de marcar, de baixo para cima. Desmarcados pelo nome, sem acento nem maiúsculas: calçada, passeio, terreno, platibanda, cobertura, reservatório, barrilete, rua (só palavra inteira), forro, localização, topográfico, topografia, res. superior, res. inferior e caixa d'água. Área técnica coberta fica marcada. O arquiteto confirma. Níveis que já têm plano aparecem como "já criado" (ou "vazio", já marcado para refazer, se não tiver linhas nem áreas).
 3. **Paredes de cada nível:** as que passam pela altura de 1,50 m acima do nível. Pega paredes que atravessam vários pavimentos e deixa de fora muretas e guarda-corpos.
    - Só as que estão dentro do lote gravado (`EstudoGravado`, `LoteMundo`, em metros), com 0,50 m de tolerância. Sem lote gravado, usar todas e avisar.
    - Ignorar tipos com "muro" ou "divisa" no nome. Senão o muro do lote vira o contorno do térreo.
@@ -141,7 +141,7 @@ Botão no painel "Estudos", com ícone no estilo do `Icone.cs`. Abre uma janela 
 
 ### 3C. Ajustes do arquiteto
 
-Sacadas e recortes são ajustados à mão, como em qualquer plano de área. **Rodar o botão de novo não toca em plano que já existe.** Para refazer há a opção "Refazer contorno", por nível e desmarcada, que apaga só as linhas do plugin e avisa antes: linha do plugin movida à mão também se perde.
+Sacadas, recortes e área coberta aberta que conta, como garagem, são desenhados ou ajustados à mão, como em qualquer plano de área. **Rodar o botão de novo não toca em plano que já existe.** Para refazer há a opção "Refazer contorno", por nível e desmarcada, que apaga só as linhas do plugin e avisa antes: linha do plugin movida à mão também se perde. O Passo 4 soma todas as áreas da vista, criadas pelo plugin ou não.
 
 **Pronto quando:** as áreas conferem com o quadro manual de um projeto real, guardado fora do repositório; ajustar uma linha à mão e rodar de novo mantém o ajuste; um Ctrl+Z desfaz tudo; os esquemas do template continuam iguais.
 
@@ -151,7 +151,7 @@ Sacadas e recortes são ajustados à mão, como em qualquer plano de área. **Ro
 
 Tudo é lido do modelo e as contas ficam no `Prancheta.Regras`.
 
-1. **Área por pavimento:** soma das `Area` de cada plano do esquema "Prancheta".
+1. **Área por pavimento:** soma das `Area` de cada plano do esquema "Prancheta". Áreas redundantes (mais de uma área no mesmo espaço fechado) ou sem limite fechado não entram na soma e geram aviso.
 2. **Agrupar tipos:** pavimentos consecutivos com a mesma área (diferença ≤ 0,01 m²) viram uma linha "Pav. tipo ×N", com a área somada, como no EV ("Pav. tipo (x2) = 864,02 m²"). O nome da linha vem do nível; o arquiteto pode renomear no quadro (Passo 5).
 3. **Total e índice de aproveitamento:** soma de todos os planos, **com o subsolo**, dividida pela área R.I.
 4. **Projeção:** projeção horizontal máxima considerando térreo e pavimentos acima, sem o subsolo. Taxa de ocupação = projeção ÷ área R.I.

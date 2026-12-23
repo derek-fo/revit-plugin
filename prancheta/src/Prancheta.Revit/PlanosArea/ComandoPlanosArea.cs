@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Interop;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
@@ -19,8 +21,26 @@ namespace Prancheta.Revit
 
         private static readonly string[] DesmarcadosPorPadrao =
         {
-            "calcada", "passeio", "terreno", "platibanda", "cobertura", "reservatorio", "barrilete"
+            "calcada", "passeio", "terreno", "platibanda", "cobertura", "reservatorio", "barrilete",
+            "forro", "localizacao", "topografico", "topografia", "res. superior", "res. inferior", "caixa d'agua"
         };
+
+        private class ParedeColetada
+        {
+            public long Id;
+            public Ponto Meio;
+            public List<ParedeEixo> Trechos = new List<ParedeEixo>();
+        }
+
+        private class ColetaNivel
+        {
+            public int PassamNoCorte;
+            public int DescartadasDemolidas;
+            public int DescartadasMuroDivisa;
+            public int DescartadasForaLote;
+            public int DescartadasSemEspessura;
+            public List<ParedeColetada> Paredes = new List<ParedeColetada>();
+        }
 
         public Result Execute(ExternalCommandData dados, ref string mensagem, ElementSet elementos)
         {
@@ -59,16 +79,18 @@ namespace Prancheta.Revit
 
                 var itens = niveis.Select(n =>
                 {
-                    var jaCriado = planosExistentes.ContainsKey(n.Id);
-                    var ignorar = DesmarcadosPorPadrao.Any(p => ContemSemAcento(n.Name, p));
+                    var jaCriado = planosExistentes.TryGetValue(n.Id, out var vistaEx);
+                    var vazio = jaCriado && VistaSemLinhasNemAreas(doc, vistaEx);
+                    var ignorar = DeveDesmarcarPorPadrao(n.Name);
                     return new NivelItemPlano
                     {
                         UniqueId = n.UniqueId,
                         Nome = n.Name,
                         CotaMetros = Metros(n.ProjectElevation),
                         JaCriado = jaCriado,
+                        Vazio = vazio,
                         Criar = !jaCriado && !ignorar,
-                        Refazer = false
+                        Refazer = vazio
                     };
                 }).ToList();
 
@@ -78,6 +100,29 @@ namespace Prancheta.Revit
                 {
                     grupo.RollBack();
                     return Result.Cancelled;
+                }
+
+                var todasParedes = new FilteredElementCollector(doc)
+                    .OfClass(typeof(Wall))
+                    .Cast<Wall>()
+                    .Where(w => !w.IsStackedWall)
+                    .ToList();
+
+                if (todasParedes.Count == 0)
+                {
+                    var td = new TaskDialog("Planos de área")
+                    {
+                        MainInstruction = "Este projeto não tem paredes modeladas.",
+                        MainContent = "A envoltória da viabilidade não entra na conta dos planos de área.",
+                        CommonButtons = TaskDialogCommonButtons.Cancel,
+                        DefaultButton = TaskDialogResult.Cancel
+                    };
+                    td.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "Criar planos vazios mesmo assim");
+                    if (td.Show() != TaskDialogResult.CommandLink1)
+                    {
+                        grupo.RollBack();
+                        return Result.Cancelled;
+                    }
                 }
 
                 var estudo = EstudoGravado.Ler(doc);
@@ -92,12 +137,8 @@ namespace Prancheta.Revit
                 if (temVinculos)
                     avisos.Add("Há vínculos RVT no projeto; paredes dentro de vínculos não são lidas nesta versão.");
 
-                var todasParedes = new FilteredElementCollector(doc)
-                    .OfClass(typeof(Wall))
-                    .Cast<Wall>()
-                    .ToList();
-
                 var linhasRelatorio = new List<string>();
+                double totalRodada = 0;
 
                 using (var t = new Transaction(doc, "Criar planos e contornos de área"))
                 {
@@ -122,17 +163,27 @@ namespace Prancheta.Revit
                             MarcaPlanos.ApagarContorno(doc, vista);
                         }
 
-                        var eixos = ColetarParedesDoNivel(doc, todasParedes, nivel, loteMundo);
+                        var coleta = ColetarParedesDoNivel(todasParedes, nivel, loteMundo);
+                        var eixos = coleta.Paredes.SelectMany(p => p.Trechos).ToList();
                         var resultado = ContornoParedes.Calcular(eixos);
 
-                        foreach (var av in resultado.Avisos)
-                            avisos.Add($"{nivel.Name}: {av}");
+                        var resumoParedes = FormatarDiagnosticoParedes(coleta);
+
+                        if (resultado.Avisos.Count > 0 || (coleta.Paredes.Count > 0 && resultado.Contornos.Count == 0))
+                        {
+                            var idsFora = coleta.Paredes
+                                .Where(p => !resultado.Contornos.Any(c => PontoDentro(p.Meio, c.Pontos)))
+                                .Select(p => p.Id.ToString(CultureInfo.InvariantCulture))
+                                .ToList();
+                            var sufixoIds = idsFora.Count > 0 ? $" Paredes fora (IDs): {string.Join(", ", idsFora)}." : "";
+                            avisos.Add($"{nivel.Name}: contorno aberto.{sufixoIds} Garagem ou varanda aberta não entra sozinha. Se ela conta, desenhe o limite e a área nesta vista.");
+                        }
 
                         if (resultado.Contornos.Count == 0)
                         {
                             if (planoNovo)
-                                avisos.Add($"{nivel.Name}: nenhum espaço fechado por paredes; se houver área a contar, como um subsolo só com pilares, desenhe o contorno à mão.");
-                            linhasRelatorio.Add($"{nivel.Name}: 0,00 m² (plano vazio)");
+                                avisos.Add($"{nivel.Name}: nenhum espaço fechado por paredes ({resumoParedes}); se houver área a contar, como um subsolo só com pilares, desenhe o contorno à mão.");
+                            linhasRelatorio.Add($"{nivel.Name}: 0,00 m² (plano vazio — {resumoParedes})");
                             continue;
                         }
 
@@ -168,11 +219,17 @@ namespace Prancheta.Revit
 
                         doc.Regenerate();
 
-                        var areaRevit = LerAreaVistaMetros(doc, vista);
+                        var (areaRevit, idsRedundantes, idsSemLimite) = InspecionarAreasVista(doc, vista);
+                        if (idsRedundantes.Count > 0)
+                            avisos.Add($"{nivel.Name}: há mais de uma área no mesmo espaço fechado (IDs: {string.Join(", ", idsRedundantes)}). Não entram na soma.");
+                        if (idsSemLimite.Count > 0)
+                            avisos.Add($"{nivel.Name}: área sem limite fechado (IDs: {string.Join(", ", idsSemLimite)}). Não entra na soma.");
+
                         if (Math.Abs(areaRevit - areaCalculada) > 0.01)
                             avisos.Add($"{nivel.Name}: área lida no Revit ({areaRevit:0.00} m²) difere da calculada ({areaCalculada:0.00} m²).");
 
-                        linhasRelatorio.Add(string.Format(Br, "{0}: {1:N2} m² ({2})", nivel.Name, areaRevit, vista.Name));
+                        totalRodada += areaRevit;
+                        linhasRelatorio.Add(string.Format(Br, "{0}: {1:N2} m² ({2}; {3})", nivel.Name, areaRevit, vista.Name, resumoParedes));
                     }
 
                     t.Commit();
@@ -181,6 +238,7 @@ namespace Prancheta.Revit
                 grupo.Assimilate();
 
                 var resumo = string.Join("\n", linhasRelatorio);
+                resumo += string.Format(Br, "\n\nTotal desta rodada: {0:N2} m²", totalRodada);
                 if (avisos.Count > 0)
                     resumo += "\n\nAvisos:\n- " + string.Join("\n- ", avisos.Distinct());
 
@@ -196,6 +254,70 @@ namespace Prancheta.Revit
                 TaskDialog.Show("Planos de área", e.Message);
                 return Result.Failed;
             }
+        }
+
+        private static bool VistaSemLinhasNemAreas(Document doc, ViewPlan vista)
+        {
+            var temLinha = new FilteredElementCollector(doc, vista.Id).OfClass(typeof(CurveElement)).Any();
+            if (temLinha) return false;
+            var temArea = new FilteredElementCollector(doc, vista.Id).OfCategory(BuiltInCategory.OST_Areas).WhereElementIsNotElementType().Any();
+            return !temArea;
+        }
+
+        private static bool DeveDesmarcarPorPadrao(string nome)
+        {
+            var norm = NormalizarTexto(nome);
+            if (Regex.IsMatch(norm, @"\brua\b")) return true;
+            return DesmarcadosPorPadrao.Any(p => norm.Contains(p));
+        }
+
+        private static string NormalizarTexto(string texto)
+        {
+            if (string.IsNullOrEmpty(texto)) return "";
+            var decom = texto.Normalize(NormalizationForm.FormD);
+            var sb = new StringBuilder(decom.Length);
+            foreach (var ch in decom)
+            {
+                if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark)
+                    sb.Append(char.ToLowerInvariant(ch));
+            }
+            return sb.ToString().Normalize(NormalizationForm.FormC);
+        }
+
+        private static string FormatarDiagnosticoParedes(ColetaNivel c)
+        {
+            var partes = new List<string>();
+            if (c.DescartadasDemolidas > 0) partes.Add($"{c.DescartadasDemolidas} demolidas");
+            if (c.DescartadasMuroDivisa > 0) partes.Add($"{c.DescartadasMuroDivisa} muro/divisa");
+            if (c.DescartadasForaLote > 0) partes.Add($"{c.DescartadasForaLote} fora do lote");
+            if (c.DescartadasSemEspessura > 0) partes.Add($"{c.DescartadasSemEspessura} sem espessura/curva");
+            var desc = partes.Count > 0 ? $"descartadas: {string.Join(", ", partes)}" : "nenhuma descartada";
+            return $"{c.PassamNoCorte} paredes a 1,50 m ({desc})";
+        }
+
+        private static (double soma, List<long> redundantes, List<long> semLimite) InspecionarAreasVista(Document doc, ViewPlan vista)
+        {
+            double pes2 = 0;
+            var redundantes = new List<long>();
+            var semLimite = new List<long>();
+            var opts = new SpatialElementBoundaryOptions();
+
+            foreach (Area a in new FilteredElementCollector(doc, vista.Id).OfCategory(BuiltInCategory.OST_Areas).WhereElementIsNotElementType())
+            {
+                if (a.Area > 1e-6)
+                {
+                    pes2 += a.Area;
+                    continue;
+                }
+
+                var segs = a.GetBoundarySegments(opts);
+                if (segs != null && segs.Count > 0)
+                    redundantes.Add(a.Id.Value);
+                else
+                    semLimite.Add(a.Id.Value);
+            }
+
+            return (UnitUtils.ConvertFromInternalUnits(pes2, UnitTypeId.SquareMeters), redundantes, semLimite);
         }
 
         private static AreaScheme ObterOuCriarEsquema(Document doc)
@@ -245,64 +367,83 @@ namespace Prancheta.Revit
                 "Depois rode \"Planos de área\" novamente.");
         }
 
-        private static List<ParedeEixo> ColetarParedesDoNivel(Document doc, List<Wall> paredes, Level nivel, List<Ponto> loteMundo)
+        private static ColetaNivel ColetarParedesDoNivel(List<Wall> paredes, Level nivel, List<Ponto> loteMundo)
         {
             var corteZ = nivel.ProjectElevation + Pes(1.50);
-            var resultado = new List<ParedeEixo>();
+            var coleta = new ColetaNivel();
 
             foreach (var w in paredes)
             {
-                if (w.IsStackedWall) continue;
-                if (w.DemolishedPhaseId != ElementId.InvalidElementId) continue;
-
-                var nomeTipo = w.WallType?.Name ?? w.Name ?? "";
-                if (ContemSemAcento(nomeTipo, "muro") || ContemSemAcento(nomeTipo, "divisa")) continue;
-
                 var bb = w.get_BoundingBox(null);
                 if (bb == null || bb.Min.Z > corteZ + 1e-4 || bb.Max.Z < corteZ - 1e-4) continue;
 
-                if (!(w.Location is LocationCurve loc) || loc.Curve == null) continue;
+                coleta.PassamNoCorte++;
+
+                if (w.DemolishedPhaseId != ElementId.InvalidElementId)
+                {
+                    coleta.DescartadasDemolidas++;
+                    continue;
+                }
+
+                var nomeTipo = w.WallType?.Name ?? w.Name ?? "";
+                var norm = NormalizarTexto(nomeTipo);
+                if (norm.Contains("muro") || norm.Contains("divisa"))
+                {
+                    coleta.DescartadasMuroDivisa++;
+                    continue;
+                }
+
+                if (!(w.Location is LocationCurve loc) || loc.Curve == null)
+                {
+                    coleta.DescartadasSemEspessura++;
+                    continue;
+                }
 
                 var espessura = Metros(w.Width);
                 if (espessura <= 1e-4)
                 {
                     if (w.WallType?.Kind == WallKind.Curtain || w.CurtainGrid != null) espessura = 0.10;
-                    else continue;
+                    else
+                    {
+                        coleta.DescartadasSemEspessura++;
+                        continue;
+                    }
                 }
 
                 var curva = loc.Curve;
-                if (loteMundo != null)
+                var meioXyz = curva.Evaluate(0.5, true);
+                var meio = new Ponto(Metros(meioXyz.X), Metros(meioXyz.Y));
+                if (loteMundo != null && !DentroComTolerancia(meio, loteMundo, 0.50))
                 {
-                    var meioXyz = curva.Evaluate(0.5, true);
-                    var meio = new Ponto(Metros(meioXyz.X), Metros(meioXyz.Y));
-                    if (!DentroComTolerancia(meio, loteMundo, 0.50)) continue;
+                    coleta.DescartadasForaLote++;
+                    continue;
                 }
 
+                var item = new ParedeColetada { Id = w.Id.Value, Meio = meio };
                 if (curva is Line linha)
                 {
                     var p0 = linha.GetEndPoint(0);
                     var p1 = linha.GetEndPoint(1);
-                    resultado.Add(new ParedeEixo(new Ponto(Metros(p0.X), Metros(p0.Y)), new Ponto(Metros(p1.X), Metros(p1.Y)), espessura));
+                    item.Trechos.Add(new ParedeEixo(new Ponto(Metros(p0.X), Metros(p0.Y)), new Ponto(Metros(p1.X), Metros(p1.Y)), espessura));
                 }
                 else
                 {
                     var pts = curva.Tessellate();
                     for (var i = 0; i < pts.Count - 1; i++)
-                        resultado.Add(new ParedeEixo(new Ponto(Metros(pts[i].X), Metros(pts[i].Y)), new Ponto(Metros(pts[i + 1].X), Metros(pts[i + 1].Y)), espessura));
+                        item.Trechos.Add(new ParedeEixo(new Ponto(Metros(pts[i].X), Metros(pts[i].Y)), new Ponto(Metros(pts[i + 1].X), Metros(pts[i + 1].Y)), espessura));
                 }
+                coleta.Paredes.Add(item);
             }
 
-            return resultado;
+            return coleta;
         }
 
-        private static double LerAreaVistaMetros(Document doc, ViewPlan vista)
+        private static bool PontoDentro(Ponto q, List<Ponto> p)
         {
-            double pes2 = 0;
-            foreach (Area a in new FilteredElementCollector(doc, vista.Id).OfCategory(BuiltInCategory.OST_Areas).WhereElementIsNotElementType())
-            {
-                if (a.Area > 0) pes2 += a.Area;
-            }
-            return UnitUtils.ConvertFromInternalUnits(pes2, UnitTypeId.SquareMeters);
+            var d = false;
+            for (int i = 0, j = p.Count - 1; i < p.Count; j = i++)
+                if ((p[i].Y > q.Y) != (p[j].Y > q.Y) && q.X < (p[j].X - p[i].X) * (q.Y - p[i].Y) / (p[j].Y - p[i].Y) + p[i].X) d = !d;
+            return d;
         }
 
         private static string NomeVistaDisponivel(Document doc, string baseNome)
@@ -321,10 +462,7 @@ namespace Prancheta.Revit
 
         private static bool DentroComTolerancia(Ponto q, List<Ponto> pol, double tol)
         {
-            var d = false;
-            for (int i = 0, j = pol.Count - 1; i < pol.Count; j = i++)
-                if ((pol[i].Y > q.Y) != (pol[j].Y > q.Y) && q.X < (pol[j].X - pol[i].X) * (q.Y - pol[i].Y) / (pol[j].Y - pol[i].Y) + pol[i].X) d = !d;
-            if (d) return true;
+            if (PontoDentro(q, pol)) return true;
             for (var i = 0; i < pol.Count; i++)
             {
                 var a = pol[i];
@@ -336,9 +474,6 @@ namespace Prancheta.Revit
             }
             return false;
         }
-
-        private static bool ContemSemAcento(string texto, string termo) =>
-            !string.IsNullOrEmpty(texto) && Br.CompareInfo.IndexOf(texto, termo, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
 
         private static double Pes(double metros) => UnitUtils.ConvertToInternalUnits(metros, UnitTypeId.Meters);
         private static double Metros(double pes) => UnitUtils.ConvertFromInternalUnits(pes, UnitTypeId.Meters);

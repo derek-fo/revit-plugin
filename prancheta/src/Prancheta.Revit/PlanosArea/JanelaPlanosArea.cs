@@ -14,6 +14,7 @@ namespace Prancheta.Revit
         public string Nome { get; set; }
         public double CotaMetros { get; set; }
         public bool JaCriado { get; set; }
+        public bool Vazio { get; set; }
         public bool Criar { get; set; }
         public bool Refazer { get; set; }
     }
@@ -26,7 +27,11 @@ namespace Prancheta.Revit
         private static readonly Brush Borda = Cor(0x3F, 0x4B, 0x5C);
         private static readonly Brush Texto = Cor(0xE6, 0xEC, 0xF2);
         private static readonly Brush TextoSuave = Cor(0x9A, 0xA7, 0xB8);
+        private static readonly Brush Alerta = Cor(0xF0, 0xA8, 0x3C);
         private static readonly Brush Azul = Cor(0x06, 0x96, 0xD7);
+
+        private readonly TextBlock _avisoProximos;
+        private readonly TextBlock _avisoRefazer;
 
         public List<NivelItemPlano> Itens { get; }
 
@@ -34,10 +39,10 @@ namespace Prancheta.Revit
         {
             Itens = itens;
             Title = "Planos de área — Prancheta";
-            Width = 540;
-            Height = 520;
-            MinWidth = 440;
-            MinHeight = 360;
+            Width = 560;
+            Height = 560;
+            MinWidth = 460;
+            MinHeight = 380;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = Fundo;
             Foreground = Texto;
@@ -46,6 +51,7 @@ namespace Prancheta.Revit
             var root = new Grid { Margin = new Thickness(18) };
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var topo = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
@@ -77,16 +83,17 @@ namespace Prancheta.Revit
                 linha.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
                 var cota = item.CotaMetros.ToString("0.00", br);
+                var sufixo = item.Vazio ? " — vazio" : item.JaCriado ? " — já criado" : "";
                 var chk = new CheckBox
                 {
-                    Content = item.JaCriado ? $"{item.Nome} ({cota} m) — já criado" : $"{item.Nome} ({cota} m)",
+                    Content = $"{item.Nome} ({cota} m){sufixo}",
                     IsChecked = item.Criar,
                     IsEnabled = !item.JaCriado,
                     Foreground = item.JaCriado ? TextoSuave : Texto,
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                chk.Checked += (s, e) => item.Criar = true;
-                chk.Unchecked += (s, e) => item.Criar = false;
+                chk.Checked += (s, e) => { item.Criar = true; AtualizarAvisos(); };
+                chk.Unchecked += (s, e) => { item.Criar = false; AtualizarAvisos(); };
                 Grid.SetColumn(chk, 0);
                 linha.Children.Add(chk);
 
@@ -100,8 +107,8 @@ namespace Prancheta.Revit
                         Margin = new Thickness(12, 0, 0, 0),
                         VerticalAlignment = VerticalAlignment.Center
                     };
-                    refazer.Checked += (s, e) => item.Refazer = true;
-                    refazer.Unchecked += (s, e) => item.Refazer = false;
+                    refazer.Checked += (s, e) => { item.Refazer = true; AtualizarAvisos(); };
+                    refazer.Unchecked += (s, e) => { item.Refazer = false; AtualizarAvisos(); };
                     Grid.SetColumn(refazer, 1);
                     linha.Children.Add(refazer);
                 }
@@ -122,6 +129,28 @@ namespace Prancheta.Revit
             };
             Grid.SetRow(scroll, 1);
             root.Children.Add(scroll);
+
+            var avisosPainel = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+            _avisoProximos = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Alerta,
+                FontSize = 12,
+                Visibility = Visibility.Collapsed
+            };
+            _avisoRefazer = new TextBlock
+            {
+                Text = "As linhas criadas pelo plugin serão apagadas, inclusive as que você editou, como uma garagem incluída à mão.",
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Alerta,
+                FontSize = 12,
+                Margin = new Thickness(0, 4, 0, 0),
+                Visibility = Visibility.Collapsed
+            };
+            avisosPainel.Children.Add(_avisoProximos);
+            avisosPainel.Children.Add(_avisoRefazer);
+            Grid.SetRow(avisosPainel, 2);
+            root.Children.Add(avisosPainel);
 
             var rodape = new StackPanel
             {
@@ -163,7 +192,7 @@ namespace Prancheta.Revit
                 {
                     var resp = MessageBox.Show(
                         this,
-                        "Refazer contorno apaga apenas as linhas criadas pelo plugin nos níveis marcados (linhas do plugin movidas à mão também se perdem).\n\nDeseja continuar?",
+                        "As linhas criadas pelo plugin serão apagadas, inclusive as que você editou, como uma garagem incluída à mão.\n\nDeseja continuar?",
                         Title,
                         MessageBoxButton.YesNo,
                         MessageBoxImage.Warning);
@@ -173,9 +202,34 @@ namespace Prancheta.Revit
             };
             rodape.Children.Add(confirmar);
 
-            Grid.SetRow(rodape, 2);
+            Grid.SetRow(rodape, 3);
             root.Children.Add(rodape);
             Content = root;
+
+            AtualizarAvisos();
+        }
+
+        private void AtualizarAvisos()
+        {
+            var marcados = Itens.Where(i => i.Criar || i.Refazer).OrderBy(i => i.CotaMetros).ToList();
+            var paresProximos = new List<string>();
+            for (var i = 0; i < marcados.Count - 1; i++)
+            {
+                if (Math.Abs(marcados[i + 1].CotaMetros - marcados[i].CotaMetros) < 2.0)
+                    paresProximos.Add($"{marcados[i].Nome} e {marcados[i + 1].Nome}");
+            }
+
+            if (paresProximos.Count > 0)
+            {
+                _avisoProximos.Text = $"Níveis a menos de 2,00 m ({string.Join("; ", paresProximos)}): podem medir as mesmas paredes.";
+                _avisoProximos.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                _avisoProximos.Visibility = Visibility.Collapsed;
+            }
+
+            _avisoRefazer.Visibility = Itens.Any(i => i.Refazer) ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private static SolidColorBrush Cor(byte r, byte g, byte b)
