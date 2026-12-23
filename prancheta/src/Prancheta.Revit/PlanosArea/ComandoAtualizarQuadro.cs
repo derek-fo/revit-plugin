@@ -18,6 +18,13 @@ namespace Prancheta.Revit
         private const string Titulo = "Atualizar quadro — Prancheta";
         private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
+        private class VistaSomada
+        {
+            public string NomeVista { get; set; } = "";
+            public string NomeNivel { get; set; } = "";
+            public double Area { get; set; }
+        }
+
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
         {
             var uiDoc = commandData.Application.ActiveUIDocument;
@@ -37,27 +44,51 @@ namespace Prancheta.Revit
                 return Result.Cancelled;
             }
 
-            var prefs = ObterOuPerguntarPermeaveis(doc, commandData.Application.MainWindowHandle);
+            var prefs = ObterOuPerguntarPermeaveis(doc, commandData.Application.MainWindowHandle, forcarPergunta: false);
             if (prefs == null) return Result.Cancelled;
 
+            while (true)
+            {
+                var (resultado, entrada, vistasSomadas) = CalcularTudo(doc, esquema, prefs);
+                if (vistasSomadas == null) return Result.Cancelled;
+
+                var acao = MostrarRelatorio(resultado, entrada, vistasSomadas);
+                if (acao != TaskDialogResult.CommandLink1)
+                    return Result.Succeeded;
+
+                var novasPrefs = ObterOuPerguntarPermeaveis(doc, commandData.Application.MainWindowHandle, forcarPergunta: true);
+                if (novasPrefs == null) continue;
+                prefs = novasPrefs;
+            }
+        }
+
+        private static (ResultadoMedicao Resultado, EntradaMedicao Entrada, List<VistaSomada> Vistas) CalcularTudo(
+            Document doc,
+            AreaScheme esquema,
+            PreferenciasPermeaveis prefs)
+        {
             var estudo = EstudoGravado.Ler(doc);
             var niveis = new FilteredElementCollector(doc)
                 .OfClass(typeof(Level))
                 .Cast<Level>()
-                .ToDictionary(l => l.Id, l => l);
-
-            var cotaTerreo = DeterminarCotaTerreo(estudo, niveis.Values);
-            var cotaCalcada = DeterminarCotaCalcada(estudo, niveis.Values, cotaTerreo);
-            var cotaPlatibanda = DeterminarCotaPlatibanda(niveis.Values);
+                .ToList();
 
             var avisosLeitura = new List<string>();
-            var pavimentos = ColetarPavimentos(doc, esquema, niveis, avisosLeitura);
+            var cotaCalcada = DeterminarCotaCalcada(niveis);
+            var cotaTerreo = DeterminarCotaTerreo(estudo, niveis, cotaCalcada, avisosLeitura);
+            if (cotaTerreo.HasValue && !cotaCalcada.HasValue && estudo?.Entrada != null)
+                cotaCalcada = cotaTerreo.Value - estudo.Entrada.CotaTerreo;
+
+            var cotaPlatibanda = DeterminarCotaPlatibanda(niveis);
+
+            var vistasSomadas = new List<VistaSomada>();
+            var pavimentos = ColetarPavimentos(doc, esquema, vistasSomadas, avisosLeitura);
             if (pavimentos.Count == 0)
             {
                 TaskDialog.Show(Titulo,
                     $"Nenhum plano de área encontrado no esquema \"{ComandoPlanosArea.NomeEsquema}\".\n\n" +
                     "Rode primeiro o botão \"Planos de área\".");
-                return Result.Cancelled;
+                return (null, null, null);
             }
 
             var tiposPisoPerm = new HashSet<string>(prefs.TiposPiso ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
@@ -65,18 +96,16 @@ namespace Prancheta.Revit
 
             var lajesAcimaTerreo = new List<List<List<Ponto>>>();
             var telhados = new List<List<List<Ponto>>>();
-            var parcelasPerm = new Dictionary<string, List<List<Ponto>>>(StringComparer.OrdinalIgnoreCase);
+            var parcelasPerm = new Dictionary<string, List<List<List<Ponto>>>>(StringComparer.OrdinalIgnoreCase);
 
-            ColetarPisosELajes(doc, niveis, cotaTerreo, tiposPisoPerm, lajesAcimaTerreo, parcelasPerm);
+            ColetarPisosELajes(doc, cotaTerreo, tiposPisoPerm, lajesAcimaTerreo, parcelasPerm);
             ColetarTelhados(doc, telhados);
             ColetarRegioesPermeaveis(doc, tiposRegiaoPerm, parcelasPerm);
 
             var loteMundo = estudo?.LoteMundo;
             double? topoParedes = null;
             if (!cotaPlatibanda.HasValue)
-            {
                 topoParedes = ObterTopoMaximoParedes(doc, loteMundo);
-            }
 
             var entrada = new EntradaMedicao
             {
@@ -84,7 +113,7 @@ namespace Prancheta.Revit
                 LajesAcimaTerreo = lajesAcimaTerreo,
                 Telhados = telhados,
                 ParcelasPermeaveis = parcelasPerm
-                    .Select(kv => new ParcelaPermeavel { Nome = kv.Key, Poligonos = kv.Value })
+                    .Select(kv => new ParcelaPermeavel { Nome = kv.Key, Elementos = kv.Value })
                     .ToList(),
                 LoteMundo = loteMundo ?? new List<Ponto>(),
                 AreaTerrenoRI = estudo?.Entrada?.AreaTerrenoRI,
@@ -104,15 +133,17 @@ namespace Prancheta.Revit
                 resultado.Avisos.Insert(0, a);
 
             resultado.Avisos.Add("Pergolados e coberturas modelados como família genérica não entram automaticamente na projeção.");
-
-            MostrarRelatorio(resultado, entrada, estudo);
-            return Result.Succeeded;
+            return (resultado, entrada, vistasSomadas);
         }
 
-        private static PreferenciasPermeaveis ObterOuPerguntarPermeaveis(Document doc, IntPtr revitHandle)
+        private static PreferenciasPermeaveis ObterOuPerguntarPermeaveis(Document doc, IntPtr revitHandle, bool forcarPergunta)
         {
             var prefs = PermeavelGravado.Ler(doc);
-            if (prefs != null && prefs.Configurado) return prefs;
+            if (!forcarPergunta && prefs != null && prefs.Configurado) return prefs;
+
+            var atuaisPiso = new HashSet<string>(prefs?.TiposPiso ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            var atuaisRegiao = new HashSet<string>(prefs?.TiposRegiao ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            var usarAtuais = prefs != null && prefs.Configurado;
 
             var itens = new List<TipoPermeavelItem>();
             var pisos = new FilteredElementCollector(doc)
@@ -128,7 +159,7 @@ namespace Prancheta.Revit
                 {
                     Nome = nome,
                     EhRegiao = false,
-                    Marcado = JanelaTiposPermeaveis.DevePreMarcar(nome)
+                    Marcado = usarAtuais ? atuaisPiso.Contains(nome) : JanelaTiposPermeaveis.DevePreMarcar(nome)
                 });
             }
 
@@ -145,7 +176,7 @@ namespace Prancheta.Revit
                 {
                     Nome = nome,
                     EhRegiao = true,
-                    Marcado = JanelaTiposPermeaveis.DevePreMarcar(nome)
+                    Marcado = usarAtuais ? atuaisRegiao.Contains(nome) : JanelaTiposPermeaveis.DevePreMarcar(nome)
                 });
             }
 
@@ -175,13 +206,14 @@ namespace Prancheta.Revit
         private static List<PavimentoMedido> ColetarPavimentos(
             Document doc,
             AreaScheme esquema,
-            Dictionary<ElementId, Level> niveis,
+            List<VistaSomada> vistasSomadas,
             List<string> avisos)
         {
             var vistas = new FilteredElementCollector(doc)
                 .OfClass(typeof(ViewPlan))
                 .Cast<ViewPlan>()
                 .Where(v => !v.IsTemplate && v.ViewType == ViewType.AreaPlan && v.AreaScheme?.Id == esquema.Id && v.GenLevel != null)
+                .OrderBy(v => v.GenLevel.ProjectElevation)
                 .ToList();
 
             var todasAreas = new FilteredElementCollector(doc)
@@ -203,7 +235,7 @@ namespace Prancheta.Revit
                 if (porNivel.ContainsKey(nivel.Id)) continue;
 
                 var areasDoNivel = todasAreas.Where(a => a.LevelId == nivel.Id).ToList();
-                var fechadas = new List<(Area Area, List<List<Ponto>> Loops, Ponto Ponto)>();
+                var entradasArea = new List<AreaMedidaInput>();
                 var semLimiteIds = new List<string>();
 
                 foreach (var area in areasDoNivel)
@@ -217,51 +249,38 @@ namespace Prancheta.Revit
                     var loops = ExtrairContornosArea(area, bOpt);
                     var lp = (area.Location as LocationPoint)?.Point;
                     var ponto = lp != null ? new Ponto(PesParaMetros(lp.X), PesParaMetros(lp.Y)) : null;
-                    fechadas.Add((area, loops, ponto));
+
+                    entradasArea.Add(new AreaMedidaInput
+                    {
+                        Id = area.Id.ToString(),
+                        Area = UnitUtils.ConvertFromInternalUnits(area.Area, UnitTypeId.SquareMeters),
+                        Ponto = ponto,
+                        Contornos = loops
+                    });
                 }
 
                 if (semLimiteIds.Count > 0)
-                {
                     avisos.Add($"{nivel.Name}: área(s) sem limite fechado ignorada(s) (ID {string.Join(", ", semLimiteIds)}).");
+
+                var red = MedicaoProjeto.DetectarAreasRedundantes(entradasArea);
+                foreach (var grupo in red.GruposRedundantes)
+                {
+                    avisos.Add($"{nivel.Name}: áreas redundantes no mesmo espaço fechado (ID {string.Join(", ", grupo)}); espaço contado uma vez.");
                 }
 
-                // Detectar áreas redundantes no mesmo espaço fechado
-                var redundantesIdx = new HashSet<int>();
-                for (var i = 0; i < fechadas.Count; i++)
+                var areaSoma = red.AreasValidas.Sum(a => a.Area);
+                var contornosNivel = red.AreasValidas.SelectMany(a => a.Contornos).ToList();
+
+                vistasSomadas.Add(new VistaSomada
                 {
-                    var outerI = fechadas[i].Loops.FirstOrDefault();
-                    if (outerI == null || outerI.Count < 3) continue;
+                    NomeVista = vista.Name,
+                    NomeNivel = nivel.Name,
+                    Area = areaSoma
+                });
 
-                    for (var j = i + 1; j < fechadas.Count; j++)
-                    {
-                        var pj = fechadas[j].Ponto;
-                        var pi = fechadas[i].Ponto;
-                        var outerJ = fechadas[j].Loops.FirstOrDefault();
-
-                        var mesmoEspaco = (pj != null && PontoNoPoligono(pj, outerI))
-                            || (pi != null && outerJ != null && outerJ.Count >= 3 && PontoNoPoligono(pi, outerJ));
-
-                        if (mesmoEspaco)
-                        {
-                            redundantesIdx.Add(i);
-                            redundantesIdx.Add(j);
-                        }
-                    }
-                }
-
-                if (redundantesIdx.Count > 0)
+                if (ComandoPlanosArea.EhNivelDesmarcadoPorPadrao(nivel.Name))
                 {
-                    var idsRed = redundantesIdx.OrderBy(idx => idx).Select(idx => fechadas[idx].Area.Id.ToString());
-                    avisos.Add($"{nivel.Name}: áreas redundantes no mesmo espaço fechado não entraram na soma (ID {string.Join(", ", idsRed)}).");
-                }
-
-                var areaSoma = 0.0;
-                var contornosNivel = new List<List<Ponto>>();
-                for (var i = 0; i < fechadas.Count; i++)
-                {
-                    if (redundantesIdx.Contains(i)) continue;
-                    areaSoma += UnitUtils.ConvertFromInternalUnits(fechadas[i].Area.Area, UnitTypeId.SquareMeters);
-                    contornosNivel.AddRange(fechadas[i].Loops);
+                    avisos.Add($"{nivel.Name} ({vista.Name}): nível normalmente desmarcado por padrão; confira se não está duplicando a área.");
                 }
 
                 porNivel[nivel.Id] = new PavimentoMedido
@@ -291,9 +310,7 @@ namespace Prancheta.Revit
                     if (curve == null) continue;
                     var tess = curve.Tessellate();
                     for (var i = 0; i < tess.Count - 1; i++)
-                    {
                         pts.Add(new Ponto(PesParaMetros(tess[i].X), PesParaMetros(tess[i].Y)));
-                    }
                 }
                 if (pts.Count >= 3) loops.Add(pts);
             }
@@ -302,11 +319,10 @@ namespace Prancheta.Revit
 
         private static void ColetarPisosELajes(
             Document doc,
-            Dictionary<ElementId, Level> niveis,
             double? cotaTerreo,
             HashSet<string> tiposPermeaveis,
             List<List<List<Ponto>>> lajesAcimaTerreo,
-            Dictionary<string, List<List<Ponto>>> parcelasPerm)
+            Dictionary<string, List<List<List<Ponto>>>> parcelasPerm)
         {
             var opt = new Options { ComputeReferences = false, DetailLevel = ViewDetailLevel.Coarse };
             var pisos = new FilteredElementCollector(doc)
@@ -316,38 +332,33 @@ namespace Prancheta.Revit
 
             foreach (var piso in pisos)
             {
+                if (FoiDemolido(piso)) continue;
+
                 var tipo = doc.GetElement(piso.GetTypeId()) as FloorType;
                 var nomeTipo = tipo?.Name ?? "";
-                var ehPerm = tiposPermeaveis.Contains(nomeTipo);
-
-                if (ehPerm)
+                if (tiposPermeaveis.Contains(nomeTipo))
                 {
-                    var poligonos = ExtrairPegada2D(piso, opt);
-                    if (poligonos.Count > 0)
+                    var elementos = ExtrairElementos2D(piso, opt);
+                    if (elementos.Count > 0)
                     {
                         if (!parcelasPerm.TryGetValue(nomeTipo, out var lista))
                         {
-                            lista = new List<List<Ponto>>();
+                            lista = new List<List<List<Ponto>>>();
                             parcelasPerm[nomeTipo] = lista;
                         }
-                        lista.AddRange(poligonos);
+                        lista.AddRange(elementos);
                     }
                     continue;
                 }
 
-                // Lajes acima do térreo entram na projeção
-                if (niveis.TryGetValue(piso.LevelId, out var nivel))
+                // Lajes na projeção: decide pela altura real da geometria (face inferior >= 2,00 m acima do térreo)
+                if (cotaTerreo.HasValue)
                 {
-                    var elev = PesParaMetros(nivel.ProjectElevation);
-                    var acimaTerreo = cotaTerreo.HasValue
-                        ? elev > cotaTerreo.Value + 0.01
-                        : !MedicaoProjeto.NormalizarTexto(nivel.Name).Contains("subsolo")
-                          && !MedicaoProjeto.NormalizarTexto(nivel.Name).Contains("terreo");
-
-                    if (acimaTerreo)
+                    var bb = piso.get_BoundingBox(null);
+                    if (bb != null && PesParaMetros(bb.Min.Z) >= cotaTerreo.Value + 2.0 - 1e-4)
                     {
-                        var poligonos = ExtrairPegada2D(piso, opt);
-                        if (poligonos.Count > 0) lajesAcimaTerreo.Add(poligonos);
+                        var elementos = ExtrairElementos2D(piso, opt);
+                        lajesAcimaTerreo.AddRange(elementos);
                     }
                 }
             }
@@ -363,15 +374,16 @@ namespace Prancheta.Revit
 
             foreach (var roof in roofs)
             {
-                var poligonos = ExtrairPegada2D(roof, opt);
-                if (poligonos.Count > 0) telhados.Add(poligonos);
+                if (FoiDemolido(roof)) continue;
+                var elementos = ExtrairElementos2D(roof, opt);
+                telhados.AddRange(elementos);
             }
         }
 
         private static void ColetarRegioesPermeaveis(
             Document doc,
             HashSet<string> tiposRegiaoPerm,
-            Dictionary<string, List<List<Ponto>>> parcelasPerm)
+            Dictionary<string, List<List<List<Ponto>>>> parcelasPerm)
         {
             if (tiposRegiaoPerm.Count == 0) return;
 
@@ -382,39 +394,46 @@ namespace Prancheta.Revit
 
             foreach (var regiao in regioes)
             {
+                if (FoiDemolido(regiao)) continue;
+                if (!(doc.GetElement(regiao.OwnerViewId) is ViewPlan vp) || vp.IsTemplate) continue;
+
                 var tipo = doc.GetElement(regiao.GetTypeId()) as FilledRegionType;
                 var nomeTipo = tipo?.Name ?? "";
                 if (!tiposRegiaoPerm.Contains(nomeTipo)) continue;
 
                 var loops = regiao.GetBoundaries();
-                if (loops == null) continue;
+                if (loops == null || loops.Count == 0) continue;
 
+                var elementoLoops = new List<List<Ponto>>();
                 foreach (var loop in loops)
                 {
-                    var pts = ConverterCurveLoop(loop, Transform.Identity);
-                    if (pts.Count < 3) continue;
+                    var pts = ConverterCurveLoop(loop);
+                    if (pts.Count >= 3) elementoLoops.Add(pts);
+                }
 
+                if (elementoLoops.Count > 0)
+                {
                     if (!parcelasPerm.TryGetValue(nomeTipo, out var lista))
                     {
-                        lista = new List<List<Ponto>>();
+                        lista = new List<List<List<Ponto>>>();
                         parcelasPerm[nomeTipo] = lista;
                     }
-                    lista.Add(pts);
+                    lista.Add(elementoLoops);
                 }
             }
         }
 
-        private static List<List<Ponto>> ExtrairPegada2D(Element elem, Options opt)
+        private static List<List<List<Ponto>>> ExtrairElementos2D(Element elem, Options opt)
         {
-            var resultado = new List<List<Ponto>>();
+            var resultado = new List<List<List<Ponto>>>();
             var geom = elem.get_Geometry(opt);
             if (geom == null) return resultado;
 
-            ExtrairFacesSuperiores(geom, Transform.Identity, resultado);
+            ExtrairFacesSuperiores(geom, resultado);
             return resultado;
         }
 
-        private static void ExtrairFacesSuperiores(GeometryElement geom, Transform tr, List<List<Ponto>> destino)
+        private static void ExtrairFacesSuperiores(GeometryElement geom, List<List<List<Ponto>>> destino)
         {
             foreach (var obj in geom)
             {
@@ -424,55 +443,60 @@ namespace Prancheta.Revit
                     {
                         if (face is PlanarFace pf && pf.FaceNormal.Z > 0.1)
                         {
+                            var loopsFace = new List<List<Ponto>>();
                             foreach (var loop in pf.GetEdgesAsCurveLoops())
                             {
-                                var pts = ConverterCurveLoop(loop, tr);
-                                if (pts.Count >= 3) destino.Add(pts);
+                                var pts = ConverterCurveLoop(loop);
+                                if (pts.Count >= 3) loopsFace.Add(pts);
                             }
+                            if (loopsFace.Count > 0) destino.Add(loopsFace);
                         }
                     }
                 }
                 else if (obj is GeometryInstance inst)
                 {
+                    // GetInstanceGeometry() já devolve a geometria em coordenadas do modelo.
                     var sub = inst.GetInstanceGeometry();
-                    if (sub != null)
-                        ExtrairFacesSuperiores(sub, tr.Multiply(inst.Transform), destino);
+                    if (sub != null) ExtrairFacesSuperiores(sub, destino);
                 }
             }
         }
 
-        private static List<Ponto> ConverterCurveLoop(CurveLoop loop, Transform tr)
+        private static List<Ponto> ConverterCurveLoop(CurveLoop loop)
         {
             var pts = new List<Ponto>();
             foreach (var curve in loop)
             {
                 var tess = curve.Tessellate();
                 for (var i = 0; i < tess.Count - 1; i++)
-                {
-                    var p = tr.OfPoint(tess[i]);
-                    pts.Add(new Ponto(PesParaMetros(p.X), PesParaMetros(p.Y)));
-                }
+                    pts.Add(new Ponto(PesParaMetros(tess[i].X), PesParaMetros(tess[i].Y)));
             }
             return pts;
         }
 
-        private static double? DeterminarCotaTerreo(RegistroEstudo estudo, IEnumerable<Level> niveis)
+        private static double? DeterminarCotaCalcada(IEnumerable<Level> niveis)
+        {
+            var nivelCalcada = niveis
+                .OrderBy(l => l.ProjectElevation)
+                .FirstOrDefault(l => MedicaoProjeto.NormalizarTexto(l.Name).Contains("calcada"));
+            return nivelCalcada != null ? PesParaMetros(nivelCalcada.ProjectElevation) : (double?)null;
+        }
+
+        private static double? DeterminarCotaTerreo(
+            RegistroEstudo estudo,
+            IEnumerable<Level> niveis,
+            double? cotaCalcada,
+            List<string> avisos)
         {
             var nivelTerreo = niveis
                 .OrderBy(l => l.ProjectElevation)
                 .FirstOrDefault(l => MedicaoProjeto.NormalizarTexto(l.Name).Contains("terreo"));
             if (nivelTerreo != null) return PesParaMetros(nivelTerreo.ProjectElevation);
-            return estudo?.Entrada?.CotaTerreo;
-        }
 
-        private static double? DeterminarCotaCalcada(RegistroEstudo estudo, IEnumerable<Level> niveis, double? cotaTerreo)
-        {
-            var nivelCalcada = niveis
-                .OrderBy(l => l.ProjectElevation)
-                .FirstOrDefault(l => MedicaoProjeto.NormalizarTexto(l.Name).Contains("calcada"));
-            if (nivelCalcada != null) return PesParaMetros(nivelCalcada.ProjectElevation);
-            if (cotaTerreo.HasValue && estudo?.Entrada != null)
-                return cotaTerreo.Value - estudo.Entrada.CotaTerreo;
+            if (cotaCalcada.HasValue && estudo?.Entrada != null)
+                return cotaCalcada.Value + estudo.Entrada.CotaTerreo;
+
+            avisos.Add("Nível \"térreo\" não encontrado e não há nível \"calçada\" para somar a cota do térreo; altura não medida.");
             return null;
         }
 
@@ -495,6 +519,8 @@ namespace Prancheta.Revit
 
             foreach (var parede in paredes)
             {
+                if (FoiDemolido(parede)) continue;
+
                 var bb = parede.get_BoundingBox(null);
                 if (bb == null) continue;
 
@@ -502,7 +528,7 @@ namespace Prancheta.Revit
                 {
                     var cx = PesParaMetros((bb.Min.X + bb.Max.X) / 2.0);
                     var cy = PesParaMetros((bb.Min.Y + bb.Max.Y) / 2.0);
-                    if (!PontoNoPoligono(new Ponto(cx, cy), loteMundo)) continue;
+                    if (!MedicaoProjeto.PontoNoPoligono(new Ponto(cx, cy), loteMundo)) continue;
                 }
 
                 var topo = PesParaMetros(bb.Max.Z);
@@ -511,10 +537,18 @@ namespace Prancheta.Revit
             return maxZ;
         }
 
-        private static void MostrarRelatorio(ResultadoMedicao r, EntradaMedicao entrada, RegistroEstudo estudo)
+        private static TaskDialogResult MostrarRelatorio(
+            ResultadoMedicao r,
+            EntradaMedicao entrada,
+            List<VistaSomada> vistasSomadas)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("Áreas por pavimento:");
+            sb.AppendLine("Vistas somadas:");
+            foreach (var v in vistasSomadas)
+                sb.AppendLine($"  • {v.NomeVista} ({v.NomeNivel}): {FmtArea(v.Area)}");
+
+            sb.AppendLine();
+            sb.AppendLine("Áreas agrupadas:");
             foreach (var p in r.PavimentosAgrupados)
                 sb.AppendLine($"  • {p.Nome}: {FmtArea(p.Area)}");
 
@@ -561,30 +595,25 @@ namespace Prancheta.Revit
             var td = new TaskDialog(Titulo)
             {
                 MainInstruction = $"Área construída total: {FmtArea(r.AreaConstruidaTotal)}",
-                MainContent = sb.ToString().TrimEnd()
+                MainContent = sb.ToString().TrimEnd(),
+                CommonButtons = TaskDialogCommonButtons.Close,
+                DefaultButton = TaskDialogResult.Close
             };
+            td.AddCommandLink(
+                TaskDialogCommandLinkId.CommandLink1,
+                "Alterar tipos permeáveis",
+                "Escolher outros tipos de piso ou região preenchida permeáveis e recalcular.");
 
             if (r.Avisos.Count > 0)
             {
                 td.ExpandedContent = "Observações:\n• " + string.Join("\n• ", r.Avisos.Distinct());
             }
 
-            td.Show();
+            return td.Show();
         }
 
-        private static bool PontoNoPoligono(Ponto pt, IList<Ponto> poly)
-        {
-            var dentro = false;
-            for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
-            {
-                if (((poly[i].Y > pt.Y) != (poly[j].Y > pt.Y)) &&
-                    (pt.X < (poly[j].X - poly[i].X) * (pt.Y - poly[i].Y) / (poly[j].Y - poly[i].Y) + poly[i].X))
-                {
-                    dentro = !dentro;
-                }
-            }
-            return dentro;
-        }
+        private static bool FoiDemolido(Element e) =>
+            e.DemolishedPhaseId != null && e.DemolishedPhaseId != ElementId.InvalidElementId;
 
         private static double PesParaMetros(double pes) => UnitUtils.ConvertFromInternalUnits(pes, UnitTypeId.Meters);
         private static string FmtArea(double v) => v.ToString("N2", PtBr) + " m²";

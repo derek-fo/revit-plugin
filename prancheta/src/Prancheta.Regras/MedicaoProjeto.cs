@@ -20,6 +20,21 @@ namespace Prancheta.Regras
     {
         public string Nome { get; set; } = "";
         public List<List<Ponto>> Poligonos { get; set; } = new List<List<Ponto>>();
+        public List<List<List<Ponto>>> Elementos { get; set; } = new List<List<List<Ponto>>>();
+    }
+
+    public class AreaMedidaInput
+    {
+        public string Id { get; set; } = "";
+        public double Area { get; set; }
+        public Ponto Ponto { get; set; }
+        public List<List<Ponto>> Contornos { get; set; } = new List<List<Ponto>>();
+    }
+
+    public class ResultadoRedundancia
+    {
+        public List<AreaMedidaInput> AreasValidas { get; set; } = new List<AreaMedidaInput>();
+        public List<List<string>> GruposRedundantes { get; set; } = new List<List<string>>();
     }
 
     public class EntradaMedicao
@@ -267,12 +282,27 @@ namespace Prancheta.Regras
 
             foreach (var parcela in parcelas)
             {
-                if (parcela.Poligonos == null || parcela.Poligonos.Count == 0) continue;
+                var temElementos = parcela.Elementos != null && parcela.Elementos.Count > 0;
+                var temPoligonos = parcela.Poligonos != null && parcela.Poligonos.Count > 0;
+                if (!temElementos && !temPoligonos) continue;
+
                 var pths = new PathsD();
-                foreach (var poly in parcela.Poligonos)
+                if (temElementos)
                 {
-                    if (poly == null || poly.Count < 3) continue;
-                    pths.AddRange(ParaPathsD(poly));
+                    foreach (var elem in parcela.Elementos!)
+                    {
+                        if (elem == null || elem.Count == 0) continue;
+                        var norm = NormalizarContornos(elem);
+                        if (norm.Count > 0) pths.AddRange(UnirEvenOdd(norm));
+                    }
+                }
+                if (temPoligonos)
+                {
+                    foreach (var poly in parcela.Poligonos!)
+                    {
+                        if (poly == null || poly.Count < 3) continue;
+                        pths.AddRange(ParaPathsD(poly));
+                    }
                 }
                 if (pths.Count == 0) continue;
 
@@ -416,6 +446,95 @@ namespace Prancheta.Regras
             return false;
         }
 
+        public static ResultadoRedundancia DetectarAreasRedundantes(IList<AreaMedidaInput> areas)
+        {
+            var res = new ResultadoRedundancia();
+            if (areas == null || areas.Count == 0) return res;
+
+            var externos = new List<List<Ponto>>(areas.Count);
+            var furosLista = new List<List<List<Ponto>>>(areas.Count);
+
+            foreach (var area in areas)
+            {
+                var validos = (area.Contornos ?? new List<List<Ponto>>()).Where(c => c != null && c.Count >= 3).ToList();
+                if (validos.Count == 0)
+                {
+                    externos.Add(null);
+                    furosLista.Add(new List<List<Ponto>>());
+                    continue;
+                }
+
+                var idxExterno = 0;
+                var maiorArea = Math.Abs(Poligonos.Area(validos[0]));
+                for (var k = 1; k < validos.Count; k++)
+                {
+                    var a = Math.Abs(Poligonos.Area(validos[k]));
+                    if (a > maiorArea)
+                    {
+                        maiorArea = a;
+                        idxExterno = k;
+                    }
+                }
+
+                externos.Add(validos[idxExterno]);
+                var furos = new List<List<Ponto>>();
+                for (var k = 0; k < validos.Count; k++)
+                {
+                    if (k != idxExterno) furos.Add(validos[k]);
+                }
+                furosLista.Add(furos);
+            }
+
+            var jaAgrupado = new bool[areas.Count];
+            for (var i = 0; i < areas.Count; i++)
+            {
+                if (jaAgrupado[i]) continue;
+                jaAgrupado[i] = true;
+                res.AreasValidas.Add(areas[i]);
+
+                var grupo = new List<string> { areas[i].Id };
+                for (var j = i + 1; j < areas.Count; j++)
+                {
+                    if (jaAgrupado[j]) continue;
+
+                    var mesmoEspaco = PontoNoEspaco(areas[j].Ponto, externos[i], furosLista[i])
+                        || PontoNoEspaco(areas[i].Ponto, externos[j], furosLista[j]);
+
+                    if (mesmoEspaco)
+                    {
+                        jaAgrupado[j] = true;
+                        grupo.Add(areas[j].Id);
+                    }
+                }
+
+                if (grupo.Count > 1) res.GruposRedundantes.Add(grupo);
+            }
+
+            return res;
+        }
+
+        public static bool PontoNoPoligono(Ponto pt, IList<Ponto> poly)
+        {
+            if (pt == null || poly == null || poly.Count < 3) return false;
+            var dentro = false;
+            for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+            {
+                if (((poly[i].Y > pt.Y) != (poly[j].Y > pt.Y)) &&
+                    (pt.X < (poly[j].X - poly[i].X) * (pt.Y - poly[i].Y) / (poly[j].Y - poly[i].Y) + poly[i].X))
+                {
+                    dentro = !dentro;
+                }
+            }
+            return dentro;
+        }
+
+        private static bool PontoNoEspaco(Ponto pt, List<Ponto> externo, List<List<Ponto>> furos)
+        {
+            if (pt == null || externo == null) return false;
+            if (!PontoNoPoligono(pt, externo)) return false;
+            return !furos.Any(f => PontoNoPoligono(pt, f));
+        }
+
         public static string NormalizarTexto(string texto)
         {
             if (string.IsNullOrEmpty(texto)) return "";
@@ -461,6 +580,15 @@ namespace Prancheta.Regras
             var path = new PathD(pts.Count);
             foreach (var p in pts) path.Add(new PointD(p.X, p.Y));
             return path;
+        }
+
+        private static PathsD UnirEvenOdd(PathsD paths)
+        {
+            var c = new ClipperD(PrecisaoClipper);
+            c.AddSubject(paths);
+            var res = new PathsD();
+            c.Execute(ClipType.Union, FillRule.EvenOdd, res);
+            return res;
         }
 
         private static PathsD Unir(PathsD paths)

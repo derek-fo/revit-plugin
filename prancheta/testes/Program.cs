@@ -485,5 +485,54 @@ Igual("altura no alinhamento mede da calçada", 15.20, altAlinhamento.AlturaProj
 Certo("sem platibanda usa topo das paredes e marca base na calçada", altAlinhamento.AlturaMedidaNasParedes && altAlinhamento.AlturaBaseNaCalcada);
 Certo("altura acima do limite marca excesso", altAlinhamento.AlturaPassouLimite && Math.Abs((altAlinhamento.AlturaExcesso ?? 0) - 0.20) < 0.001);
 
+// Furo na área permeável (20 x 20 m com furo 10 x 10 m = 300 m²)
+var permComFuro = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    AreaTerrenoRI = 800.0,
+    ParcelasPermeaveis = new List<ParcelaPermeavel>
+    {
+        new ParcelaPermeavel
+        {
+            Nome = "Grama",
+            Elementos = new List<List<List<Ponto>>>
+            {
+                new List<List<Ponto>> { Retangulo(0, 0, 20, 20), Retangulo(5, 5, 15, 15) }
+            }
+        }
+    }
+});
+Igual("permeável 20×20 com furo 10×10 dá 300 m²", 300.0, permComFuro.AreaPermeavel ?? -1, 0.01);
+
+// Dois elementos do mesmo tipo, um deles com furo
+var permDoisElem = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    AreaTerrenoRI = 800.0,
+    ParcelasPermeaveis = new List<ParcelaPermeavel>
+    {
+        new ParcelaPermeavel
+        {
+            Nome = "Grama",
+            Elementos = new List<List<List<Ponto>>>
+            {
+                new List<List<Ponto>> { Retangulo(0, 0, 20, 20), Retangulo(5, 5, 15, 15) }, // 300 m²
+                new List<List<Ponto>> { Retangulo(20, 0, 25, 10) } // 50 m²
+            }
+        }
+    }
+});
+Igual("dois elementos permeáveis do mesmo tipo, um com furo, somam 350 m²", 350.0, permDoisElem.AreaPermeavel ?? -1, 0.01);
+
+// Áreas redundantes: conta uma vez, avisa IDs, e bloco dentro de pátio (furo) não é redundante
+var anelComPatio = new List<List<Ponto>> { Retangulo(5, 5, 15, 15), Retangulo(0, 0, 20, 20) }; // furo listado primeiro para testar escolha pelo maior contorno
+var red = MedicaoProjeto.DetectarAreasRedundantes(new[]
+{
+    new AreaMedidaInput { Id = "101", Area = 300.0, Ponto = new Ponto(2, 2), Contornos = anelComPatio },
+    new AreaMedidaInput { Id = "102", Area = 300.0, Ponto = new Ponto(18, 18), Contornos = anelComPatio }, // mesmo espaço que 101
+    new AreaMedidaInput { Id = "103", Area = 100.0, Ponto = new Ponto(10, 10), Contornos = new List<List<Ponto>> { Retangulo(5, 5, 15, 15) } }, // dentro do pátio (furo)
+});
+Igual("áreas redundantes contam o espaço uma vez (101 + 103 = 2 áreas)", 2, red.AreasValidas.Count, 0);
+Igual("área total mantém 300 + 100 = 400 m²", 400.0, red.AreasValidas.Sum(x => x.Area), 0.01);
+Certo("grupo redundante registra IDs 101 e 102", red.GruposRedundantes.Count == 1 && red.GruposRedundantes[0].Contains("101") && red.GruposRedundantes[0].Contains("102"));
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

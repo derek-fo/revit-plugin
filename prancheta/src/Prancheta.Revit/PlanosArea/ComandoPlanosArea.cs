@@ -25,6 +25,12 @@ namespace Prancheta.Revit
             "forro", "localizacao", "topografico", "topografia", "res. superior", "res. inferior", "caixa d'agua"
         };
 
+        internal static bool EhNivelDesmarcadoPorPadrao(string nomeNivel)
+        {
+            var normNivel = NormalizarTexto(nomeNivel);
+            return DesmarcadosPorPadrao.Any(p => normNivel.Contains(p)) || Regex.IsMatch(normNivel, @"\brua\b");
+        }
+
         private class ParedeColetada
         {
             public long Id;
@@ -77,11 +83,6 @@ namespace Prancheta.Revit
                 if (niveis.Count == 0)
                     throw new InvalidOperationException("O projeto não tem nenhum nível.");
 
-                var linhasNoDoc = new FilteredElementCollector(doc)
-                    .OfCategory(BuiltInCategory.OST_AreaSchemeLines)
-                    .WhereElementIsNotElementType()
-                    .Select(e => e.OwnerViewId)
-                    .ToHashSet();
                 var areasNoDoc = new FilteredElementCollector(doc)
                     .OfCategory(BuiltInCategory.OST_Areas)
                     .WhereElementIsNotElementType()
@@ -93,12 +94,16 @@ namespace Prancheta.Revit
                 var itens = niveis.Select(n =>
                 {
                     var jaCriado = planosExistentes.TryGetValue(n.Id, out var vistaEx);
-                    var limitesOcultos = jaCriado && LimitesOcultosNaVista(vistaEx);
-                    var vazio = jaCriado && !limitesOcultos
-                        && !linhasNoDoc.Contains(vistaEx.Id)
-                        && (!areasNoDoc.TryGetValue(n.Id, out var listaAreas) || listaAreas.Count == 0);
-                    var normNivel = NormalizarTexto(n.Name);
-                    var ignorar = DesmarcadosPorPadrao.Any(p => normNivel.Contains(p)) || Regex.IsMatch(normNivel, @"\brua\b");
+                    var ocultosStatus = jaCriado ? LimitesOcultosNaVista(vistaEx) : false;
+                    var limitesOcultos = ocultosStatus == true;
+                    var vazio = false;
+                    if (jaCriado && ocultosStatus == false)
+                    {
+                        var temLinhas = VistaTemLinhasDeArea(doc, vistaEx);
+                        var temAreas = areasNoDoc.TryGetValue(n.Id, out var listaAreas) && listaAreas.Count > 0;
+                        vazio = temLinhas == false && !temAreas;
+                    }
+                    var ignorar = EhNivelDesmarcadoPorPadrao(n.Name);
                     return new NivelItemPlano
                     {
                         UniqueId = n.UniqueId,
@@ -209,6 +214,7 @@ namespace Prancheta.Revit
                         var sketch = SketchPlane.Create(doc, plano);
 
                         double areaCalculada = 0;
+                        var linhasCriadas = new List<string>();
                         foreach (var contorno in resultado.Contornos)
                         {
                             areaCalculada += contorno.Area;
@@ -224,8 +230,10 @@ namespace Prancheta.Revit
                                     new XYZ(Pes(b.X), Pes(b.Y), nivel.ProjectElevation));
                                 var linha = doc.Create.NewAreaBoundaryLine(sketch, seg, vista);
                                 MarcaPlanos.Gravar(linha);
+                                linhasCriadas.Add(linha.UniqueId);
                             }
                         }
+                        MarcaPlanos.GravarLinhasVista(vista, linhasCriadas);
 
                         doc.Regenerate();
 
@@ -274,7 +282,7 @@ namespace Prancheta.Revit
             }
         }
 
-        private static bool LimitesOcultosNaVista(ViewPlan vista)
+        private static bool? LimitesOcultosNaVista(ViewPlan vista)
         {
             try
             {
@@ -288,7 +296,26 @@ namespace Prancheta.Revit
             }
             catch
             {
-                return false;
+                return null;
+            }
+        }
+
+        private static bool? VistaTemLinhasDeArea(Document doc, ViewPlan vista)
+        {
+            var uids = MarcaPlanos.LerLinhasVista(vista);
+            if (uids != null)
+                return uids.Any(uid => doc.GetElement(uid) != null);
+
+            try
+            {
+                return new FilteredElementCollector(doc, vista.Id)
+                    .OfCategory(BuiltInCategory.OST_AreaSchemeLines)
+                    .WhereElementIsNotElementType()
+                    .Any();
+            }
+            catch
+            {
+                return null;
             }
         }
 
