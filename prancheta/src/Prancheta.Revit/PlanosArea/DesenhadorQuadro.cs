@@ -10,6 +10,7 @@ namespace Prancheta.Revit
     internal static class DesenhadorQuadro
     {
         public const string NomeVista = "Quadro de áreas";
+        public const string NomeVistaAlternativa = "Quadro de áreas (Prancheta)";
         private const string SufixoVermelho = " (Prancheta - Alerta)";
 
         public static (ViewDrafting Vista, List<string> Avisos) Desenhar(
@@ -35,7 +36,7 @@ namespace Prancheta.Revit
             using var t = new Transaction(doc, "Atualizar quadro de áreas");
             t.Start();
 
-            var vista = ObterOuCriarVista(doc);
+            var vista = ObterOuCriarVista(doc, avisos);
 
             // 1. Ler edições do arquiteto antes de apagar o quadro anterior
             var elemsParaApagar = new List<ElementId>();
@@ -50,29 +51,58 @@ namespace Prancheta.Revit
                     if (meta == null) continue;
                     var atual = NormalizarQuebras(tn.Text);
                     var original = NormalizarQuebras(meta.TextoOriginal);
-                    if (string.Equals(atual, original, StringComparison.Ordinal)) continue;
+                    var nomeExibir = !string.IsNullOrWhiteSpace(meta.NomeLinha) ? meta.NomeLinha : "item do quadro";
 
                     if (meta.Coluna == 0 && !string.IsNullOrWhiteSpace(meta.Chave))
                     {
-                        prefs.NomesPersonalizados[meta.Chave] = atual;
+                        if (!string.Equals(atual, original, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(atual))
+                            prefs.NomesPersonalizados[meta.Chave] = atual;
                     }
-                    else if (meta.Coluna == 2 && original != "—")
+                    else if (meta.Coluna == 1)
                     {
-                        avisos.Add($"O valor editado manualmente em \"{meta.Chave}\" foi recalculado pelo modelo.");
+                        if (!string.Equals(atual, original, StringComparison.Ordinal))
+                            avisos.Add($"O limite editado manualmente na linha \"{nomeExibir}\" foi refeito pelo cálculo.");
+                    }
+                    else if (meta.Coluna == 2 && !string.IsNullOrWhiteSpace(meta.Chave))
+                    {
+                        if (meta.EhValorManual)
+                        {
+                            if (string.IsNullOrWhiteSpace(atual) || atual == "—")
+                                prefs.ValoresManuais.Remove(meta.Chave);
+                            else
+                                prefs.ValoresManuais[meta.Chave] = atual;
+                        }
+                        else if (!string.Equals(atual, original, StringComparison.Ordinal))
+                        {
+                            avisos.Add($"O valor calculado editado manualmente na linha \"{nomeExibir}\" foi recalculado pelo modelo.");
+                        }
                     }
                 }
             }
 
             if (elemsParaApagar.Count > 0) doc.Delete(elemsParaApagar);
-            QuadroGravado.Gravar(doc, prefs);
 
-            // 2. Montar tabela com os nomes personalizados preservados
+            // 2. Montar tabela com os nomes personalizados e valores manuais
             var tabela = QuadroAreas.Montar(
                 medicao,
                 estudo?.Entrada,
                 estudo?.Limites,
                 estudo?.LoteMundo,
-                prefs.NomesPersonalizados);
+                prefs.NomesPersonalizados,
+                prefs.ValoresManuais);
+
+            var chavesAtuais = new HashSet<string>(tabela.TodasLinhas.Select(l => l.Chave), StringComparer.Ordinal);
+            var chavesPavObsoletas = prefs.NomesPersonalizados.Keys
+                .Where(k => k.StartsWith("areas.pav.", StringComparison.Ordinal) && !chavesAtuais.Contains(k))
+                .ToList();
+            foreach (var chaveObs in chavesPavObsoletas)
+            {
+                var nomeAntigo = prefs.NomesPersonalizados[chaveObs];
+                prefs.NomesPersonalizados.Remove(chaveObs);
+                avisos.Add($"O grupo de pavimentos mudou; o nome personalizado \"{nomeAntigo}\" foi descartado e voltou ao padrão.");
+            }
+
+            QuadroGravado.Gravar(doc, prefs);
 
             var tipoVermelho = ObterOuCriarTipoVermelho(doc, tipoTexto);
 
@@ -112,7 +142,7 @@ namespace Prancheta.Revit
                 QuadroGravado.MarcarElemento(dc);
             }
 
-            void EscreverTexto(double xMm, double yCentroMm, string conteudo, TextNoteType tipo, string chave, int coluna)
+            void EscreverTexto(double xMm, double yCentroMm, string conteudo, TextNoteType tipo, LinhaQuadro linha, int coluna)
             {
                 if (string.IsNullOrEmpty(conteudo)) return;
                 var opts = new TextNoteOptions(tipo.Id)
@@ -120,47 +150,56 @@ namespace Prancheta.Revit
                     HorizontalAlignment = HorizontalTextAlignment.Left
                 };
                 var tn = TextNote.Create(doc, vista.Id, new XYZ(Pes(xMm + 2.0), Pes(yCentroMm + tamTextoMm * 0.65), 0), conteudo, opts);
-                if (!string.IsNullOrEmpty(chave))
-                    QuadroGravado.MarcarTexto(tn, new MetaTextoQuadro { Chave = chave, Coluna = coluna, TextoOriginal = conteudo });
+                if (linha != null)
+                {
+                    QuadroGravado.MarcarTexto(tn, new MetaTextoQuadro
+                    {
+                        Chave = linha.Chave,
+                        NomeLinha = linha.Item,
+                        Coluna = coluna,
+                        TextoOriginal = conteudo,
+                        EhValorManual = coluna == 2 && linha.NaoMedido
+                    });
+                }
                 else
+                {
                     QuadroGravado.MarcarElemento(tn);
+                }
             }
 
             // Topo e Título
             LinhaHorizontal(yAtualMm);
-            EscreverTexto(0, yAtualMm - alturaTituloMm / 2.0, tabela.Titulo, tipoTexto, "", -1);
+            EscreverTexto(0, yAtualMm - alturaTituloMm / 2.0, tabela.Titulo, tipoTexto, null, -1);
             yAtualMm -= alturaTituloMm;
             LinhaHorizontal(yAtualMm);
 
             var yInicioColunasMm = yAtualMm;
-            // Cabeçalho
             var yCabMm = yAtualMm - alturaLinhaMm / 2.0;
-            EscreverTexto(0, yCabMm, "Item", tipoTexto, "", -1);
-            EscreverTexto(largCol0Mm, yCabMm, "Limite", tipoTexto, "", -1);
-            EscreverTexto(largCol0Mm + largCol1Mm, yCabMm, "Projeto", tipoTexto, "", -1);
+            EscreverTexto(0, yCabMm, "Item", tipoTexto, null, -1);
+            EscreverTexto(largCol0Mm, yCabMm, "Limite", tipoTexto, null, -1);
+            EscreverTexto(largCol0Mm + largCol1Mm, yCabMm, "Projeto", tipoTexto, null, -1);
             yAtualMm -= alturaLinhaMm;
             LinhaHorizontal(yAtualMm);
 
             // Grupos e linhas
             foreach (var grupo in tabela.Grupos)
             {
-                EscreverTexto(0, yAtualMm - alturaGrupoMm / 2.0, grupo.Nome.ToUpperInvariant(), tipoTexto, "", -1);
+                EscreverTexto(0, yAtualMm - alturaGrupoMm / 2.0, grupo.Nome.ToUpperInvariant(), tipoTexto, null, -1);
                 yAtualMm -= alturaGrupoMm;
                 LinhaHorizontal(yAtualMm);
 
                 foreach (var linha in grupo.Linhas)
                 {
                     var yCentro = yAtualMm - alturaLinhaMm / 2.0;
-                    EscreverTexto(0, yCentro, linha.Item, tipoTexto, linha.Chave, 0);
-                    EscreverTexto(largCol0Mm, yCentro, linha.Limite, tipoTexto, linha.Chave, 1);
-                    EscreverTexto(largCol0Mm + largCol1Mm, yCentro, linha.Projeto, linha.Excesso ? tipoVermelho : tipoTexto, linha.Chave, 2);
+                    EscreverTexto(0, yCentro, linha.Item, tipoTexto, linha, 0);
+                    EscreverTexto(largCol0Mm, yCentro, linha.Limite, tipoTexto, linha, 1);
+                    EscreverTexto(largCol0Mm + largCol1Mm, yCentro, linha.Projeto, linha.Excesso ? tipoVermelho : tipoTexto, linha, 2);
 
                     yAtualMm -= alturaLinhaMm;
                     LinhaHorizontal(yAtualMm);
                 }
             }
 
-            // Bordas e divisórias verticais
             LinhaVertical(0, 0, yAtualMm);
             LinhaVertical(largTotalMm, 0, yAtualMm);
             LinhaVertical(largCol0Mm, yInicioColunasMm, yAtualMm);
@@ -182,7 +221,7 @@ namespace Prancheta.Revit
                 .ToList();
         }
 
-        private static ViewDrafting ObterOuCriarVista(Document doc)
+        private static ViewDrafting ObterOuCriarVista(Document doc, List<string> avisos)
         {
             var existentes = new FilteredElementCollector(doc)
                 .OfClass(typeof(ViewDrafting))
@@ -193,11 +232,15 @@ namespace Prancheta.Revit
             var marcada = existentes.FirstOrDefault(QuadroGravado.EhVistaDoPlugin);
             if (marcada != null) return marcada;
 
-            var porNome = existentes.FirstOrDefault(v => string.Equals(v.Name, NomeVista, StringComparison.OrdinalIgnoreCase));
-            if (porNome != null)
+            var nomesVistas = new HashSet<string>(
+                new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>().Select(v => v.Name),
+                StringComparer.OrdinalIgnoreCase);
+
+            var nomeEscolhido = NomeVista;
+            if (nomesVistas.Contains(NomeVista))
             {
-                QuadroGravado.MarcarVista(porNome);
-                return porNome;
+                nomeEscolhido = NomeDisponivel(nomesVistas, NomeVistaAlternativa);
+                avisos.Add($"Já existia uma vista \"{NomeVista}\" sem marca do plugin; o quadro foi criado em \"{nomeEscolhido}\".");
             }
 
             var tipo = new FilteredElementCollector(doc)
@@ -207,10 +250,21 @@ namespace Prancheta.Revit
                 ?? throw new InvalidOperationException("Nenhum tipo de vista de desenho encontrado no projeto.");
 
             var nova = ViewDrafting.Create(doc, tipo.Id);
-            nova.Name = NomeVista;
+            nova.Name = nomeEscolhido;
             nova.Scale = 100;
             QuadroGravado.MarcarVista(nova);
             return nova;
+        }
+
+        private static string NomeDisponivel(HashSet<string> existentes, string baseNome)
+        {
+            if (!existentes.Contains(baseNome)) return baseNome;
+            for (var i = 2; i < 100; i++)
+            {
+                var cand = $"{baseNome} ({i})";
+                if (!existentes.Contains(cand)) return cand;
+            }
+            return baseNome + " " + Guid.NewGuid().ToString("N").Substring(0, 4);
         }
 
         private static TextNoteType ObterOuCriarTipoVermelho(Document doc, TextNoteType baseTipo)

@@ -13,6 +13,7 @@ namespace Prancheta.Regras
         public string Projeto { get; set; } = "";
         public bool Excesso { get; set; }
         public bool EhTotal { get; set; }
+        public bool NaoMedido { get; set; }
     }
 
     public class GrupoQuadro
@@ -38,7 +39,8 @@ namespace Prancheta.Regras
             Entrada entrada = null,
             Limites limites = null,
             List<Ponto> loteMundo = null,
-            IDictionary<string, string> nomesPersonalizados = null)
+            IDictionary<string, string> nomesPersonalizados = null,
+            IDictionary<string, string> valoresManuais = null)
         {
             if (medicao == null) throw new ArgumentNullException(nameof(medicao));
             var tabela = new TabelaQuadro();
@@ -49,6 +51,20 @@ namespace Prancheta.Regras
                 && !string.IsNullOrWhiteSpace(custom)
                     ? custom
                     : padrao;
+
+            void AplicarManual(LinhaQuadro linha)
+            {
+                if (linha.Projeto == "—")
+                {
+                    linha.NaoMedido = true;
+                    if (valoresManuais != null
+                        && valoresManuais.TryGetValue(linha.Chave, out var manual)
+                        && !string.IsNullOrWhiteSpace(manual))
+                    {
+                        linha.Projeto = manual;
+                    }
+                }
+            }
 
             // 1. Terreno
             var grupoTerreno = new GrupoQuadro { Nome = "Terreno" };
@@ -111,7 +127,9 @@ namespace Prancheta.Regras
             var grupoAreas = new GrupoQuadro { Nome = "Áreas" };
             foreach (var pav in medicao.PavimentosAgrupados)
             {
-                var chave = $"areas.pav.{MedicaoProjeto.NormalizarTexto(pav.Nome)}";
+                var chave = !string.IsNullOrWhiteSpace(pav.ChaveGrupo)
+                    ? pav.ChaveGrupo
+                    : $"areas.pav.{MedicaoProjeto.NormalizarTexto(pav.Nome)}";
                 grupoAreas.Linhas.Add(new LinhaQuadro
                 {
                     Chave = chave,
@@ -189,35 +207,68 @@ namespace Prancheta.Regras
 
             // 5. Recuos
             var grupoRecuos = new GrupoQuadro { Nome = "Recuos" };
+            var limFrontal = "—";
+            if (limites != null)
+            {
+                limFrontal = limites.RecuoFrente <= 1e-4 ? "isento" : FmtMetros(limites.RecuoFrente);
+                if (!string.IsNullOrWhiteSpace(limites.RecuoFrenteArtigo))
+                    limFrontal += $" ({limites.RecuoFrenteArtigo})";
+            }
             grupoRecuos.Linhas.Add(new LinhaQuadro
             {
                 Chave = "recuos.frontal",
                 Item = NomeOuPadrao("recuos.frontal", "Frontal"),
-                Limite = limites != null ? FmtMetros(limites.RecuoFrente) : "—",
+                Limite = limFrontal,
                 Projeto = "—"
             });
 
-            var limLat = "—";
-            if (limites != null)
+            if (limites == null)
             {
-                if (!string.IsNullOrWhiteSpace(limites.RecuoLateralFundosConta))
+                grupoRecuos.Linhas.Add(new LinhaQuadro
                 {
-                    limLat = limites.RecuoLateralFundosConta.Contains("=")
-                        ? limites.RecuoLateralFundosConta
-                        : $"{limites.RecuoLateralFundosConta} = {FmtMetros(limites.RecuoLateral)}";
-                }
-                else
-                {
-                    limLat = FmtMetros(limites.RecuoLateral);
-                }
+                    Chave = "recuos.laterais",
+                    Item = NomeOuPadrao("recuos.laterais", "Laterais e fundos"),
+                    Limite = "—",
+                    Projeto = "—"
+                });
             }
-            grupoRecuos.Linhas.Add(new LinhaQuadro
+            else if (Math.Abs(limites.RecuoLateral - limites.RecuoFundos) <= 1e-4
+                && !string.IsNullOrWhiteSpace(limites.RecuoLateralFundosConta))
             {
-                Chave = "recuos.laterais",
-                Item = NomeOuPadrao("recuos.laterais", "Laterais e fundos"),
-                Limite = limLat,
-                Projeto = "—"
-            });
+                var limLat = limites.RecuoLateralFundosConta.Contains("=")
+                    ? limites.RecuoLateralFundosConta
+                    : $"{limites.RecuoLateralFundosConta} = {FmtMetros(limites.RecuoLateral)}";
+                if (!string.IsNullOrWhiteSpace(limites.RecuoLateralFundosArtigo))
+                    limLat += $" ({limites.RecuoLateralFundosArtigo})";
+
+                grupoRecuos.Linhas.Add(new LinhaQuadro
+                {
+                    Chave = "recuos.laterais",
+                    Item = NomeOuPadrao("recuos.laterais", "Laterais e fundos"),
+                    Limite = limLat,
+                    Projeto = "—"
+                });
+            }
+            else
+            {
+                var art = !string.IsNullOrWhiteSpace(limites.RecuoLateralFundosArtigo)
+                    ? $" ({limites.RecuoLateralFundosArtigo})"
+                    : "";
+                grupoRecuos.Linhas.Add(new LinhaQuadro
+                {
+                    Chave = "recuos.laterais",
+                    Item = NomeOuPadrao("recuos.laterais", "Laterais"),
+                    Limite = (limites.RecuoLateral <= 1e-4 ? "isento" : FmtMetros(limites.RecuoLateral)) + art,
+                    Projeto = "—"
+                });
+                grupoRecuos.Linhas.Add(new LinhaQuadro
+                {
+                    Chave = "recuos.fundos",
+                    Item = NomeOuPadrao("recuos.fundos", "Fundos"),
+                    Limite = (limites.RecuoFundos <= 1e-4 ? "isento" : FmtMetros(limites.RecuoFundos)) + art,
+                    Projeto = "—"
+                });
+            }
 
             var limBal = "—";
             if (limites?.Balanco != null)
@@ -236,6 +287,10 @@ namespace Prancheta.Regras
                 Projeto = ""
             });
             tabela.Grupos.Add(grupoRecuos);
+
+            foreach (var g in tabela.Grupos)
+                foreach (var l in g.Linhas)
+                    AplicarManual(l);
 
             return tabela;
         }

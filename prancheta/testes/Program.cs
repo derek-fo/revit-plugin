@@ -592,5 +592,52 @@ Certo("sem estudo gravado, limites e itens não medidos viram '—'",
     && linhasSem["indices.to"].Projeto == "—"
     && linhasSem["altura.edificacao"].Projeto == "—");
 
+// Recuos em 10 m (sem FatorRecuo: separa em Laterais "isento" e Fundos "3,00 m") e 13 m (uma linha com conta)
+var lim10 = Ce(estQuadro, "h10-unico").Limites;
+var tab10 = QuadroAreas.Montar(foraLimites, entQuadro, lim10).TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("13 m mantém uma linha 'Laterais e fundos' com a conta",
+    linhasQ["recuos.laterais"].Item == "Laterais e fundos"
+    && linhasQ["recuos.laterais"].Limite.Contains("2,60 m")
+    && !linhasQ.ContainsKey("recuos.fundos"));
+Certo("10 m separa Laterais ('isento') e Fundos ('3,00 m')",
+    tab10["recuos.laterais"].Item == "Laterais" && tab10["recuos.laterais"].Limite.StartsWith("isento")
+    && tab10["recuos.fundos"].Item == "Fundos" && tab10["recuos.fundos"].Limite.StartsWith("3,00 m"));
+
+// Frontal e fundos isentos viram "isento"
+var limIsento = new Limites { RecuoFrente = 0, RecuoLateral = 0, RecuoFundos = 0, RecuoLateralFundosArtigo = "art. teste" };
+var tabIsento = QuadroAreas.Montar(foraLimites, entQuadro, limIsento).TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("frontal 0 e fundos 0 viram 'isento'",
+    tabIsento["recuos.frontal"].Limite == "isento"
+    && tabIsento["recuos.laterais"].Limite == "isento (art. teste)"
+    && tabIsento["recuos.fundos"].Limite == "isento (art. teste)");
+
+// Valores manuais: mantido quando item é "—" e substituído quando medido
+var tabManual = QuadroAreas.Montar(
+    foraLimites,
+    entQuadro,
+    limQuadro,
+    valoresManuais: new Dictionary<string, string>
+    {
+        ["recuos.frontal"] = "4,10 m",
+        ["areas.total"] = "999,00 m²" // já medido pelo plugin: não usa manual
+    }).TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("valor manual é mantido quando item não é medido ('—')",
+    tabManual["recuos.frontal"].Projeto == "4,10 m" && tabManual["recuos.frontal"].NaoMedido);
+Certo("valor medido pelo plugin prevalece sobre valor manual antigo",
+    tabManual["areas.total"].Projeto == "80,00 m²" && !tabManual["areas.total"].NaoMedido);
+
+// Chave dos pavimentos usa Id (UniqueId) para não misturar nomes repetidos
+var medIdsRepetidos = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = new List<PavimentoMedido>
+    {
+        new PavimentoMedido { Id = "uid-1", Nome = "Pavimento", Elevacao = 3.0, Area = 200.0 },
+        new PavimentoMedido { Id = "uid-2", Nome = "Pavimento", Elevacao = 6.0, Area = 250.0 }
+    }
+});
+Certo("chave de grupo usa Id do nível, diferenciando nomes repetidos",
+    medIdsRepetidos.PavimentosAgrupados[0].ChaveGrupo == "areas.pav.uid-1"
+    && medIdsRepetidos.PavimentosAgrupados[1].ChaveGrupo == "areas.pav.uid-2");
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

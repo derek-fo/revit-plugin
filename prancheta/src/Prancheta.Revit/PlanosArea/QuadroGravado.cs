@@ -11,13 +11,16 @@ namespace Prancheta.Revit
         public string NomeTipoTexto { get; set; } = "";
         public string NomeEstiloLinha { get; set; } = "";
         public Dictionary<string, string> NomesPersonalizados { get; set; } = new Dictionary<string, string>();
+        public Dictionary<string, string> ValoresManuais { get; set; } = new Dictionary<string, string>();
     }
 
     internal class MetaTextoQuadro
     {
         public string Chave { get; set; } = "";
+        public string NomeLinha { get; set; } = "";
         public int Coluna { get; set; }
         public string TextoOriginal { get; set; } = "";
+        public bool EhValorManual { get; set; }
     }
 
     /// <summary>Guarda preferências do quadro (estilos e nomes editados) e marcas dos elementos desenhados.</summary>

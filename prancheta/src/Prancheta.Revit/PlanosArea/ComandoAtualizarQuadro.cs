@@ -65,7 +65,7 @@ namespace Prancheta.Revit
                 var (resultado, entrada, estudo, vistasSomadas) = CalcularTudo(doc, esquema, prefs);
                 if (vistasSomadas == null) return Result.Cancelled;
 
-                var acao = MostrarRelatorio(resultado, entrada, vistasSomadas);
+                var acao = MostrarRelatorio(doc, resultado, entrada, estudo, vistasSomadas);
                 if (acao == TaskDialogResult.CommandLink1)
                 {
                     var prefsQuadro = ObterOuPerguntarEstiloQuadro(doc, commandData.Application.MainWindowHandle, forcarPergunta: false);
@@ -222,6 +222,24 @@ namespace Prancheta.Revit
             var atuaisRegiao = new HashSet<string>(prefs?.TiposRegiao ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
             var usarAtuais = prefs != null && prefs.Configurado;
 
+            var pisosUsados = new FilteredElementCollector(doc)
+                .OfClass(typeof(Floor))
+                .WhereElementIsNotElementType()
+                .Cast<Floor>()
+                .Where(f => !FoiDemolido(f))
+                .Select(f => (doc.GetElement(f.GetTypeId()) as FloorType)?.Name)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var regioesUsadas = new FilteredElementCollector(doc)
+                .OfClass(typeof(FilledRegion))
+                .WhereElementIsNotElementType()
+                .Cast<FilledRegion>()
+                .Where(r => !FoiDemolido(r) && doc.GetElement(r.OwnerViewId) is ViewPlan vp && !vp.IsTemplate)
+                .Select(r => (doc.GetElement(r.GetTypeId()) as FilledRegionType)?.Name)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
             var itens = new List<TipoPermeavelItem>();
             var pisos = new FilteredElementCollector(doc)
                 .OfClass(typeof(FloorType))
@@ -236,6 +254,7 @@ namespace Prancheta.Revit
                 {
                     Nome = nome,
                     EhRegiao = false,
+                    UsadoNoProjeto = pisosUsados.Contains(nome),
                     Marcado = usarAtuais ? atuaisPiso.Contains(nome) : JanelaTiposPermeaveis.DevePreMarcar(nome)
                 });
             }
@@ -253,6 +272,7 @@ namespace Prancheta.Revit
                 {
                     Nome = nome,
                     EhRegiao = true,
+                    UsadoNoProjeto = regioesUsadas.Contains(nome),
                     Marcado = usarAtuais ? atuaisRegiao.Contains(nome) : JanelaTiposPermeaveis.DevePreMarcar(nome)
                 });
             }
@@ -362,6 +382,7 @@ namespace Prancheta.Revit
 
                 porNivel[nivel.Id] = new PavimentoMedido
                 {
+                    Id = nivel.UniqueId,
                     Nome = nivel.Name,
                     Elevacao = PesParaMetros(nivel.ProjectElevation),
                     Area = areaSoma,
@@ -615,8 +636,10 @@ namespace Prancheta.Revit
         }
 
         private static TaskDialogResult MostrarRelatorio(
+            Document doc,
             ResultadoMedicao r,
             EntradaMedicao entrada,
+            RegistroEstudo estudo,
             List<VistaSomada> vistasSomadas)
         {
             var sb = new StringBuilder();
@@ -676,6 +699,28 @@ namespace Prancheta.Revit
                 textoAltura = "não medido";
             }
             sb.AppendLine($"Altura do projeto: {textoAltura}");
+
+            var prefsQuadro = QuadroGravado.Ler(doc);
+            if (prefsQuadro.ValoresManuais.Count > 0)
+            {
+                var tabelaMan = QuadroAreas.Montar(
+                    r,
+                    estudo?.Entrada,
+                    estudo?.Limites,
+                    estudo?.LoteMundo,
+                    prefsQuadro.NomesPersonalizados,
+                    prefsQuadro.ValoresManuais);
+                var itensManuais = tabelaMan.TodasLinhas
+                    .Where(l => l.NaoMedido && prefsQuadro.ValoresManuais.ContainsKey(l.Chave))
+                    .ToList();
+                if (itensManuais.Count > 0)
+                {
+                    sb.AppendLine();
+                    sb.AppendLine("Preenchidos à mão no quadro:");
+                    foreach (var m in itensManuais)
+                        sb.AppendLine($"  • {m.Item}: {m.Projeto}");
+                }
+            }
 
             var td = new TaskDialog(Titulo)
             {

@@ -9,6 +9,7 @@ namespace Prancheta.Regras
 {
     public class PavimentoMedido
     {
+        public string Id { get; set; } = "";
         public string Nome { get; set; } = "";
         public double Elevacao { get; set; }
         public double Area { get; set; }
@@ -58,6 +59,7 @@ namespace Prancheta.Regras
 
     public class LinhaPavimento
     {
+        public string ChaveGrupo { get; set; } = "";
         public string Nome { get; set; } = "";
         public double Area { get; set; }
         public int Quantidade { get; set; }
@@ -187,14 +189,19 @@ namespace Prancheta.Regras
                 var qtd = j - i;
                 var soma = 0.0;
                 var nomes = new List<string>(qtd);
+                var ids = new List<string>(qtd);
                 for (var k = i; k < j; k++)
                 {
                     soma += ordenados[k].Origem.Area;
                     nomes.Add(ordenados[k].Origem.Nome);
+                    ids.Add(!string.IsNullOrWhiteSpace(ordenados[k].Origem.Id)
+                        ? ordenados[k].Origem.Id
+                        : NormalizarTexto(ordenados[k].Origem.Nome));
                 }
 
                 linhas.Add(new LinhaPavimento
                 {
+                    ChaveGrupo = "areas.pav." + string.Join("|", ids),
                     Nome = FormatarNomeGrupo(nomes),
                     Area = soma,
                     Quantidade = qtd,
