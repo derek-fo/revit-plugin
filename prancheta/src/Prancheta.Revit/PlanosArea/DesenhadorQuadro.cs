@@ -6,12 +6,20 @@ using Prancheta.Regras;
 
 namespace Prancheta.Revit
 {
-    /// <summary>Desenha ou atualiza a vista de desenho "Quadro de áreas" preservando textos editados pelo arquiteto.</summary>
+    /// <summary>Desenha ou atualiza a vista de desenho "Quadro de áreas" no padrão de 3 colunas com células unidas.</summary>
     internal static class DesenhadorQuadro
     {
         public const string NomeVista = "Quadro de áreas";
         public const string NomeVistaAlternativa = "Quadro de áreas (Prancheta)";
         private const string SufixoVermelho = " (Prancheta - Alerta)";
+
+        private class CelulaTexto
+        {
+            public TextNote Nota;
+            public double XCentroMm;
+            public double YCentroMm;
+            public double AlturaRealMm;
+        }
 
         public static (ViewDrafting Vista, List<string> Avisos) Desenhar(
             Document doc,
@@ -23,11 +31,13 @@ namespace Prancheta.Revit
             if (estudo == null)
                 avisos.Add("Sem estudo de viabilidade gravado: rode a viabilidade para preencher os limites.");
 
-            var tipoTexto = new FilteredElementCollector(doc)
-                .OfClass(typeof(TextNoteType))
-                .Cast<TextNoteType>()
-                .FirstOrDefault(t => string.Equals(t.Name, prefs.NomeTipoTexto, StringComparison.OrdinalIgnoreCase))
-                ?? throw new InvalidOperationException($"Tipo de texto \"{prefs.NomeTipoTexto}\" não encontrado no projeto.");
+            var tipoNormal = BuscarTipoTexto(doc, prefs.NomeTipoTexto);
+            var tipoNegrito = !string.IsNullOrWhiteSpace(prefs.NomeTipoTextoNegrito)
+                ? BuscarTipoTexto(doc, prefs.NomeTipoTextoNegrito)
+                : tipoNormal;
+            var tipoTitulo = !string.IsNullOrWhiteSpace(prefs.NomeTipoTextoTitulo)
+                ? BuscarTipoTexto(doc, prefs.NomeTipoTextoTitulo)
+                : tipoNegrito;
 
             var estiloLinha = ObterEstilosLinha(doc)
                 .FirstOrDefault(g => string.Equals(g.Name, prefs.NomeEstiloLinha, StringComparison.OrdinalIgnoreCase))
@@ -53,15 +63,10 @@ namespace Prancheta.Revit
                     var original = NormalizarQuebras(meta.TextoOriginal);
                     var nomeExibir = !string.IsNullOrWhiteSpace(meta.NomeLinha) ? meta.NomeLinha : "item do quadro";
 
-                    if (meta.Coluna == 0 && !string.IsNullOrWhiteSpace(meta.Chave))
+                    if ((meta.Coluna == 0 || meta.Coluna == 1) && !string.IsNullOrWhiteSpace(meta.Chave))
                     {
                         if (!string.Equals(atual, original, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(atual))
                             prefs.NomesPersonalizados[meta.Chave] = atual;
-                    }
-                    else if (meta.Coluna == 1)
-                    {
-                        if (!string.Equals(atual, original, StringComparison.Ordinal))
-                            avisos.Add($"O limite editado manualmente na linha \"{nomeExibir}\" foi refeito pelo cálculo.");
                     }
                     else if (meta.Coluna == 2 && !string.IsNullOrWhiteSpace(meta.Chave))
                     {
@@ -74,7 +79,7 @@ namespace Prancheta.Revit
                         }
                         else if (!string.Equals(atual, original, StringComparison.Ordinal))
                         {
-                            avisos.Add($"O valor calculado editado manualmente na linha \"{nomeExibir}\" foi recalculado pelo modelo.");
+                            avisos.Add($"O valor editado manualmente na linha \"{nomeExibir}\" foi recalculado pelo modelo.");
                         }
                     }
                 }
@@ -82,14 +87,15 @@ namespace Prancheta.Revit
 
             if (elemsParaApagar.Count > 0) doc.Delete(elemsParaApagar);
 
-            // 2. Montar tabela com os nomes personalizados e valores manuais
+            // 2. Montar tabela no padrão de 3 colunas com células unidas
             var tabela = QuadroAreas.Montar(
                 medicao,
                 estudo?.Entrada,
                 estudo?.Limites,
                 estudo?.LoteMundo,
                 prefs.NomesPersonalizados,
-                prefs.ValoresManuais);
+                prefs.ValoresManuais,
+                prefs.Opcoes);
 
             var chavesAtuais = new HashSet<string>(tabela.TodasLinhas.Select(l => l.Chave), StringComparer.Ordinal);
             var chavesPavObsoletas = prefs.NomesPersonalizados.Keys
@@ -104,31 +110,105 @@ namespace Prancheta.Revit
 
             QuadroGravado.Gravar(doc, prefs);
 
-            var tipoVermelho = ObterOuCriarTipoVermelho(doc, tipoTexto);
+            var tipoVermelhoNormal = ObterOuCriarTipoVermelho(doc, tipoNormal);
+            var tipoVermelhoNegrito = ObterOuCriarTipoVermelho(doc, tipoNegrito);
 
-            // 3. Calcular dimensões em milímetros de papel × escala da vista
+            // 3. Larguras fixas proporcionais a 37 / 43 / 90 mm sobre a largura total gravada (padrão 170 mm)
             var escala = Math.Max(1, vista.Scale);
-            var tamTextoMm = ObterTamanhoTextoMm(tipoTexto);
-            var larguraCharMm = tamTextoMm * 0.58;
-            var folgaColunaMm = 8.0;
-
-            var todas = tabela.TodasLinhas;
-            var largCol0Mm = Math.Max(45.0, Math.Max("Item".Length, todas.Max(l => l.Item.Length)) * larguraCharMm + folgaColunaMm);
-            var largCol1Mm = Math.Max(45.0, Math.Max("Limite".Length, todas.Max(l => l.Limite.Length)) * larguraCharMm + folgaColunaMm);
-            var largCol2Mm = Math.Max(50.0, Math.Max("Projeto".Length, todas.Max(l => l.Projeto.Length)) * larguraCharMm + folgaColunaMm);
-
-            var largTotalMm = largCol0Mm + largCol1Mm + largCol2Mm;
-            var alturaLinhaMm = Math.Max(6.0, tamTextoMm * 2.4);
-            var alturaGrupoMm = Math.Max(5.5, tamTextoMm * 2.2);
-            var alturaTituloMm = Math.Max(8.0, tamTextoMm * 3.0);
+            var largTotalMm = prefs.LarguraTotalMm >= 60.0 ? prefs.LarguraTotalMm : 170.0;
+            var largCol0Mm = largTotalMm * (37.0 / 170.0);
+            var largCol1Mm = largTotalMm * (43.0 / 170.0);
+            var largCol2Mm = largTotalMm - largCol0Mm - largCol1Mm;
+            var largUnidaMm = largCol0Mm + largCol1Mm;
 
             double Pes(double mm) => UnitUtils.ConvertToInternalUnits((mm * escala) / 1000.0, UnitTypeId.Meters);
+            double MetrosParaMm(double pes) => UnitUtils.ConvertFromInternalUnits(pes, UnitTypeId.Meters) * 1000.0 / escala;
 
+            var textosCriados = new List<CelulaTexto>();
+
+            CelulaTexto CriarTexto(double xColMm, double largColMm, string conteudo, TextNoteType tipo, string chave, string nomeLinha, int coluna, bool ehValorManual)
+            {
+                if (string.IsNullOrEmpty(conteudo)) return null;
+                var minWidth = TextNote.GetMinimumAllowedWidth(doc, tipo.Id);
+                var larguraTexto = Math.Max(minWidth, Pes(Math.Max(6.0, largColMm - 3.0)));
+                var opts = new TextNoteOptions(tipo.Id)
+                {
+                    HorizontalAlignment = HorizontalTextAlignment.Center
+                };
+                var tn = TextNote.Create(doc, vista.Id, new XYZ(Pes(xColMm + largColMm / 2.0), 0, 0), larguraTexto, conteudo, opts);
+                if (!string.IsNullOrEmpty(chave))
+                {
+                    QuadroGravado.MarcarTexto(tn, new MetaTextoQuadro
+                    {
+                        Chave = chave,
+                        NomeLinha = nomeLinha,
+                        Coluna = coluna,
+                        TextoOriginal = conteudo,
+                        EhValorManual = ehValorManual
+                    });
+                }
+                else
+                {
+                    QuadroGravado.MarcarElemento(tn);
+                }
+
+                var cel = new CelulaTexto { Nota = tn, XCentroMm = xColMm + largColMm / 2.0 };
+                textosCriados.Add(cel);
+                return cel;
+            }
+
+            // Passo A: criar todos os textos com largura fixa para que quebrem dentro da coluna
+            var celTitulo = CriarTexto(0, largTotalMm, tabela.Titulo, tipoTitulo, "", tabela.Titulo, -1, false);
+            var gruposRender = new List<(GrupoQuadro Grupo, CelulaTexto TextoGrupo, List<(LinhaQuadro Linha, CelulaTexto TextoLinha, CelulaTexto TextoValor)> Linhas)>();
+
+            foreach (var grupo in tabela.Grupos)
+            {
+                CelulaTexto celGrupo;
+                if (grupo.GrupoUnido)
+                {
+                    var primeira = grupo.Linhas[0];
+                    celGrupo = CriarTexto(0, largUnidaMm, grupo.Nome, tipoNormal, grupo.Chave, grupo.Nome, 0, false);
+                    var tipoVal = primeira.Excesso
+                        ? (primeira.NegritoValor ? tipoVermelhoNegrito : tipoVermelhoNormal)
+                        : (primeira.NegritoValor ? tipoNegrito : tipoNormal);
+                    var celVal = CriarTexto(largUnidaMm, largCol2Mm, primeira.Valor, tipoVal, primeira.Chave, grupo.Nome, 2, primeira.NaoMedido);
+                    gruposRender.Add((grupo, celGrupo, new List<(LinhaQuadro, CelulaTexto, CelulaTexto)> { (primeira, null, celVal) }));
+                }
+                else
+                {
+                    celGrupo = CriarTexto(0, largCol0Mm, grupo.Nome, tipoNormal, grupo.Chave, grupo.Nome, 0, false);
+                    var listaLinhas = new List<(LinhaQuadro, CelulaTexto, CelulaTexto)>();
+                    foreach (var linha in grupo.Linhas)
+                    {
+                        var tipoLin = linha.NegritoLinha ? tipoNegrito : tipoNormal;
+                        var celLin = CriarTexto(largCol0Mm, largCol1Mm, linha.Linha, tipoLin, linha.Chave, $"{grupo.Nome} — {linha.Linha}", 1, false);
+
+                        var tipoVal = linha.Excesso
+                            ? (linha.NegritoValor ? tipoVermelhoNegrito : tipoVermelhoNormal)
+                            : (linha.NegritoValor ? tipoNegrito : tipoNormal);
+                        var celVal = CriarTexto(largUnidaMm, largCol2Mm, linha.Valor, tipoVal, linha.Chave, $"{grupo.Nome} — {linha.Linha}", 2, linha.NaoMedido);
+                        listaLinhas.Add((linha, celLin, celVal));
+                    }
+                    gruposRender.Add((grupo, celGrupo, listaLinhas));
+                }
+            }
+
+            // Passo B: regenerar para medir a altura real dos textos após a quebra de linha
+            doc.Regenerate();
+
+            foreach (var cel in textosCriados)
+            {
+                var bb = cel.Nota.get_BoundingBox(vista);
+                cel.AlturaRealMm = bb != null ? MetrosParaMm(bb.Max.Y - bb.Min.Y) : 3.5;
+            }
+
+            // Passo C: definir alturas das linhas (mínimo 10 mm; cresce se texto quebrou) e posicionar os textos
+            var alturaTituloMm = Math.Max(10.0, (celTitulo?.AlturaRealMm ?? 0) + 3.0);
             var yAtualMm = 0.0;
 
-            void LinhaHorizontal(double yMm)
+            void LinhaHorizontal(double xIniMm, double xFimMm, double yMm)
             {
-                var seg = Line.CreateBound(new XYZ(0, Pes(yMm), 0), new XYZ(Pes(largTotalMm), Pes(yMm), 0));
+                var seg = Line.CreateBound(new XYZ(Pes(xIniMm), Pes(yMm), 0), new XYZ(Pes(xFimMm), Pes(yMm), 0));
                 var dc = doc.Create.NewDetailCurve(vista, seg);
                 dc.LineStyle = estiloLinha;
                 QuadroGravado.MarcarElemento(dc);
@@ -142,72 +222,93 @@ namespace Prancheta.Revit
                 QuadroGravado.MarcarElemento(dc);
             }
 
-            void EscreverTexto(double xMm, double yCentroMm, string conteudo, TextNoteType tipo, LinhaQuadro linha, int coluna)
+            void PosicionarTexto(CelulaTexto cel)
             {
-                if (string.IsNullOrEmpty(conteudo)) return;
-                var opts = new TextNoteOptions(tipo.Id)
-                {
-                    HorizontalAlignment = HorizontalTextAlignment.Left
-                };
-                var tn = TextNote.Create(doc, vista.Id, new XYZ(Pes(xMm + 2.0), Pes(yCentroMm + tamTextoMm * 0.65), 0), conteudo, opts);
-                if (linha != null)
-                {
-                    QuadroGravado.MarcarTexto(tn, new MetaTextoQuadro
-                    {
-                        Chave = linha.Chave,
-                        NomeLinha = linha.Item,
-                        Coluna = coluna,
-                        TextoOriginal = conteudo,
-                        EhValorManual = coluna == 2 && linha.NaoMedido
-                    });
-                }
-                else
-                {
-                    QuadroGravado.MarcarElemento(tn);
-                }
+                if (cel == null) return;
+                var bb = cel.Nota.get_BoundingBox(vista);
+                if (bb == null) return;
+                var atualX = (bb.Min.X + bb.Max.X) / 2.0;
+                var atualY = (bb.Min.Y + bb.Max.Y) / 2.0;
+                var delta = new XYZ(Pes(cel.XCentroMm) - atualX, Pes(cel.YCentroMm) - atualY, 0);
+                if (delta.GetLength() > 1e-6)
+                    ElementTransformUtils.MoveElement(doc, cel.Nota.Id, delta);
             }
 
-            // Topo e Título
-            LinhaHorizontal(yAtualMm);
-            EscreverTexto(0, yAtualMm - alturaTituloMm / 2.0, tabela.Titulo, tipoTexto, null, -1);
+            LinhaHorizontal(0, largTotalMm, yAtualMm);
+            if (celTitulo != null)
+            {
+                celTitulo.YCentroMm = yAtualMm - alturaTituloMm / 2.0;
+                PosicionarTexto(celTitulo);
+            }
             yAtualMm -= alturaTituloMm;
-            LinhaHorizontal(yAtualMm);
+            LinhaHorizontal(0, largTotalMm, yAtualMm);
 
-            var yInicioColunasMm = yAtualMm;
-            var yCabMm = yAtualMm - alturaLinhaMm / 2.0;
-            EscreverTexto(0, yCabMm, "Item", tipoTexto, null, -1);
-            EscreverTexto(largCol0Mm, yCabMm, "Limite", tipoTexto, null, -1);
-            EscreverTexto(largCol0Mm + largCol1Mm, yCabMm, "Projeto", tipoTexto, null, -1);
-            yAtualMm -= alturaLinhaMm;
-            LinhaHorizontal(yAtualMm);
-
-            // Grupos e linhas
-            foreach (var grupo in tabela.Grupos)
+            var yTopoDadosMm = yAtualMm;
+            foreach (var item in gruposRender)
             {
-                EscreverTexto(0, yAtualMm - alturaGrupoMm / 2.0, grupo.Nome.ToUpperInvariant(), tipoTexto, null, -1);
-                yAtualMm -= alturaGrupoMm;
-                LinhaHorizontal(yAtualMm);
+                var yInicioGrupoMm = yAtualMm;
+                var alturasLinhas = new List<double>(item.Linhas.Count);
 
-                foreach (var linha in grupo.Linhas)
+                foreach (var l in item.Linhas)
                 {
-                    var yCentro = yAtualMm - alturaLinhaMm / 2.0;
-                    EscreverTexto(0, yCentro, linha.Item, tipoTexto, linha, 0);
-                    EscreverTexto(largCol0Mm, yCentro, linha.Limite, tipoTexto, linha, 1);
-                    EscreverTexto(largCol0Mm + largCol1Mm, yCentro, linha.Projeto, linha.Excesso ? tipoVermelho : tipoTexto, linha, 2);
-
-                    yAtualMm -= alturaLinhaMm;
-                    LinhaHorizontal(yAtualMm);
+                    var maxTextoMm = Math.Max(l.TextoLinha?.AlturaRealMm ?? 0, l.TextoValor?.AlturaRealMm ?? 0);
+                    if (item.Grupo.GrupoUnido)
+                        maxTextoMm = Math.Max(maxTextoMm, item.TextoGrupo?.AlturaRealMm ?? 0);
+                    alturasLinhas.Add(Math.Max(10.0, maxTextoMm + 3.0));
                 }
+
+                // Se o texto do grupo unido verticalmente for mais alto que a soma das sublinhas, amplia as sublinhas
+                var somaGrupoMm = alturasLinhas.Sum();
+                var minGrupoMm = (item.TextoGrupo?.AlturaRealMm ?? 0) + 3.0;
+                if (minGrupoMm > somaGrupoMm && alturasLinhas.Count > 0)
+                {
+                    var extra = (minGrupoMm - somaGrupoMm) / alturasLinhas.Count;
+                    for (var k = 0; k < alturasLinhas.Count; k++) alturasLinhas[k] += extra;
+                }
+
+                for (var k = 0; k < item.Linhas.Count; k++)
+                {
+                    var h = alturasLinhas[k];
+                    var yCentro = yAtualMm - h / 2.0;
+                    var (_, celLin, celVal) = item.Linhas[k];
+
+                    if (celLin != null) { celLin.YCentroMm = yCentro; PosicionarTexto(celLin); }
+                    if (celVal != null) { celVal.YCentroMm = yCentro; PosicionarTexto(celVal); }
+
+                    yAtualMm -= h;
+                    var ehUltimaDoGrupo = k == item.Linhas.Count - 1;
+                    if (ehUltimaDoGrupo)
+                        LinhaHorizontal(0, largTotalMm, yAtualMm);
+                    else
+                        LinhaHorizontal(largCol0Mm, largTotalMm, yAtualMm);
+                }
+
+                if (item.TextoGrupo != null)
+                {
+                    item.TextoGrupo.YCentroMm = (yInicioGrupoMm + yAtualMm) / 2.0;
+                    PosicionarTexto(item.TextoGrupo);
+                }
+
+                // Divisórias verticais do grupo (col 0 | col 1 só quando não unido; col 1 | col 2 sempre)
+                if (!item.Grupo.GrupoUnido)
+                    LinhaVertical(largCol0Mm, yInicioGrupoMm, yAtualMm);
+                LinhaVertical(largUnidaMm, yInicioGrupoMm, yAtualMm);
             }
 
+            // Bordas externas
             LinhaVertical(0, 0, yAtualMm);
             LinhaVertical(largTotalMm, 0, yAtualMm);
-            LinhaVertical(largCol0Mm, yInicioColunasMm, yAtualMm);
-            LinhaVertical(largCol0Mm + largCol1Mm, yInicioColunasMm, yAtualMm);
 
             t.Commit();
             return (vista, avisos);
         }
+
+        private static TextNoteType BuscarTipoTexto(Document doc, string nome) =>
+            new FilteredElementCollector(doc)
+                .OfClass(typeof(TextNoteType))
+                .Cast<TextNoteType>()
+                .FirstOrDefault(t => string.Equals(t.Name, nome, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"Tipo de texto \"{nome}\" não encontrado no projeto.");
 
         public static IList<GraphicsStyle> ObterEstilosLinha(Document doc)
         {
@@ -284,14 +385,6 @@ namespace Prancheta.Revit
                 return novo;
             }
             return baseTipo;
-        }
-
-        private static double ObterTamanhoTextoMm(TextNoteType tipo)
-        {
-            var p = tipo.get_Parameter(BuiltInParameter.TEXT_SIZE);
-            if (p != null && p.StorageType == StorageType.Double)
-                return UnitUtils.ConvertFromInternalUnits(p.AsDouble(), UnitTypeId.Millimeters);
-            return 2.0;
         }
 
         private static string NormalizarQuebras(string s) =>

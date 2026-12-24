@@ -190,18 +190,24 @@ namespace Prancheta.Revit
                 throw new InvalidOperationException("O projeto não possui tipos de texto ou estilos de linha disponíveis.");
 
             var textoValido = tiposTexto.Contains(prefs.NomeTipoTexto, StringComparer.OrdinalIgnoreCase);
+            var negritoValido = tiposTexto.Contains(prefs.NomeTipoTextoNegrito, StringComparer.OrdinalIgnoreCase);
+            var tituloValido = tiposTexto.Contains(prefs.NomeTipoTextoTitulo, StringComparer.OrdinalIgnoreCase);
             var linhaValida = estilosLinha.Contains(prefs.NomeEstiloLinha, StringComparer.OrdinalIgnoreCase);
-            if (!forcarPergunta && textoValido && linhaValida)
+            if (!forcarPergunta && textoValido && negritoValido && tituloValido && linhaValida)
                 return prefs;
 
-            var janela = new JanelaEstiloQuadro(tiposTexto, estilosLinha, prefs.NomeTipoTexto, prefs.NomeEstiloLinha);
+            var janela = new JanelaEstiloQuadro(tiposTexto, estilosLinha, prefs);
             if (revitHandle != IntPtr.Zero)
                 new WindowInteropHelper(janela) { Owner = revitHandle };
 
             if (janela.ShowDialog() != true) return null;
 
             prefs.NomeTipoTexto = janela.TipoTextoSelecionado;
+            prefs.NomeTipoTextoNegrito = janela.TipoTextoNegritoSelecionado;
+            prefs.NomeTipoTextoTitulo = janela.TipoTextoTituloSelecionado;
             prefs.NomeEstiloLinha = janela.EstiloLinhaSelecionado;
+            prefs.LarguraTotalMm = janela.LarguraTotalMm;
+            prefs.Opcoes = janela.OpcoesSelecionadas;
 
             using (var t = new Transaction(doc, "Salvar estilo do quadro"))
             {
@@ -709,16 +715,21 @@ namespace Prancheta.Revit
                     estudo?.Limites,
                     estudo?.LoteMundo,
                     prefsQuadro.NomesPersonalizados,
-                    prefsQuadro.ValoresManuais);
-                var itensManuais = tabelaMan.TodasLinhas
-                    .Where(l => l.NaoMedido && prefsQuadro.ValoresManuais.ContainsKey(l.Chave))
+                    prefsQuadro.ValoresManuais,
+                    prefsQuadro.Opcoes);
+                var itensManuais = tabelaMan.Grupos
+                    .SelectMany(g => g.Linhas.Select(l => (Grupo: g, Linha: l)))
+                    .Where(x => x.Linha.NaoMedido && prefsQuadro.ValoresManuais.ContainsKey(x.Linha.Chave))
                     .ToList();
                 if (itensManuais.Count > 0)
                 {
                     sb.AppendLine();
                     sb.AppendLine("Preenchidos à mão no quadro:");
                     foreach (var m in itensManuais)
-                        sb.AppendLine($"  • {m.Item}: {m.Projeto}");
+                    {
+                        var rotulo = string.IsNullOrWhiteSpace(m.Linha.Linha) ? m.Grupo.Nome : $"{m.Grupo.Nome} — {m.Linha.Linha}";
+                        sb.AppendLine($"  • {rotulo}: {m.Linha.Valor}");
+                    }
                 }
             }
 

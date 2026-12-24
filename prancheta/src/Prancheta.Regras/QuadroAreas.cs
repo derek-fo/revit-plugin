@@ -5,31 +5,44 @@ using System.Linq;
 
 namespace Prancheta.Regras
 {
+    public class OpcoesQuadro
+    {
+        public bool IncluirTaxaOcupacao { get; set; } = true;
+        public bool IncluirIndiceAproveitamento { get; set; } = true;
+        public bool IncluirAltura { get; set; } = true;
+        public bool IncluirTestada { get; set; } = false;
+        public bool IncluirZonaRegime { get; set; } = false;
+        public bool IncluirBalancoMaximo { get; set; } = false;
+    }
+
     public class LinhaQuadro
     {
         public string Chave { get; set; } = "";
-        public string Item { get; set; } = "";
-        public string Limite { get; set; } = "";
-        public string Projeto { get; set; } = "";
+        public string Linha { get; set; } = "";
+        public string Valor { get; set; } = "";
         public bool Excesso { get; set; }
-        public bool EhTotal { get; set; }
+        public bool NegritoLinha { get; set; }
+        public bool NegritoValor { get; set; }
         public bool NaoMedido { get; set; }
     }
 
     public class GrupoQuadro
     {
+        public string Chave { get; set; } = "";
         public string Nome { get; set; } = "";
+        /// <summary>Verdadeiro quando o grupo não tem subitens e ocupa as duas primeiras colunas.</summary>
+        public bool GrupoUnido { get; set; }
         public List<LinhaQuadro> Linhas { get; set; } = new List<LinhaQuadro>();
     }
 
     public class TabelaQuadro
     {
-        public string Titulo { get; set; } = "QUADRO DE ÁREAS — ESTUDO DE VIABILIDADE";
+        public string Titulo { get; set; } = "QUADRO DE ÁREAS";
         public List<GrupoQuadro> Grupos { get; set; } = new List<GrupoQuadro>();
         public List<LinhaQuadro> TodasLinhas => Grupos.SelectMany(g => g.Linhas).ToList();
     }
 
-    /// <summary>Monta o conteúdo estruturado do quadro de áreas a partir do estudo gravado e da medição do modelo.</summary>
+    /// <summary>Monta o conteúdo estruturado do quadro de áreas no padrão de 3 colunas (Grupo | Linha | Valor), sem artigos da lei.</summary>
     public static class QuadroAreas
     {
         private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
@@ -40,9 +53,11 @@ namespace Prancheta.Regras
             Limites limites = null,
             List<Ponto> loteMundo = null,
             IDictionary<string, string> nomesPersonalizados = null,
-            IDictionary<string, string> valoresManuais = null)
+            IDictionary<string, string> valoresManuais = null,
+            OpcoesQuadro opcoes = null)
         {
             if (medicao == null) throw new ArgumentNullException(nameof(medicao));
+            opcoes ??= new OpcoesQuadro();
             var tabela = new TabelaQuadro();
 
             string NomeOuPadrao(string chave, string padrao) =>
@@ -54,77 +69,77 @@ namespace Prancheta.Regras
 
             void AplicarManual(LinhaQuadro linha)
             {
-                if (linha.Projeto == "—")
+                if (linha.Valor == "—")
                 {
                     linha.NaoMedido = true;
                     if (valoresManuais != null
                         && valoresManuais.TryGetValue(linha.Chave, out var manual)
                         && !string.IsNullOrWhiteSpace(manual))
                     {
-                        linha.Projeto = manual;
+                        linha.Valor = manual;
                     }
                 }
             }
 
-            // 1. Terreno
-            var grupoTerreno = new GrupoQuadro { Nome = "Terreno" };
+            GrupoQuadro GrupoSimples(string chaveGrupo, string nomeGrupo, string chaveLinha, string valor, bool negritoValor = false, bool excesso = false)
+            {
+                var l = new LinhaQuadro
+                {
+                    Chave = chaveLinha,
+                    Linha = "",
+                    Valor = valor,
+                    NegritoValor = negritoValor,
+                    Excesso = excesso
+                };
+                AplicarManual(l);
+                return new GrupoQuadro
+                {
+                    Chave = chaveGrupo,
+                    Nome = NomeOuPadrao(chaveGrupo, nomeGrupo),
+                    GrupoUnido = true,
+                    Linhas = new List<LinhaQuadro> { l }
+                };
+            }
+
+            // 1. Área do terreno (R.I.)
             var textoTerreno = "—";
             if (entrada?.AreaTerrenoRI != null && entrada.AreaTerrenoRI.Value > 1e-4)
                 textoTerreno = FmtArea(entrada.AreaTerrenoRI.Value);
             else if (medicao.AreaTerrenoReferencia.HasValue)
                 textoTerreno = $"{FmtArea(medicao.AreaTerrenoReferencia.Value)} (lote marcado)";
+            tabela.Grupos.Add(GrupoSimples("grupo.terreno", "Área do terreno", "terreno.area", textoTerreno, negritoValor: true));
 
-            grupoTerreno.Linhas.Add(new LinhaQuadro
+            // (Opcional) Testada
+            if (opcoes.IncluirTestada)
             {
-                Chave = "terreno.area",
-                Item = NomeOuPadrao("terreno.area", "Área do terreno (R.I.)"),
-                Limite = "",
-                Projeto = textoTerreno
-            });
-
-            var testada = ObterTestada(entrada, loteMundo);
-            grupoTerreno.Linhas.Add(new LinhaQuadro
-            {
-                Chave = "terreno.testada",
-                Item = NomeOuPadrao("terreno.testada", "Testada"),
-                Limite = "",
-                Projeto = testada.HasValue ? FmtMetros(testada.Value) : "—"
-            });
-
-            grupoTerreno.Linhas.Add(new LinhaQuadro
-            {
-                Chave = "terreno.microrregiao",
-                Item = NomeOuPadrao("terreno.microrregiao", "Microrregião"),
-                Limite = "",
-                Projeto = !string.IsNullOrWhiteSpace(entrada?.Microrregiao) ? entrada.Microrregiao : "—"
-            });
-
-            var zonaLimite = "—";
-            if (limites != null && !string.IsNullOrWhiteSpace(limites.RegimeNome))
-            {
-                zonaLimite = string.IsNullOrWhiteSpace(limites.RegimeArtigo)
-                    ? limites.RegimeNome
-                    : $"{limites.RegimeNome}, {limites.RegimeArtigo}";
+                var testada = ObterTestada(entrada, loteMundo);
+                tabela.Grupos.Add(GrupoSimples(
+                    "grupo.testada",
+                    "Testada",
+                    "terreno.testada",
+                    testada.HasValue ? FmtMetros(testada.Value) : "—"));
             }
-            grupoTerreno.Linhas.Add(new LinhaQuadro
-            {
-                Chave = "terreno.zona",
-                Item = NomeOuPadrao("terreno.zona", "Zona e regime"),
-                Limite = zonaLimite,
-                Projeto = ""
-            });
 
-            grupoTerreno.Linhas.Add(new LinhaQuadro
+            // (Opcional) Zona e regime (sem artigo)
+            if (opcoes.IncluirZonaRegime)
             {
-                Chave = "terreno.uso",
-                Item = NomeOuPadrao("terreno.uso", "Uso do solo"),
-                Limite = "",
-                Projeto = entrada != null ? Entrada.NomeUso(entrada.Uso) : "—"
-            });
-            tabela.Grupos.Add(grupoTerreno);
+                var zona = limites != null && !string.IsNullOrWhiteSpace(limites.RegimeNome)
+                    ? limites.RegimeNome
+                    : "—";
+                tabela.Grupos.Add(GrupoSimples("grupo.zona", "Zona e regime", "terreno.zona", zona));
+            }
 
-            // 2. Áreas
-            var grupoAreas = new GrupoQuadro { Nome = "Áreas" };
+            // 2. Área de projeção
+            var textoProj = medicao.AreaProjecao.HasValue ? FmtArea(medicao.AreaProjecao.Value) : "—";
+            tabela.Grupos.Add(GrupoSimples("grupo.projecao", "Área de projeção", "projecao.area", textoProj, negritoValor: true));
+
+            // 3. Área construída
+            var grupoAreas = new GrupoQuadro
+            {
+                Chave = "grupo.areas",
+                Nome = NomeOuPadrao("grupo.areas", "Área construída"),
+                GrupoUnido = false
+            };
             foreach (var pav in medicao.PavimentosAgrupados)
             {
                 var chave = !string.IsNullOrWhiteSpace(pav.ChaveGrupo)
@@ -133,164 +148,201 @@ namespace Prancheta.Regras
                 grupoAreas.Linhas.Add(new LinhaQuadro
                 {
                     Chave = chave,
-                    Item = NomeOuPadrao(chave, pav.Nome),
-                    Limite = "",
-                    Projeto = FmtArea(pav.Area)
+                    Linha = NomeOuPadrao(chave, pav.Nome),
+                    Valor = FmtArea(pav.Area)
                 });
             }
             grupoAreas.Linhas.Add(new LinhaQuadro
             {
                 Chave = "areas.total",
-                Item = NomeOuPadrao("areas.total", "Área construída total"),
-                Limite = "",
-                Projeto = FmtArea(medicao.AreaConstruidaTotal),
-                EhTotal = true
+                Linha = NomeOuPadrao("areas.total", "Total"),
+                Valor = FmtArea(medicao.AreaConstruidaTotal),
+                NegritoLinha = true,
+                NegritoValor = true
             });
             tabela.Grupos.Add(grupoAreas);
 
-            // 3. Índices
-            var grupoIndices = new GrupoQuadro { Nome = "Índices" };
-            var limTo = limites != null
-                ? FmtPct(MedicaoProjeto.ParaPercentual(limites.TaxaOcupacaoMaxima))
-                : "—";
-            var projTo = medicao.TaxaOcupacao.HasValue
-                ? $"{FmtArea(medicao.AreaProjecao ?? 0)} ({FmtPct(medicao.TaxaOcupacao.Value)})"
-                : "—";
-            grupoIndices.Linhas.Add(new LinhaQuadro
-            {
-                Chave = "indices.to",
-                Item = NomeOuPadrao("indices.to", "Taxa de ocupação"),
-                Limite = limTo,
-                Projeto = projTo,
-                Excesso = medicao.TaxaOcupacaoPassou
-            });
+            var areaTerreno = medicao.AreaTerrenoReferencia;
 
-            var limIa = limites == null
-                ? "—"
-                : (limites.IndiceMaximo.HasValue ? FmtNum(limites.IndiceMaximo.Value) : "— (sem máximo)");
-            var projIa = medicao.IndiceAproveitamento.HasValue ? FmtNum(medicao.IndiceAproveitamento.Value) : "—";
-            grupoIndices.Linhas.Add(new LinhaQuadro
+            // 4. (Opcional) Taxa de ocupação
+            if (opcoes.IncluirTaxaOcupacao)
             {
-                Chave = "indices.ia",
-                Item = NomeOuPadrao("indices.ia", "Índice de aproveitamento"),
-                Limite = limIa,
-                Projeto = projIa
-            });
+                var grupoTo = new GrupoQuadro
+                {
+                    Chave = "grupo.to",
+                    Nome = NomeOuPadrao("grupo.to", "Taxa de ocupação"),
+                    GrupoUnido = false
+                };
+                var maxToTexto = "—";
+                if (limites != null)
+                {
+                    var maxPct = MedicaoProjeto.ParaPercentual(limites.TaxaOcupacaoMaxima);
+                    maxToTexto = areaTerreno.HasValue
+                        ? $"{FmtPct(maxPct)} ({FmtArea(maxPct / 100.0 * areaTerreno.Value)})"
+                        : FmtPct(maxPct);
+                }
+                var existToTexto = medicao.TaxaOcupacao.HasValue
+                    ? $"{FmtPct(medicao.TaxaOcupacao.Value)} ({FmtArea(medicao.AreaProjecao ?? 0)})"
+                    : "—";
 
-            var limPerm = limites?.PermeabilidadeMinima != null
-                ? FmtPct(MedicaoProjeto.ParaPercentual(limites.PermeabilidadeMinima.Value))
-                : "—";
-            var projPerm = medicao.AreaPermeavel.HasValue ? medicao.TextoPermeavel : "—";
-            grupoIndices.Linhas.Add(new LinhaQuadro
-            {
-                Chave = "indices.perm",
-                Item = NomeOuPadrao("indices.perm", "Permeabilidade"),
-                Limite = limPerm,
-                Projeto = projPerm,
-                Excesso = medicao.PermeabilidadeAbaixoMinimo
-            });
-            tabela.Grupos.Add(grupoIndices);
-
-            // 4. Altura
-            var grupoAltura = new GrupoQuadro { Nome = "Altura" };
-            var limAlt = limites?.Altura != null ? FormatarLimiteAltura(limites.Altura) : "—";
-            var projAlt = medicao.AlturaProjeto.HasValue ? FormatarProjetoAltura(medicao) : "—";
-            grupoAltura.Linhas.Add(new LinhaQuadro
-            {
-                Chave = "altura.edificacao",
-                Item = NomeOuPadrao("altura.edificacao", "Altura da edificação"),
-                Limite = limAlt,
-                Projeto = projAlt,
-                Excesso = medicao.AlturaPassouLimite
-            });
-            tabela.Grupos.Add(grupoAltura);
-
-            // 5. Recuos
-            var grupoRecuos = new GrupoQuadro { Nome = "Recuos" };
-            var limFrontal = "—";
-            if (limites != null)
-            {
-                limFrontal = limites.RecuoFrente <= 1e-4 ? "isento" : FmtMetros(limites.RecuoFrente);
-                if (!string.IsNullOrWhiteSpace(limites.RecuoFrenteArtigo))
-                    limFrontal += $" ({limites.RecuoFrenteArtigo})";
+                var lMax = new LinhaQuadro { Chave = "indices.to.max", Linha = NomeOuPadrao("indices.to.max", "Máxima"), Valor = maxToTexto };
+                var lExist = new LinhaQuadro
+                {
+                    Chave = "indices.to.exist",
+                    Linha = NomeOuPadrao("indices.to.exist", "Existente"),
+                    Valor = existToTexto,
+                    NegritoLinha = true,
+                    NegritoValor = true,
+                    Excesso = medicao.TaxaOcupacaoPassou
+                };
+                AplicarManual(lMax);
+                AplicarManual(lExist);
+                grupoTo.Linhas.Add(lMax);
+                grupoTo.Linhas.Add(lExist);
+                tabela.Grupos.Add(grupoTo);
             }
-            grupoRecuos.Linhas.Add(new LinhaQuadro
+
+            // 5. (Opcional) Índice de aproveitamento
+            if (opcoes.IncluirIndiceAproveitamento)
             {
-                Chave = "recuos.frontal",
-                Item = NomeOuPadrao("recuos.frontal", "Frontal"),
-                Limite = limFrontal,
-                Projeto = "—"
-            });
+                var iaTexto = medicao.IndiceAproveitamento.HasValue ? FmtNum(medicao.IndiceAproveitamento.Value) : "—";
+                tabela.Grupos.Add(GrupoSimples("grupo.ia", "Índice de aproveitamento", "indices.ia", iaTexto));
+            }
+
+            // 6. Coeficiente de permeabilidade
+            var grupoPerm = new GrupoQuadro
+            {
+                Chave = "grupo.perm",
+                Nome = NomeOuPadrao("grupo.perm", "Coeficiente de permeabilidade"),
+                GrupoUnido = false
+            };
+            var minPermTexto = "—";
+            if (limites?.PermeabilidadeMinima != null)
+            {
+                var minPct = MedicaoProjeto.ParaPercentual(limites.PermeabilidadeMinima.Value);
+                minPermTexto = areaTerreno.HasValue
+                    ? $"{FmtPct(minPct)} ({FmtArea(minPct / 100.0 * areaTerreno.Value)})"
+                    : FmtPct(minPct);
+            }
+            var existPermTexto = "—";
+            if (medicao.PermeabilidadePercentual.HasValue)
+                existPermTexto = $"{FmtPct(medicao.PermeabilidadePercentual.Value)} ({FmtArea(medicao.AreaPermeavel ?? 0)})";
+            else if (medicao.AreaPermeavel.HasValue)
+                existPermTexto = FmtArea(medicao.AreaPermeavel.Value);
+
+            var lPermMin = new LinhaQuadro { Chave = "indices.perm.min", Linha = NomeOuPadrao("indices.perm.min", "Mínimo"), Valor = minPermTexto };
+            var lPermExist = new LinhaQuadro
+            {
+                Chave = "indices.perm.exist",
+                Linha = NomeOuPadrao("indices.perm.exist", "Existente"),
+                Valor = existPermTexto,
+                NegritoLinha = true,
+                NegritoValor = true,
+                Excesso = medicao.PermeabilidadeAbaixoMinimo
+            };
+            AplicarManual(lPermMin);
+            AplicarManual(lPermExist);
+            grupoPerm.Linhas.Add(lPermMin);
+            grupoPerm.Linhas.Add(lPermExist);
+            tabela.Grupos.Add(grupoPerm);
+
+            // 7. (Opcional) Altura
+            if (opcoes.IncluirAltura)
+            {
+                var grupoAlt = new GrupoQuadro
+                {
+                    Chave = "grupo.altura",
+                    Nome = NomeOuPadrao("grupo.altura", "Altura"),
+                    GrupoUnido = false
+                };
+                var maxAltTexto = limites?.Altura != null ? FormatarLimiteAlturaSemArtigo(limites.Altura) : "—";
+                var existAltTexto = medicao.AlturaProjeto.HasValue ? FmtMetros(medicao.AlturaProjeto.Value) : "—";
+
+                var lAltMax = new LinhaQuadro { Chave = "altura.max", Linha = NomeOuPadrao("altura.max", "Máxima"), Valor = maxAltTexto };
+                var lAltExist = new LinhaQuadro
+                {
+                    Chave = "altura.exist",
+                    Linha = NomeOuPadrao("altura.exist", "Existente"),
+                    Valor = existAltTexto,
+                    NegritoLinha = true,
+                    NegritoValor = true,
+                    Excesso = medicao.AlturaPassouLimite
+                };
+                AplicarManual(lAltMax);
+                AplicarManual(lAltExist);
+                grupoAlt.Linhas.Add(lAltMax);
+                grupoAlt.Linhas.Add(lAltExist);
+                tabela.Grupos.Add(grupoAlt);
+            }
+
+            // 8. Recuos (somente o exigido, sem artigos)
+            var grupoRecuos = new GrupoQuadro
+            {
+                Chave = "grupo.recuos",
+                Nome = NomeOuPadrao("grupo.recuos", "Recuos"),
+                GrupoUnido = false
+            };
+            var frontalTexto = limites != null
+                ? (limites.RecuoFrente <= 1e-4 ? "isento" : FmtMetros(limites.RecuoFrente))
+                : "—";
+            var lFront = new LinhaQuadro { Chave = "recuos.frontal", Linha = NomeOuPadrao("recuos.frontal", "Frontal"), Valor = frontalTexto };
+            AplicarManual(lFront);
+            grupoRecuos.Linhas.Add(lFront);
 
             if (limites == null)
             {
-                grupoRecuos.Linhas.Add(new LinhaQuadro
-                {
-                    Chave = "recuos.laterais",
-                    Item = NomeOuPadrao("recuos.laterais", "Laterais e fundos"),
-                    Limite = "—",
-                    Projeto = "—"
-                });
+                var lLat = new LinhaQuadro { Chave = "recuos.laterais", Linha = NomeOuPadrao("recuos.laterais", "Lateral e fundos"), Valor = "—" };
+                AplicarManual(lLat);
+                grupoRecuos.Linhas.Add(lLat);
             }
             else if (Math.Abs(limites.RecuoLateral - limites.RecuoFundos) <= 1e-4
                 && !string.IsNullOrWhiteSpace(limites.RecuoLateralFundosConta))
             {
-                var limLat = limites.RecuoLateralFundosConta.Contains("=")
-                    ? limites.RecuoLateralFundosConta
-                    : $"{limites.RecuoLateralFundosConta} = {FmtMetros(limites.RecuoLateral)}";
-                if (!string.IsNullOrWhiteSpace(limites.RecuoLateralFundosArtigo))
-                    limLat += $" ({limites.RecuoLateralFundosArtigo})";
-
-                grupoRecuos.Linhas.Add(new LinhaQuadro
+                var lLat = new LinhaQuadro
                 {
                     Chave = "recuos.laterais",
-                    Item = NomeOuPadrao("recuos.laterais", "Laterais e fundos"),
-                    Limite = limLat,
-                    Projeto = "—"
-                });
+                    Linha = NomeOuPadrao("recuos.laterais", "Lateral e fundos"),
+                    Valor = FormatarContaRecuo(limites)
+                };
+                AplicarManual(lLat);
+                grupoRecuos.Linhas.Add(lLat);
             }
             else
             {
-                var art = !string.IsNullOrWhiteSpace(limites.RecuoLateralFundosArtigo)
-                    ? $" ({limites.RecuoLateralFundosArtigo})"
-                    : "";
-                grupoRecuos.Linhas.Add(new LinhaQuadro
+                var lLat = new LinhaQuadro
                 {
                     Chave = "recuos.laterais",
-                    Item = NomeOuPadrao("recuos.laterais", "Laterais"),
-                    Limite = (limites.RecuoLateral <= 1e-4 ? "isento" : FmtMetros(limites.RecuoLateral)) + art,
-                    Projeto = "—"
-                });
-                grupoRecuos.Linhas.Add(new LinhaQuadro
+                    Linha = NomeOuPadrao("recuos.laterais", "Laterais"),
+                    Valor = limites.RecuoLateral <= 1e-4 ? "isento" : FmtMetros(limites.RecuoLateral)
+                };
+                var lFun = new LinhaQuadro
                 {
                     Chave = "recuos.fundos",
-                    Item = NomeOuPadrao("recuos.fundos", "Fundos"),
-                    Limite = (limites.RecuoFundos <= 1e-4 ? "isento" : FmtMetros(limites.RecuoFundos)) + art,
-                    Projeto = "—"
-                });
+                    Linha = NomeOuPadrao("recuos.fundos", "Fundos"),
+                    Valor = limites.RecuoFundos <= 1e-4 ? "isento" : FmtMetros(limites.RecuoFundos)
+                };
+                AplicarManual(lLat);
+                AplicarManual(lFun);
+                grupoRecuos.Linhas.Add(lLat);
+                grupoRecuos.Linhas.Add(lFun);
             }
 
-            var limBal = "—";
-            if (limites?.Balanco != null)
+            if (opcoes.IncluirBalancoMaximo)
             {
-                limBal = !string.IsNullOrWhiteSpace(limites.Balanco.Conta)
-                    ? (limites.Balanco.Conta.Contains("=") ? limites.Balanco.Conta : $"{limites.Balanco.Conta} = {FmtMetros(limites.Balanco.Valor)}")
-                    : FmtMetros(limites.Balanco.Valor);
-                if (!string.IsNullOrWhiteSpace(limites.Balanco.Artigo))
-                    limBal += $" ({limites.Balanco.Artigo})";
+                var balTexto = limites?.Balanco != null ? FormatarBalancoSemArtigo(limites.Balanco) : "—";
+                var lBal = new LinhaQuadro { Chave = "recuos.balanco", Linha = NomeOuPadrao("recuos.balanco", "Balanço máximo"), Valor = balTexto };
+                AplicarManual(lBal);
+                grupoRecuos.Linhas.Add(lBal);
             }
-            grupoRecuos.Linhas.Add(new LinhaQuadro
-            {
-                Chave = "recuos.balanco",
-                Item = NomeOuPadrao("recuos.balanco", "Balanço máximo"),
-                Limite = limBal,
-                Projeto = ""
-            });
             tabela.Grupos.Add(grupoRecuos);
 
-            foreach (var g in tabela.Grupos)
-                foreach (var l in g.Linhas)
-                    AplicarManual(l);
+            // 9. Microrregião
+            var microTexto = !string.IsNullOrWhiteSpace(entrada?.Microrregiao) ? entrada.Microrregiao : "—";
+            tabela.Grupos.Add(GrupoSimples("grupo.microrregiao", "Microrregião", "terreno.microrregiao", microTexto));
+
+            // 10. Uso do solo
+            var usoTexto = entrada != null ? Entrada.NomeUso(entrada.Uso) : "—";
+            tabela.Grupos.Add(GrupoSimples("grupo.uso", "Uso do solo", "terreno.uso", usoTexto));
 
             return tabela;
         }
@@ -310,22 +362,23 @@ namespace Prancheta.Regras
             return null;
         }
 
-        private static string FormatarLimiteAltura(LimiteAltura h)
+        private static string FormatarLimiteAlturaSemArtigo(LimiteAltura h)
         {
-            var baseTexto = !string.IsNullOrWhiteSpace(h.Conta)
-                ? (h.Conta.Contains("=") ? h.Conta : $"{h.Conta} = {FmtMetros(h.Maxima)}")
-                : FmtMetros(h.Maxima);
-            return string.IsNullOrWhiteSpace(h.Artigos) ? baseTexto : $"{baseTexto} ({h.Artigos})";
+            if (string.IsNullOrWhiteSpace(h.Conta)) return FmtMetros(h.Maxima);
+            return h.Conta.Contains("=") ? h.Conta : $"{h.Conta} = {FmtMetros(h.Maxima)}";
         }
 
-        private static string FormatarProjetoAltura(ResultadoMedicao r)
+        private static string FormatarContaRecuo(Limites limites)
         {
-            var baseRef = r.AlturaBaseNaCalcada ? "calçada" : "térreo";
-            var topoRef = r.AlturaMedidaNasParedes ? "topo das paredes" : "platibanda";
-            var texto = $"{FmtMetros(r.AlturaProjeto!.Value)} ({baseRef} até {topoRef})";
-            if (r.AlturaPassouLimite && r.AlturaExcesso.HasValue)
-                texto += $" — passou {FmtMetros(r.AlturaExcesso.Value)}";
-            return texto;
+            var conta = limites.RecuoLateralFundosConta.Trim();
+            if (conta.Contains("=")) return conta;
+            return $"({conta}) = {FmtMetros(limites.RecuoLateral)}";
+        }
+
+        private static string FormatarBalancoSemArtigo(LimiteBalanco b)
+        {
+            if (string.IsNullOrWhiteSpace(b.Conta)) return FmtMetros(b.Valor);
+            return b.Conta.Contains("=") ? b.Conta : $"{b.Conta} = {FmtMetros(b.Valor)}";
         }
 
         private static string FmtArea(double v) => v.ToString("N2", PtBr) + " m²";

@@ -394,7 +394,7 @@ var agrupados = MedicaoProjeto.AgruparPavimentos(new[]
 }, cotaTerreo: 0.0);
 // Subsolo não agrupa com Térreo nem com 1º Pavimento; 1º Pavimento + Pav. tipo 1 + Pav. tipo 2 (3 pavimentos consecutivos com ~400 m²) agrupam
 Certo("agrupamento separa subsolo dos demais pavimentos", agrupados.Count == 4 && agrupados[0].EhSubsolo);
-Certo("agrupamento junta consecutivos com diferença <= 0,01 m²", agrupados[2].Quantidade == 3 && agrupados[2].Nome.Contains("×3"));
+Certo("agrupamento junta consecutivos com diferença <= 0,01 m²", agrupados[2].Quantidade == 3 && agrupados[2].Nome.Contains("(x3)"));
 Igual("soma da área do grupo", 1200.005, agrupados[2].Area, 0.001);
 
 // União com sobreposição + beiral + subsolo fora da projeção
@@ -556,7 +556,7 @@ Certo("permeabilidade 10% < 0,20 (20%) sinaliza PermeabilidadeAbaixoMinimo e avi
 Certo("topo nas paredes emite aviso da caixa d'água", foraLimites.Avisos.Any(a => a.Contains("caixa d'água")));
 
 // ============================================================
-// Quadro de áreas (Passo 5): montagem das linhas no Prancheta.Regras
+// Quadro de áreas (Passo 5): padrão 3 colunas com células unidas
 // ============================================================
 
 var entQuadro = E(new[] { 20.0 }, 40, 18, "geral", "misto");
@@ -565,66 +565,136 @@ entQuadro.Microrregiao = "XX.0.0";
 var estQuadro = C(entQuadro);
 var limQuadro = Ce(estQuadro, "h13-unico").Limites;
 
+// Medição com 2 subsolos, térreo e 7 pavimentos tipo
+var medEdificio = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    AreaTerrenoRI = 800.0,
+    TaxaOcupacaoMaxima = 0.70,
+    PermeabilidadeMinima = 0.20,
+    CotaTerreo = 0.0,
+    CotaPlatibanda = 24.0,
+    AlturaLimite = 14.95,
+    Pavimentos = new List<PavimentoMedido>
+    {
+        new PavimentoMedido { Id = "s1", Nome = "Subsolo", Elevacao = -6.0, Area = 600.0 },
+        new PavimentoMedido { Id = "s2", Nome = "Subsolo", Elevacao = -3.0, Area = 600.0 },
+        new PavimentoMedido { Id = "t1", Nome = "Térreo", Elevacao = 0.0, Area = 300.0, Contornos = new List<List<Ponto>> { Retangulo(0, 0, 15, 20) } },
+        new PavimentoMedido { Id = "p1", Nome = "Pavimento tipo", Elevacao = 3.0, Area = 440.0, Contornos = new List<List<Ponto>> { Retangulo(0, 0, 20, 22) } },
+        new PavimentoMedido { Id = "p2", Nome = "Pavimento tipo", Elevacao = 6.0, Area = 440.0 },
+        new PavimentoMedido { Id = "p3", Nome = "Pavimento tipo", Elevacao = 9.0, Area = 440.0 },
+        new PavimentoMedido { Id = "p4", Nome = "Pavimento tipo", Elevacao = 12.0, Area = 440.0 },
+        new PavimentoMedido { Id = "p5", Nome = "Pavimento tipo", Elevacao = 15.0, Area = 440.0 },
+        new PavimentoMedido { Id = "p6", Nome = "Pavimento tipo", Elevacao = 18.0, Area = 440.0 },
+        new PavimentoMedido { Id = "p7", Nome = "Pavimento tipo", Elevacao = 21.0, Area = 440.0 }
+    },
+    ParcelasPermeaveis = new List<ParcelaPermeavel>
+    {
+        new ParcelaPermeavel { Nome = "Grama", Poligonos = new List<List<Ponto>> { Retangulo(0, 22, 20, 32) } } // 200 m² = 25%
+    }
+});
+
 var tabela = QuadroAreas.Montar(
-    foraLimites,
+    medEdificio,
     entQuadro,
     limQuadro,
-    nomesPersonalizados: new Dictionary<string, string> { ["areas.pav.terreo"] = "Térreo (pilotis)" });
+    nomesPersonalizados: new Dictionary<string, string> { ["areas.pav.t1"] = "Térreo (pilotis)" });
 
 var linhasQ = tabela.TodasLinhas.ToDictionary(l => l.Chave, l => l);
-Certo("quadro traz os 5 grupos na ordem esperada",
-    tabela.Grupos.Select(g => g.Nome).SequenceEqual(new[] { "Terreno", "Áreas", "Índices", "Altura", "Recuos" }));
-Certo("quadro formata área R.I. no padrão brasileiro", linhasQ["terreno.area"].Projeto == "800,00 m²");
-Certo("quadro preserva nome personalizado do pavimento", linhasQ["areas.pav.terreo"].Item == "Térreo (pilotis)");
-Certo("quadro formata total em m²", linhasQ["areas.total"].Projeto == "80,00 m²" && linhasQ["areas.total"].EhTotal);
-Certo("quadro mostra limite de TO 70,00 % e marca excesso", linhasQ["indices.to"].Limite == "70,00 %" && linhasQ["indices.to"].Excesso);
-Certo("quadro mostra limite de permeabilidade 20,00 % e marca excesso", linhasQ["indices.perm"].Limite == "20,00 %" && linhasQ["indices.perm"].Excesso);
-Certo("quadro mostra índice de aproveitamento sem máximo", linhasQ["indices.ia"].Limite == "— (sem máximo)");
-Certo("quadro mostra recuos do projeto como '—' até existir módulo de cotas",
-    linhasQ["recuos.frontal"].Projeto == "—" && linhasQ["recuos.laterais"].Projeto == "—");
+Certo("quadro traz os grupos padrão na ordem esperada (opcionais padrão ligados)",
+    tabela.Grupos.Select(g => g.Nome).SequenceEqual(new[]
+    {
+        "Área do terreno",
+        "Área de projeção",
+        "Área construída",
+        "Taxa de ocupação",
+        "Índice de aproveitamento",
+        "Coeficiente de permeabilidade",
+        "Altura",
+        "Recuos",
+        "Microrregião",
+        "Uso do solo"
+    }));
+Certo("grupos sem subitens ocupam duas colunas (GrupoUnido)",
+    tabela.Grupos.First(g => g.Chave == "grupo.terreno").GrupoUnido
+    && tabela.Grupos.First(g => g.Chave == "grupo.projecao").GrupoUnido
+    && !tabela.Grupos.First(g => g.Chave == "grupo.areas").GrupoUnido);
+Certo("subsolo (x2) e pavimento tipo (x7) no formato '(xN)'",
+    linhasQ["areas.pav.s1|s2"].Linha == "Subsolo (x2)"
+    && linhasQ["areas.pav.p1|p2|p3|p4|p5|p6|p7"].Linha == "Pavimento tipo (x7)");
+Certo("preserva nome personalizado do pavimento", linhasQ["areas.pav.t1"].Linha == "Térreo (pilotis)");
+Certo("total e negritos corretos",
+    linhasQ["areas.total"].Linha == "Total"
+    && linhasQ["areas.total"].NegritoLinha && linhasQ["areas.total"].NegritoValor
+    && linhasQ["terreno.area"].NegritoValor && linhasQ["projecao.area"].NegritoValor
+    && linhasQ["indices.to.exist"].NegritoLinha && linhasQ["indices.to.exist"].NegritoValor);
+Certo("TO máxima mostra percentual e m² sem artigo",
+    linhasQ["indices.to.max"].Valor == "70,00 % (560,00 m²)"
+    && !linhasQ["indices.to.max"].Valor.Contains("art."));
+Certo("altura máxima mostra conta sem artigo e existente marca excesso",
+    linhasQ["altura.max"].Valor.Contains("14,95 m") && !linhasQ["altura.max"].Valor.Contains("art.")
+    && linhasQ["altura.exist"].Excesso);
+
+// Linhas opcionais desligadas/ligadas
+var opcoesCustom = new OpcoesQuadro
+{
+    IncluirTaxaOcupacao = false,
+    IncluirIndiceAproveitamento = false,
+    IncluirAltura = false,
+    IncluirTestada = true,
+    IncluirZonaRegime = true,
+    IncluirBalancoMaximo = true
+};
+var tabOpc = QuadroAreas.Montar(medEdificio, entQuadro, limQuadro, opcoes: opcoesCustom);
+Certo("linhas opcionais desligadas somem e ligadas aparecem",
+    tabOpc.Grupos.All(g => g.Chave != "grupo.to" && g.Chave != "grupo.ia" && g.Chave != "grupo.altura")
+    && tabOpc.Grupos.Any(g => g.Chave == "grupo.testada")
+    && tabOpc.Grupos.Any(g => g.Chave == "grupo.zona")
+    && tabOpc.TodasLinhas.Any(l => l.Chave == "recuos.balanco" && !l.Valor.Contains("art.")));
 
 // Sem estudo gravado: limites viram "—"
 var tabelaSemEstudo = QuadroAreas.Montar(semTerreno);
 var linhasSem = tabelaSemEstudo.TodasLinhas.ToDictionary(l => l.Chave, l => l);
 Certo("sem estudo gravado, limites e itens não medidos viram '—'",
-    linhasSem["terreno.area"].Projeto == "—"
-    && linhasSem["indices.to"].Limite == "—"
-    && linhasSem["indices.to"].Projeto == "—"
-    && linhasSem["altura.edificacao"].Projeto == "—");
+    linhasSem["terreno.area"].Valor == "—"
+    && linhasSem["indices.to.max"].Valor == "—"
+    && linhasSem["indices.to.exist"].Valor == "—"
+    && linhasSem["altura.exist"].Valor == "—");
 
 // Recuos em 10 m (sem FatorRecuo: separa em Laterais "isento" e Fundos "3,00 m") e 13 m (uma linha com conta)
 var lim10 = Ce(estQuadro, "h10-unico").Limites;
-var tab10 = QuadroAreas.Montar(foraLimites, entQuadro, lim10).TodasLinhas.ToDictionary(l => l.Chave, l => l);
-Certo("13 m mantém uma linha 'Laterais e fundos' com a conta",
-    linhasQ["recuos.laterais"].Item == "Laterais e fundos"
-    && linhasQ["recuos.laterais"].Limite.Contains("2,60 m")
+var tab10 = QuadroAreas.Montar(medEdificio, entQuadro, lim10).TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("13 m mantém uma linha 'Lateral e fundos' com a conta e sem artigo",
+    linhasQ["recuos.laterais"].Linha == "Lateral e fundos"
+    && linhasQ["recuos.laterais"].Valor.Contains("2,60 m")
+    && !linhasQ["recuos.laterais"].Valor.Contains("art.")
     && !linhasQ.ContainsKey("recuos.fundos"));
-Certo("10 m separa Laterais ('isento') e Fundos ('3,00 m')",
-    tab10["recuos.laterais"].Item == "Laterais" && tab10["recuos.laterais"].Limite.StartsWith("isento")
-    && tab10["recuos.fundos"].Item == "Fundos" && tab10["recuos.fundos"].Limite.StartsWith("3,00 m"));
+Certo("10 m separa Laterais ('isento') e Fundos ('3,00 m') sem artigo",
+    tab10["recuos.laterais"].Linha == "Laterais" && tab10["recuos.laterais"].Valor == "isento"
+    && tab10["recuos.fundos"].Linha == "Fundos" && tab10["recuos.fundos"].Valor == "3,00 m");
 
 // Frontal e fundos isentos viram "isento"
 var limIsento = new Limites { RecuoFrente = 0, RecuoLateral = 0, RecuoFundos = 0, RecuoLateralFundosArtigo = "art. teste" };
-var tabIsento = QuadroAreas.Montar(foraLimites, entQuadro, limIsento).TodasLinhas.ToDictionary(l => l.Chave, l => l);
-Certo("frontal 0 e fundos 0 viram 'isento'",
-    tabIsento["recuos.frontal"].Limite == "isento"
-    && tabIsento["recuos.laterais"].Limite == "isento (art. teste)"
-    && tabIsento["recuos.fundos"].Limite == "isento (art. teste)");
+var tabIsento = QuadroAreas.Montar(medEdificio, entQuadro, limIsento).TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("frontal 0, laterais 0 e fundos 0 viram 'isento' sem artigo",
+    tabIsento["recuos.frontal"].Valor == "isento"
+    && tabIsento["recuos.laterais"].Valor == "isento"
+    && tabIsento["recuos.fundos"].Valor == "isento");
 
 // Valores manuais: mantido quando item é "—" e substituído quando medido
+var entSemMicro = E(new[] { 20.0 }, 40, 18, "geral", "misto");
 var tabManual = QuadroAreas.Montar(
-    foraLimites,
-    entQuadro,
+    medEdificio,
+    entSemMicro,
     limQuadro,
     valoresManuais: new Dictionary<string, string>
     {
-        ["recuos.frontal"] = "4,10 m",
-        ["areas.total"] = "999,00 m²" // já medido pelo plugin: não usa manual
+        ["terreno.microrregiao"] = "YY.1.2",
+        ["areas.total"] = "999,00 m²"
     }).TodasLinhas.ToDictionary(l => l.Chave, l => l);
 Certo("valor manual é mantido quando item não é medido ('—')",
-    tabManual["recuos.frontal"].Projeto == "4,10 m" && tabManual["recuos.frontal"].NaoMedido);
+    tabManual["terreno.microrregiao"].Valor == "YY.1.2" && tabManual["terreno.microrregiao"].NaoMedido);
 Certo("valor medido pelo plugin prevalece sobre valor manual antigo",
-    tabManual["areas.total"].Projeto == "80,00 m²" && !tabManual["areas.total"].NaoMedido);
+    tabManual["areas.total"].Valor != "999,00 m²" && !tabManual["areas.total"].NaoMedido);
 
 // Chave dos pavimentos usa Id (UniqueId) para não misturar nomes repetidos
 var medIdsRepetidos = MedicaoProjeto.Calcular(new EntradaMedicao

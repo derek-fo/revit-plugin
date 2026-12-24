@@ -434,11 +434,11 @@ namespace Prancheta.Regras
         {
             if (nomes.Count == 1) return nomes[0];
             if (nomes.All(n => string.Equals(n, nomes[0], StringComparison.OrdinalIgnoreCase)))
-                return $"{nomes[0]} ×{nomes.Count}";
+                return $"{nomes[0]} (x{nomes.Count})";
 
             var prefixo = ComumSemNumeroFinal(nomes);
             var baseNome = string.IsNullOrWhiteSpace(prefixo) ? nomes[0] : prefixo;
-            return $"{baseNome} ×{nomes.Count}";
+            return $"{baseNome} (x{nomes.Count})";
         }
 
         private static string ComumSemNumeroFinal(List<string> nomes)

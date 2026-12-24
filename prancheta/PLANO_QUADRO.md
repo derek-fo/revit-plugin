@@ -41,26 +41,44 @@ Implemente **um passo por vez**, na ordem. Cada passo tem um critério de pronto
 
 ## O quadro proposto
 
-Junta o EV e o projeto legal, sem o programa. Três colunas: item, limite da lei e projeto.
+Revisado em 24/12/2026 para seguir **o padrão de prancha do escritório**, medido em um PDF do Revit guardado fora do repositório. Substitui a tabela anterior de limite e projeto lado a lado.
 
-| Grupo | Linha | Limite (do cálculo) | Projeto (do modelo) |
-|---|---|---|---|
-| **Terreno** | Área do terreno (R.I.) | | informada |
-| | Testada | | da marcação |
-| | Microrregião | | informada (ex.: XX.0.0) |
-| | Zona e regime | ex.: "h13, PD art. 124" | |
-| | Uso do solo | | residencial / comercial / misto |
-| **Áreas** | Uma linha por pavimento: subsolo, térreo, tipos agrupados ("Pav. tipo ×2"), área técnica | | plano de área |
-| | Área construída total | | soma |
-| **Índices** | Taxa de ocupação | 70 % | projeção ÷ terreno |
-| | Índice de aproveitamento | — (sem máximo) | total ÷ terreno |
-| | Permeabilidade | 20 % | soma, com a conta: "79,64 + 78,46 m² = 20,10 %" |
-| **Altura** | Altura da edificação | "13,00 + 1,30 + 0,65 = 14,95 m" (PD art. 124; CO art. 18 §4º; CO art. 17) | até o topo da platibanda, e de onde foi medida |
-| **Recuos** | Frontal | 4,00 m | (futuro: das cotas) |
-| | Laterais e fundos | "0,4 × 13,00 / 2 = 2,60 m" | (futuro: das cotas) |
-| | Balanço máximo | "18,00 / 20 = 0,90 m" (CO art. 132) | |
+| Grupo | Linha | Valor |
+|---|---|---|
+| **QUADRO DE ÁREAS** (título, largura toda) | | |
+| Área do terreno | (grupo ocupa as duas colunas) | **R.I.** |
+| Área de projeção | (grupo ocupa as duas colunas) | **área** |
+| Área construída | Uma linha por pavimento ou grupo: "Subsolo (x2)", "Térreo", "Pavimento tipo (x7)" | área |
+| | **Total** | **soma** |
+| Taxa de ocupação | Máxima | "70,00 % (560,00 m²)" |
+| | **Existente** | **"55,00 % (440,00 m²)"** |
+| Índice de aproveitamento | (grupo ocupa as duas colunas) | total ÷ terreno |
+| Coeficiente de permeabilidade | Mínimo | "20,00 % (160,00 m²)" |
+| | **Existente** | **"25,00 % (200,00 m²)"** |
+| Altura | Máxima | "13,00 + 1,30 + 0,65 = 14,95 m" |
+| | **Existente** | **altura medida** |
+| Recuos | Frontal | 4,00 m |
+| | Lateral e fundos | "(0,4 x 13,00 / 2) = 2,60 m" |
+| Microrregião | (grupo ocupa as duas colunas) | informada |
+| Uso do solo | (grupo ocupa as duas colunas) | uso |
 
-Os recuos do projeto ficam vazios até o módulo de cotas existir. Não medir à mão nesta versão.
+- **Contas aparecem; artigos da lei não.** Os artigos ficam no relatório.
+- **Recuos** mostram só o exigido. Laterais e fundos diferentes viram duas linhas, com "isento" quando for 0.
+- **Linhas opcionais**, escolhidas na janela de estilo e gravadas no projeto. Ligadas: taxa de ocupação, índice de aproveitamento e altura. Desligadas: testada, zona e regime, balanço máximo.
+- Agrupamento escrito como "(x7)".
+
+### Formato (medidas no papel)
+
+| Item | Medida |
+|---|---|
+| Largura total | **igual à do selo, sempre fixa**. Padrão 170 mm, editável e gravada no projeto |
+| Colunas | 37 / 43 / 90 mm. Se a largura mudar, na mesma proporção |
+| Altura da linha | 10 mm com uma linha de texto. Texto longo quebra, e a linha cresce só na altura |
+| Texto | 3,5 mm, centralizado na horizontal e na vertical |
+| Negrito | valores de terreno e projeção; "Total" e "Existente" com os seus valores |
+| Título | 3 mm, negrito |
+| Linhas | finas, de 0,1 mm |
+| Células unidas | grupo na vertical; grupo + linha quando não há subitens |
 
 ---
 
@@ -195,8 +213,8 @@ O botão "Atualizar quadro" já nasce neste passo e, por enquanto, só mostra o 
    - O arquiteto coloca a vista na prancha uma vez. O plugin nunca mexe na prancha nem na posição da vista.
 2. A cada atualização, apagar tudo o que o plugin criou nessa vista e desenhar de novo:
    - linhas com um estilo de linha do template;
-   - textos com o tipo de texto do template, escolhido na primeira vez, como nas cotas;
-   - largura das colunas calculada pelo texto mais longo, para não haver sobreposição.
+   - três tipos de texto do template, escolhidos na primeira vez: normal, negrito e título;
+   - largura fixa, como em "Formato". **Nunca** alargar coluna por causa do texto: o texto quebra dentro da coluna e a altura da linha sai da altura real do texto criado.
 3. **Texto do arquiteto preservado:** se ele renomear uma linha (ex.: "Primeiro pav." → "Pav. tipo (PNE)"), o novo nome precisa sobreviver. Guardar os nomes personalizados no projeto, por nível, e usar na próxima atualização.
 4. Valores no formato brasileiro: "1.200,00 m²", "55,00 %", "12,00 m".
 5. Item não medido: "—", com o motivo no relatório.
@@ -206,9 +224,9 @@ O botão "Atualizar quadro" já nasce neste passo e, por enquanto, só mostra o 
 - **Fluxo do botão:** mede, mostra o relatório e oferece "Desenhar quadro", "Alterar tipos permeáveis" e "Fechar". Só desenha se o arquiteto mandar.
 - **Conteúdo:** as linhas de "O quadro proposto", na mesma ordem. A montagem das linhas (texto, limite, projeto, excesso) fica no `Prancheta.Regras`, com testes. O Revit só desenha.
 - **Medidas no papel:** posições e larguras em milímetros de papel, multiplicadas pela escala da vista. Se a escala mudar, atualizar redesenha certo.
-- **Textos editados:** cada texto criado guarda a chave da linha e o texto original. Antes de apagar, comparar: na primeira coluna, o que mudou vira nome personalizado. Se o arquiteto editou um número, o valor é refeito e o relatório avisa.
+- **Textos editados:** cada texto criado guarda a chave da linha e o texto original. Antes de apagar, comparar: nas colunas de grupo e de linha, o que mudou vira nome personalizado. Se o arquiteto editou um número, o valor é refeito e o relatório avisa.
 - **Só apagar o que tem a marca do plugin.** Linha ou texto do arquiteto na mesma vista fica.
-- **Escolhas gravadas no projeto:** tipo de texto e estilo de linha, com opção de trocar.
+- **Escolhas gravadas no projeto:** tipos de texto, estilo de linha, largura do selo e linhas opcionais, com opção de trocar.
 - **Fora do limite:** o valor sai em vermelho.
 - Uma transação só: um Ctrl+Z desfaz o desenho.
 
