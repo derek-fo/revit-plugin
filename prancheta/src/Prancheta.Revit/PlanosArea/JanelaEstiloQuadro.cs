@@ -54,7 +54,8 @@ namespace Prancheta.Revit
         {
             Title = "Estilo do quadro — Prancheta";
             Width = 480;
-            Height = 560;
+            SizeToContent = SizeToContent.Height;
+            MinHeight = 420;
             ResizeMode = ResizeMode.NoResize;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Background = Fundo;

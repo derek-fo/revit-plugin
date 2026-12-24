@@ -71,12 +71,23 @@ namespace Prancheta.Revit
                     var prefsQuadro = ObterOuPerguntarEstiloQuadro(doc, commandData.Application.MainWindowHandle, forcarPergunta: false);
                     if (prefsQuadro == null) continue;
 
-                    var (vista, avisosDesenho) = DesenhadorQuadro.Desenhar(doc, resultado, estudo, prefsQuadro);
-                    var msg = $"Quadro atualizado na vista \"{vista.Name}\" (escala 1:{vista.Scale}).";
-                    if (avisosDesenho.Count > 0)
-                        msg += "\n\nObservações:\n• " + string.Join("\n• ", avisosDesenho);
-                    TaskDialog.Show(Titulo, msg);
-                    return Result.Succeeded;
+                    try
+                    {
+                        var (vista, avisosDesenho) = DesenhadorQuadro.Desenhar(doc, resultado, estudo, prefsQuadro);
+                        var msg = $"Quadro atualizado na vista \"{vista.Name}\" (escala 1:{vista.Scale}).";
+                        if (avisosDesenho.Count > 0)
+                            msg += "\n\nObservações:\n• " + string.Join("\n• ", avisosDesenho);
+                        TaskDialog.Show(Titulo, msg);
+                        return Result.Succeeded;
+                    }
+                    catch (Exception ex)
+                    {
+                        TaskDialog.Show(Titulo,
+                            "Não foi possível desenhar o quadro de áreas.\n\n" +
+                            "O quadro anterior foi mantido sem alterações.\n\n" +
+                            $"Detalhe: {ex.Message}");
+                        continue;
+                    }
                 }
                 if (acao == TaskDialogResult.CommandLink2)
                 {

@@ -72,7 +72,7 @@ Revisado em 24/12/2026 para seguir **o padrão de prancha do escritório**, medi
 | Item | Medida |
 |---|---|
 | Largura total | **igual à do selo, sempre fixa**. Padrão 170 mm, editável e gravada no projeto |
-| Colunas | 37 / 43 / 90 mm. Se a largura mudar, na mesma proporção |
+| Colunas | 38 / 45 / 87 mm, com texto de até 1 mm a menos que a coluna. Se a largura mudar, na mesma proporção. "permeabilidade" e "Pavimento tipo (x7)" têm de caber sem quebrar em 3,5 mm |
 | Altura da linha | 10 mm com uma linha de texto. Texto longo quebra, e a linha cresce só na altura |
 | Texto | 3,5 mm, centralizado na horizontal e na vertical |
 | Negrito | valores de terreno e projeção; "Total" e "Existente" com os seus valores |
@@ -223,7 +223,7 @@ O botão "Atualizar quadro" já nasce neste passo e, por enquanto, só mostra o 
 
 - **Fluxo do botão:** mede, mostra o relatório e oferece "Desenhar quadro", "Alterar tipos permeáveis" e "Fechar". Só desenha se o arquiteto mandar.
 - **Conteúdo:** as linhas de "O quadro proposto", na mesma ordem. A montagem das linhas (texto, limite, projeto, excesso) fica no `Prancheta.Regras`, com testes. O Revit só desenha.
-- **Medidas no papel:** posições e larguras em milímetros de papel, multiplicadas pela escala da vista. Se a escala mudar, atualizar redesenha certo.
+- **Medidas no papel:** posições e linhas em milímetros de papel, multiplicadas pela escala da vista. **Exceção:** a largura passada ao `TextNote.Create` já é no papel e não leva a escala. Se a escala mudar, atualizar redesenha certo.
 - **Textos editados:** cada texto criado guarda a chave da linha e o texto original. Antes de apagar, comparar: nas colunas de grupo e de linha, o que mudou vira nome personalizado. Se o arquiteto editou um número, o valor é refeito e o relatório avisa.
 - **Só apagar o que tem a marca do plugin.** Linha ou texto do arquiteto na mesma vista fica.
 - **Escolhas gravadas no projeto:** tipos de texto, estilo de linha, largura do selo e linhas opcionais, com opção de trocar.

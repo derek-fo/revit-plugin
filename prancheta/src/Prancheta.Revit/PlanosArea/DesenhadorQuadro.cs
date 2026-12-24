@@ -19,6 +19,9 @@ namespace Prancheta.Revit
             public double XCentroMm;
             public double YCentroMm;
             public double AlturaRealMm;
+            public double LarguraRealMm;
+            public double LargColMm;
+            public string NomeExibir;
         }
 
         public static (ViewDrafting Vista, List<string> Avisos) Desenhar(
@@ -44,6 +47,8 @@ namespace Prancheta.Revit
                 ?? throw new InvalidOperationException($"Estilo de linha \"{prefs.NomeEstiloLinha}\" não encontrado no projeto.");
 
             using var t = new Transaction(doc, "Atualizar quadro de áreas");
+            try
+            {
             t.Start();
 
             var vista = ObterOuCriarVista(doc, avisos);
@@ -113,15 +118,16 @@ namespace Prancheta.Revit
             var tipoVermelhoNormal = ObterOuCriarTipoVermelho(doc, tipoNormal);
             var tipoVermelhoNegrito = ObterOuCriarTipoVermelho(doc, tipoNegrito);
 
-            // 3. Larguras fixas proporcionais a 37 / 43 / 90 mm sobre a largura total gravada (padrão 170 mm)
+            // 3. Larguras fixas proporcionais a 38 / 45 / 87 mm sobre a largura total gravada (padrão 170 mm)
             var escala = Math.Max(1, vista.Scale);
             var largTotalMm = prefs.LarguraTotalMm >= 60.0 ? prefs.LarguraTotalMm : 170.0;
-            var largCol0Mm = largTotalMm * (37.0 / 170.0);
-            var largCol1Mm = largTotalMm * (43.0 / 170.0);
+            var largCol0Mm = largTotalMm * (38.0 / 170.0);
+            var largCol1Mm = largTotalMm * (45.0 / 170.0);
             var largCol2Mm = largTotalMm - largCol0Mm - largCol1Mm;
             var largUnidaMm = largCol0Mm + largCol1Mm;
 
             double Pes(double mm) => UnitUtils.ConvertToInternalUnits((mm * escala) / 1000.0, UnitTypeId.Meters);
+            double PapelParaPes(double mm) => UnitUtils.ConvertToInternalUnits(mm / 1000.0, UnitTypeId.Meters);
             double MetrosParaMm(double pes) => UnitUtils.ConvertFromInternalUnits(pes, UnitTypeId.Meters) * 1000.0 / escala;
 
             var textosCriados = new List<CelulaTexto>();
@@ -129,8 +135,10 @@ namespace Prancheta.Revit
             CelulaTexto CriarTexto(double xColMm, double largColMm, string conteudo, TextNoteType tipo, string chave, string nomeLinha, int coluna, bool ehValorManual)
             {
                 if (string.IsNullOrEmpty(conteudo)) return null;
-                var minWidth = TextNote.GetMinimumAllowedWidth(doc, tipo.Id);
-                var larguraTexto = Math.Max(minWidth, Pes(Math.Max(6.0, largColMm - 3.0)));
+                var minWidth = TextElement.GetMinimumAllowedWidth(doc, tipo.Id);
+                var maxWidth = TextElement.GetMaximumAllowedWidth(doc, tipo.Id);
+                // TextNote.Create recebe width em pés no papel (sem multiplicar pela escala da vista).
+                var larguraTexto = Math.Max(minWidth, Math.Min(maxWidth, PapelParaPes(Math.Max(1.0, largColMm - 1.0))));
                 var opts = new TextNoteOptions(tipo.Id)
                 {
                     HorizontalAlignment = HorizontalTextAlignment.Center
@@ -152,7 +160,13 @@ namespace Prancheta.Revit
                     QuadroGravado.MarcarElemento(tn);
                 }
 
-                var cel = new CelulaTexto { Nota = tn, XCentroMm = xColMm + largColMm / 2.0 };
+                var cel = new CelulaTexto
+                {
+                    Nota = tn,
+                    XCentroMm = xColMm + largColMm / 2.0,
+                    LargColMm = largColMm,
+                    NomeExibir = nomeLinha
+                };
                 textosCriados.Add(cel);
                 return cel;
             }
@@ -200,6 +214,11 @@ namespace Prancheta.Revit
             {
                 var bb = cel.Nota.get_BoundingBox(vista);
                 cel.AlturaRealMm = bb != null ? MetrosParaMm(bb.Max.Y - bb.Min.Y) : 3.5;
+                cel.LarguraRealMm = bb != null ? MetrosParaMm(bb.Max.X - bb.Min.X) : 0.0;
+                if (cel.LarguraRealMm > cel.LargColMm + 0.2)
+                {
+                    avisos.Add($"O texto de \"{cel.NomeExibir}\" não coube na largura da coluna ({cel.LargColMm:0.#} mm) com o tipo de texto escolhido.");
+                }
             }
 
             // Passo C: definir alturas das linhas (mínimo 10 mm; cresce se texto quebrou) e posicionar os textos
@@ -301,6 +320,12 @@ namespace Prancheta.Revit
 
             t.Commit();
             return (vista, avisos);
+            }
+            catch
+            {
+                if (t.HasStarted() && !t.HasEnded()) t.RollBack();
+                throw;
+            }
         }
 
         private static TextNoteType BuscarTipoTexto(Document doc, string nome) =>
