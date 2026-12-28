@@ -501,6 +501,49 @@ namespace Prancheta.Regras
             return (tag == "ES", tag == "AC", chave);
         }
 
+        /// <summary>
+        /// Verifica se um ponto está dentro de algum elemento 2D (contorno externo com furos).
+        /// </summary>
+        public static bool PontoEmElementos2D(Ponto pt, IEnumerable<List<List<Ponto>>> elementos)
+        {
+            if (pt == null || elementos == null) return false;
+            foreach (var elem in elementos)
+            {
+                var validos = (elem ?? new List<List<Ponto>>()).Where(c => c != null && c.Count >= 3).ToList();
+                if (validos.Count == 0) continue;
+
+                var idxExt = 0;
+                var maior = Math.Abs(Poligonos.Area(validos[0]));
+                for (var k = 1; k < validos.Count; k++)
+                {
+                    var a = Math.Abs(Poligonos.Area(validos[k]));
+                    if (a > maior) { maior = a; idxExt = k; }
+                }
+
+                if (!PontoNoPoligono(pt, validos[idxExt])) continue;
+                var emFuro = false;
+                for (var k = 0; k < validos.Count; k++)
+                {
+                    if (k != idxExt && PontoNoPoligono(pt, validos[k])) { emFuro = true; break; }
+                }
+                if (!emFuro) return true;
+            }
+            return false;
+        }
+
+        public static double? AcharCotaTerreo(IEnumerable<(string Nome, double Cota)> niveis)
+        {
+            var candidatos = (niveis ?? Enumerable.Empty<(string Nome, double Cota)>())
+                .Where(n => NormalizarTexto(n.Nome).Contains("terreo"))
+                .ToList();
+            if (candidatos.Count == 0) return null;
+
+            var acs = candidatos.Where(n => AnalisarNivel(n.Nome).EhAC).OrderBy(n => n.Cota).ToList();
+            if (acs.Count > 0) return acs[0].Cota;
+
+            return candidatos.OrderBy(n => n.Cota).First().Cota;
+        }
+
         private static readonly string[] DesmarcadosPorPadrao =
         {
             "calcada", "passeio", "terreno", "platibanda", "cobertura", "reservatorio", "barrilete",
@@ -539,14 +582,18 @@ namespace Prancheta.Regras
                 .ToList();
         }
 
-        /// <summary>Calcula as alturas piso a piso acima de cotaTerreo a partir de níveis filtrados.</summary>
+        /// <summary>
+        /// Calcula as alturas piso a piso acima de cotaTerreo a partir de níveis filtrados,
+        /// usando o primeiro nível de cobertura acima do último pavimento (AC se houver par ES/AC) para fechar a altura dele.
+        /// </summary>
         public static List<double> AlturasEntreNiveis(IEnumerable<(string Nome, double Cota)> niveis, double cotaTerreo)
         {
-            var cotasAcima = NiveisPavimentoFiltrados(niveis)
+            var lista = (niveis ?? Enumerable.Empty<(string Nome, double Cota)>()).ToList();
+            var cotasAcima = NiveisPavimentoFiltrados(lista)
                 .Where(c => c > cotaTerreo + 0.01)
                 .ToList();
 
-            var alturas = new List<double>(cotasAcima.Count);
+            var alturas = new List<double>(cotasAcima.Count + 1);
             var anterior = cotaTerreo;
             foreach (var c in cotasAcima)
             {
@@ -557,6 +604,32 @@ namespace Prancheta.Regras
                     anterior = c;
                 }
             }
+
+            // Primeiro nível de cobertura acima do último pavimento só fecha a altura dele (não vira pavimento).
+            var coberturas = lista
+                .Where(n => NormalizarTexto(n.Nome).Contains("cobertura"))
+                .ToList();
+            var paresCob = NiveisDuplicadosEsAc(coberturas.Select(n => n.Nome));
+            var chavesCobAC = new HashSet<string>(
+                paresCob.Select(p => AnalisarNivel(p.NomeAC).ChavePar),
+                StringComparer.Ordinal);
+
+            var primeiraCobertura = coberturas
+                .Where(n =>
+                {
+                    var (ehES, _, chavePar) = AnalisarNivel(n.Nome);
+                    return !(ehES && chavesCobAC.Contains(chavePar));
+                })
+                .Select(n => n.Cota)
+                .Where(c => c > anterior + 0.01)
+                .OrderBy(c => c)
+                .FirstOrDefault();
+
+            if (primeiraCobertura > anterior + 0.50 - 1e-4)
+            {
+                alturas.Add(Math.Round(primeiraCobertura - anterior, 4));
+            }
+
             return alturas;
         }
 

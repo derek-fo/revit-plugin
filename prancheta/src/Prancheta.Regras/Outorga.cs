@@ -69,12 +69,18 @@ namespace Prancheta.Regras
             var pavMin = cenarioBase.Pavimentos;
             var altTerreo = cenarioBase.AlturaTerreo;
             var altTipo = cenarioBase.AlturaTipo;
+            var alturasBase = (e.AlturasPavimentos != null && e.AlturasPavimentos.Count > 0)
+                ? e.AlturasPavimentos
+                : cenarioBase.AlturasUsadas;
+
             var pavMax = zona.TetoOutorga.HasValue
-                ? Math.Max(pavMin, Calculadora.ContarPavimentos(zona.TetoOutorga.Value, altTerreo, altTipo, (cidade.FolgaTerreo?.Valor ?? 0) * zona.TetoOutorga.Value))
+                ? Math.Max(pavMin, Calculadora.CalcularPavimentos(zona.TetoOutorga.Value, altTerreo, altTipo, (cidade.FolgaTerreo?.Valor ?? 0) * zona.TetoOutorga.Value, alturasBase).Count)
                 : 30;
 
             var pav = Math.Max(pavMin, Math.Min(pavMax, pavimentos <= 0 ? pavMin : pavimentos));
-            var altura = altTerreo + (pav - 1) * altTipo;
+            var altura = 0.0;
+            for (var i = 0; i < pav; i++)
+                altura += (alturasBase != null && i < alturasBase.Count) ? alturasBase[i] : (i == 0 ? altTerreo : altTipo);
             var alturaRecuos = Math.Max(regime.Altura, altura);
 
             var (projecao, recuoLatFundos, comporta) = Calculadora.CalcularProjecaoParaAltura(regime, e, alturaRecuos);

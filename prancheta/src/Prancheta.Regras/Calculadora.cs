@@ -359,6 +359,7 @@ namespace Prancheta.Regras
                 (cidade.FolgaTerreo?.Valor ?? 0) * r.Altura,
                 e.AlturasPavimentos);
             c.Pavimentos = alturasUsadas.Count;
+            c.AlturasUsadas = alturasUsadas;
             if (c.Pavimentos == 0) return null;
 
             for (var i = 0; i < c.Volumes.Count; i++)

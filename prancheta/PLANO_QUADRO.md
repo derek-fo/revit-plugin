@@ -239,7 +239,7 @@ O botão "Atualizar quadro" já nasce neste passo e, por enquanto, só mostra o 
 
 | Onde | O quê |
 |---|---|
-| Janela da viabilidade, ao desenhar a envoltória | Grava o estudo no projeto (Passo 2). Quando há níveis de pavimento acima do térreo (mesmos filtros dos planos de área, só `AC` no par `ES`/`AC`), usa as alturas entre eles no volume e na contagem, com opção de voltar ao padrão |
+| Janela da viabilidade, ao desenhar a envoltória | Grava o estudo no projeto (Passo 2). Quando há níveis de pavimento acima do térreo `AC` (mesmos filtros dos planos de área, só `AC` no par `ES`/`AC`, fechando o último pavimento na primeira cobertura `AC`), usa as alturas entre eles no volume, corte, contagem e outorga, com opção de voltar ao padrão (preservada no Continuar) |
 | Painel "Estudos" → **Planos de área** | Cria ou completa os planos (Passo 3) |
 | Painel "Estudos" → **Atualizar quadro** | Mede (Passo 4) e redesenha o quadro (Passo 5), com relatório |
 

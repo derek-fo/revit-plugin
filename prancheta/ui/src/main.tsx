@@ -60,6 +60,7 @@ function App() {
   const [niveis, setNiveis] = useState<Niveis>();
   const [base, setBase] = useState('');
   const [usarAlturasNiveis, setUsarAlturasNiveis] = useState(true);
+  const [alturasDosNiveis, setAlturasDosNiveis] = useState<number[]>([]);
   const [locInfo, setLocInfo] = useState<ResultadoLocalizacao>();
   const [outorgaAberta, setOutorgaAberta] = useState(false);
   const [outorgaPav, setOutorgaPav] = useState<number>();
@@ -145,24 +146,12 @@ function App() {
     return () => clearTimeout(espera);
   }, [campos.localizacao, campos.cidade, inicio]);
 
-  const alturasDosNiveis = useMemo(() => {
-    const lista = niveis?.niveisPavimento;
-    if (!lista || !lista.length) return [];
-    const baseNivel = niveis?.niveis.find((n) => n.id === base);
-    if (!baseNivel) return [];
-    const cotaTerreo = baseNivel.cota + (ler(campos.cotaTerreo) ?? 0);
-    const acima = lista.filter((z) => z > cotaTerreo + 0.01);
-    const alturas: number[] = [];
-    let anterior = cotaTerreo;
-    for (const z of acima) {
-      const h = z - anterior;
-      if (h >= 0.5) {
-        alturas.push(Math.round(h * 10000) / 10000);
-        anterior = z;
-      }
-    }
-    return alturas;
-  }, [niveis, base, campos.cotaTerreo]);
+  useEffect(() => {
+    if (!inicio?.noRevit || !base) { setAlturasDosNiveis([]); return; }
+    pedir<number[]>('alturasNiveis', { baseId: base, cotaTerreo: ler(campos.cotaTerreo) ?? 0 })
+      .then((lista) => setAlturasDosNiveis(lista ?? []))
+      .catch(() => setAlturasDosNiveis([]));
+  }, [inicio, base, campos.cotaTerreo, niveis]);
 
   useEffect(() => {
     if (!inicio) return;
@@ -239,6 +228,7 @@ function App() {
       if (r.entrada.localizacao || temCoord)
         pularAutoLoc.current = true;
       setCampos(entradaParaCampos(r.entrada, r.marcacao ?? ''));
+      setUsarAlturasNiveis(r.entrada.alturasPavimentos == null || r.entrada.alturasPavimentos.length > 0);
       setEscolhido(r.cenarioId || undefined);
       setTocou(true);
       setDesenho({ ocupado: false });

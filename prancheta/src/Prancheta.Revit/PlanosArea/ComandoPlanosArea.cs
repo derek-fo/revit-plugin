@@ -19,18 +19,8 @@ namespace Prancheta.Revit
         public const string NomeEsquema = "Prancheta - Área construída";
         private static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
 
-        private static readonly string[] DesmarcadosPorPadrao =
-        {
-            "calcada", "passeio", "terreno", "platibanda", "cobertura", "reservatorio", "barrilete",
-            "forro", "localizacao", "topografico", "topografia", "res. superior", "res. inferior", "caixa d'agua",
-            "fundacao", "casa de maquinas"
-        };
-
-        internal static bool EhNivelDesmarcadoPorPadrao(string nomeNivel)
-        {
-            var normNivel = NormalizarTexto(nomeNivel);
-            return DesmarcadosPorPadrao.Any(p => normNivel.Contains(p)) || Regex.IsMatch(normNivel, @"\brua\b");
-        }
+        internal static bool EhNivelDesmarcadoPorPadrao(string nomeNivel) =>
+            MedicaoProjeto.EhNivelDesmarcadoPorPadrao(nomeNivel);
 
         private class ParedeColetada
         {
@@ -174,10 +164,8 @@ namespace Prancheta.Revit
                     .Cast<Floor>()
                     .Where(f => f.DemolishedPhaseId == ElementId.InvalidElementId)
                     .ToList();
-                var nivelTerreo = niveis
-                    .OrderBy(n => n.ProjectElevation)
-                    .FirstOrDefault(n => NormalizarTexto(n.Name).Contains("terreo"));
-                double? cotaTerreoPes = nivelTerreo?.ProjectElevation;
+                var cotaTerreoMetros = MedicaoProjeto.AcharCotaTerreo(niveis.Select(n => (n.Name, Metros(n.ProjectElevation))));
+                double? cotaTerreoPes = cotaTerreoMetros.HasValue ? Pes(cotaTerreoMetros.Value) : (double?)null;
 
                 var linhasRelatorio = new List<string>();
                 double totalRodada = 0;
@@ -231,7 +219,8 @@ namespace Prancheta.Revit
                         if (coleta.Muretas.Count > 0)
                         {
                             var idsMuretasAbertas = coleta.Muretas
-                                .Where(m => !sacadas.Any(s => DentroComTolerancia(m.Meio, s.Pontos, 0.15)))
+                                .Where(m => !resultado.Contornos.Any(c => DentroComTolerancia(m.Meio, c.Pontos, 0.15))
+                                    && !sacadas.Any(s => DentroComTolerancia(m.Meio, s.Pontos, 0.15)))
                                 .Select(m => m.Id.ToString(CultureInfo.InvariantCulture))
                                 .ToList();
                             if (idsMuretasAbertas.Count > 0)
@@ -505,7 +494,9 @@ namespace Prancheta.Revit
                 if (bb == null) continue;
 
                 var passaNoCorte = bb.Min.Z <= corteZ + 1e-4 && bb.Max.Z >= corteZ - 1e-4;
+                var alturaPropria = bb.Max.Z - bb.Min.Z;
                 var ehMureta = !passaNoCorte && coletarMuretas
+                    && alturaPropria < Pes(1.50) - 1e-4
                     && bb.Min.Z <= pisoZ + tolMureta
                     && bb.Max.Z >= pisoZ - tolMureta
                     && bb.Max.Z < corteZ - 1e-4;
@@ -577,8 +568,8 @@ namespace Prancheta.Revit
         private static bool TemLajeNoPonto(List<Floor> lajes, Level nivel, Ponto pt)
         {
             var tolZ = Pes(0.30);
-            var xPes = Pes(pt.X);
-            var yPes = Pes(pt.Y);
+            var opt = new Options { ComputeReferences = false, DetailLevel = ViewDetailLevel.Coarse };
+            var elementos = new List<List<List<Ponto>>>();
             foreach (var laje in lajes)
             {
                 var bb = laje.get_BoundingBox(null);
@@ -586,10 +577,9 @@ namespace Prancheta.Revit
                 var noNivel = laje.LevelId == nivel.Id
                     || (bb.Min.Z <= nivel.ProjectElevation + tolZ && bb.Max.Z >= nivel.ProjectElevation - tolZ);
                 if (!noNivel) continue;
-                if (xPes >= bb.Min.X && xPes <= bb.Max.X && yPes >= bb.Min.Y && yPes <= bb.Max.Y)
-                    return true;
+                elementos.AddRange(ComandoAtualizarQuadro.ExtrairElementos2D(laje, opt));
             }
-            return false;
+            return MedicaoProjeto.PontoEmElementos2D(pt, elementos);
         }
 
         private static bool PontoDentro(Ponto q, List<Ponto> p)

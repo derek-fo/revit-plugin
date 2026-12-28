@@ -830,11 +830,35 @@ var alturasNiveisTeste = MedicaoProjeto.AlturasEntreNiveis(new[]
     ("N4-AC-COBERTURA", 11.35),
     ("N5-CASA DE MÁQUINAS", 14.0)
 }, cotaTerreo: 0.35);
-// Acima de 0,35 m (excluindo N2-ES-TIPO por ter par AC, Cobertura e Casa de máquinas): 4,55 - 0,35 = 4,20 m; 7,95 - 4,55 = 3,40 m
-Certo("AlturasEntreNiveis filtra desmarcados e mantém só AC no par ES/AC",
-    alturasNiveisTeste.Count == 2
+// Acima de 0,35 m (excluindo N2-ES-TIPO por ter par AC, usando N4-AC-COBERTURA em 11,35 m só para fechar o último pavimento, ignorando Casa de máquinas):
+// N2-AC-TIPO: 4,55 - 0,35 = 4,20 m; N3-AC-TIPO: 7,95 - 4,55 = 3,40 m; Cobertura fecha N3: 11,35 - 7,95 = 3,40 m
+Certo("AcharCotaTerreo escolhe N1-AC-TÉRREO (0,35) em vez do N1-ES-TÉRREO (0,30)",
+    Math.Abs((MedicaoProjeto.AcharCotaTerreo(new[] { ("N1-ES-TÉRREO", 0.30), ("N1-AC-TÉRREO", 0.35) }) ?? -1) - 0.35) < 0.001);
+Certo("AlturasEntreNiveis filtra desmarcados, mantém só AC e fecha último pavimento na cobertura",
+    alturasNiveisTeste.Count == 3
     && Math.Abs(alturasNiveisTeste[0] - 4.20) < 0.001
-    && Math.Abs(alturasNiveisTeste[1] - 3.40) < 0.001);
+    && Math.Abs(alturasNiveisTeste[1] - 3.40) < 0.001
+    && Math.Abs(alturasNiveisTeste[2] - 3.40) < 0.001);
+
+// Laje furada em PontoEmElementos2D: ponto na laje = true, ponto no furo = false
+var lajeFurada = new[] { new List<List<Ponto>> { Retangulo(0, 0, 20, 20), Retangulo(8, 8, 12, 12) } };
+Certo("PontoEmElementos2D distingue laje (true) de furo na laje (false)",
+    MedicaoProjeto.PontoEmElementos2D(new Ponto(2, 2), lajeFurada)
+    && !MedicaoProjeto.PontoEmElementos2D(new Ponto(10, 10), lajeFurada));
+
+// AlturasUsadas no cenário e na outorga
+var entOutNiveis = E(new[] { 20.0 }, 40, 18, "art126", "misto");
+entOutNiveis.AlturasPavimentos = new List<double> { 4.20, 3.40 };
+var estOutNiveis = C(entOutNiveis);
+var cenOutBase = Ce(estOutNiveis, "h25-unico");
+Certo("cenário expõe AlturasUsadas com níveis e padrão acima do último",
+    cenOutBase.AlturasUsadas.Count == cenOutBase.Pavimentos
+    && Math.Abs(cenOutBase.AlturasUsadas[0] - 4.20) < 0.001
+    && Math.Abs(cenOutBase.AlturasUsadas[1] - 3.40) < 0.001
+    && Math.Abs(cenOutBase.AlturasUsadas[2] - 3.00) < 0.001);
+var outComNiveis = Outorga.Calcular(pelotas, entOutNiveis, estOutNiveis, 9);
+Igual("outorga usa AlturasPavimentos e padrão acima do último (9 pav = 4,20 + 3,40 + 7×3,00 = 28,60 m)",
+    4.20 + 3.40 + 7 * 3.00, outComNiveis.Altura, 0.001);
 
 var entSemNiveis = E(new[] { 20.0 }, 40, 18, "geral", "residencial");
 var cenSemNiveis = Ce(C(entSemNiveis), "h13-unico");

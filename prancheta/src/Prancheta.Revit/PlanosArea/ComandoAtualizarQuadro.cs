@@ -553,7 +553,7 @@ namespace Prancheta.Revit
             }
         }
 
-        private static List<List<List<Ponto>>> ExtrairElementos2D(Element elem, Options opt)
+        internal static List<List<List<Ponto>>> ExtrairElementos2D(Element elem, Options opt)
         {
             var resultado = new List<List<List<Ponto>>>();
             var geom = elem.get_Geometry(opt);
@@ -618,10 +618,8 @@ namespace Prancheta.Revit
             double? cotaCalcada,
             List<string> avisos)
         {
-            var nivelTerreo = niveis
-                .OrderBy(l => l.ProjectElevation)
-                .FirstOrDefault(l => MedicaoProjeto.NormalizarTexto(l.Name).Contains("terreo"));
-            if (nivelTerreo != null) return PesParaMetros(nivelTerreo.ProjectElevation);
+            var cota = MedicaoProjeto.AcharCotaTerreo(niveis.Select(l => (l.Name, PesParaMetros(l.ProjectElevation))));
+            if (cota.HasValue) return cota.Value;
 
             if (cotaCalcada.HasValue && estudo?.Entrada != null)
                 return cotaCalcada.Value + estudo.Entrada.CotaTerreo;

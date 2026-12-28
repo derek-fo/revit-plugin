@@ -16,7 +16,7 @@ export interface Volume { x: number; y: number; largura: number; profundidade: n
 export interface Cenario {
   id: string; nome: string; regime: string; arranjo: string; fachadaAtiva: boolean; certeza: 'lei' | 'confirmar';
   altura: number; recuos: { frente: number; fundos: number; esquerda: number; direita: number };
-  pavimentos: number; alturaTerreo: number; alturaTipo: number; projecao: number; limitadoPelaTaxa: boolean; avisoTaxaOcupacao?: string;
+  pavimentos: number; alturaTerreo: number; alturaTipo: number; alturasUsadas?: number[]; projecao: number; limitadoPelaTaxa: boolean; avisoTaxaOcupacao?: string;
   areaConstruida: number; indice: number; volumes: Volume[]; recuosPorLado?: number[]; passos: Passo[]; observacoes: Observacao[];
 }
 export interface Estudo {
@@ -37,7 +37,7 @@ export interface Cidade {
   zonas: { id: string; nome: string; descricao?: string; faixaEixo?: number }[];
 }
 export interface EstudoGravadoResumo { regime: string; data: string; versao: string; alturaMaxima: number; balanco?: number }
-export interface Niveis { projeto: string; sugerido: string; niveis: { id: string; nome: string; cota: number }[]; niveisPavimento?: number[]; estudoGravado?: EstudoGravadoResumo }
+export interface Niveis { projeto: string; sugerido: string; niveis: { id: string; nome: string; cota: number }[]; estudoGravado?: EstudoGravadoResumo }
 export interface Inicio { noRevit: boolean; cidades: Cidade[] }
 export interface ResultadoOutorga {
   aplica: boolean; motivo: string; comporta: boolean; zonaNome: string; tetoAltura?: number;

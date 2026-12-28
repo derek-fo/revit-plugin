@@ -84,6 +84,11 @@ namespace Prancheta.Revit
                 id = pedido.Id;
                 if (pedido.Tipo == "marcar") NoRevit(pedido.Id, Terreno.Marcar);
                 else if (pedido.Tipo == "niveis") Consultar(pedido.Id, Terreno.Niveis);
+                else if (pedido.Tipo == "alturasNiveis")
+                {
+                    var args = Mensagens.Dados<PedidoAlturasNiveis>(pedido);
+                    Consultar(pedido.Id, app => Terreno.AlturasNiveis(app, args.BaseId, args.CotaTerreo));
+                }
                 else if (pedido.Tipo == "continuar") Consultar(pedido.Id, Terreno.Continuar);
                 else if (pedido.Tipo == "desenhar") Desenhar(pedido);
                 else if (pedido.Tipo == "abrir_maps")
@@ -132,6 +137,8 @@ namespace Prancheta.Revit
             }
             WindowState = WindowState.Minimized;
         }
+
+        private class PedidoAlturasNiveis { public string BaseId { get; set; } public double CotaTerreo { get; set; } }
 
         private void Enviar(string json)
         {

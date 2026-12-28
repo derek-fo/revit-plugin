@@ -167,6 +167,7 @@ namespace Prancheta.Regras
         public int Pavimentos { get; set; }
         public double AlturaTerreo { get; set; }
         public double AlturaTipo { get; set; }
+        public List<double> AlturasUsadas { get; set; } = new List<double>();
         public double AreaTerreno { get; set; }
         public double ProjecaoPelosRecuos { get; set; }
         public double Projecao { get; set; }

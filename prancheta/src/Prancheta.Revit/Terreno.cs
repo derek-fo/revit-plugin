@@ -86,7 +86,6 @@ namespace Prancheta.Revit
                 projeto = doc.Title,
                 sugerido = sugerido?.UniqueId ?? "",
                 niveis = niveis.Select(n => new { id = n.UniqueId, nome = n.Name, cota = Math.Round(Metros(n.ProjectElevation), 3) }).ToList(),
-                niveisPavimento = MedicaoProjeto.NiveisPavimentoFiltrados(niveis.Select(n => (n.Name, Math.Round(Metros(n.ProjectElevation), 4)))),
                 estudoGravado = gravado?.Limites == null ? null : new
                 {
                     regime = gravado.Limites.RegimeNome,
@@ -96,6 +95,19 @@ namespace Prancheta.Revit
                     balanco = gravado.Limites.Balanco?.Valor
                 }
             };
+        }
+
+        public static List<double> AlturasNiveis(UIApplication app, string baseId, double cotaTerreo)
+        {
+            var doc = app.ActiveUIDocument?.Document;
+            if (doc == null || doc.IsFamilyDocument) return new List<double>();
+            var niveis = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
+            var baseNivel = niveis.FirstOrDefault(n => n.UniqueId == baseId);
+            if (baseNivel == null) return new List<double>();
+            var cotaBase = Metros(baseNivel.ProjectElevation) + cotaTerreo;
+            return MedicaoProjeto.AlturasEntreNiveis(
+                niveis.Select(n => (n.Name, Metros(n.ProjectElevation))),
+                cotaBase);
         }
 
         /// <summary>Recupera o estudo gravado no projeto ativo e restaura a posição do lote para redesenhar sem marcar de novo.</summary>
