@@ -7,7 +7,7 @@ export interface Entrada {
   distanciaEixo?: number; cotaTerreo: number; areaTerrenoRI?: number; microrregiao?: string;
   latitude?: number; longitude?: number; localizacao?: string;
   esquina: boolean; atravessaQuarteirao: boolean; aeroporto: boolean; patrimonio: boolean; uso: string;
-  alturasPavimentos?: number[];
+  alturasPavimentos?: number[]; usarAlturasNiveis?: boolean;
 }
 export type Tipo = 'lei' | 'ctpd' | 'confirmar' | 'eiv';
 export interface Observacao { tipo: Tipo; texto: string; artigo: string }

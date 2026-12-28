@@ -110,6 +110,7 @@ namespace Prancheta.Regras
     {
         private const int PrecisaoClipper = 4;
         private const double ToleranciaTipo = 0.01;
+        private const double ToleranciaAgrupamentoArea = 0.10;
         private const double AreaMinima = 1e-4;
         private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
@@ -183,7 +184,7 @@ namespace Prancheta.Regras
                 var j = i + 1;
                 while (j < ordenados.Count
                     && ordenados[j].EhSubsolo == atual.EhSubsolo
-                    && Math.Abs(ordenados[j].Origem.Area - atual.Origem.Area) <= ToleranciaTipo)
+                    && Math.Abs(ordenados[j].Origem.Area - atual.Origem.Area) <= ToleranciaAgrupamentoArea)
                 {
                     j++;
                 }
@@ -562,7 +563,10 @@ namespace Prancheta.Regras
         /// Filtra níveis de pavimento (exclui os desmarcados por padrão e subsolo, e mantém só o AC quando houver par ES/AC),
         /// retornando suas cotas ordenadas de baixo para cima.
         /// </summary>
-        public static List<double> NiveisPavimentoFiltrados(IEnumerable<(string Nome, double Cota)> niveis)
+        public static List<double> NiveisPavimentoFiltrados(IEnumerable<(string Nome, double Cota)> niveis) =>
+            FiltrarNiveisPavimento(niveis).Select(n => n.Cota).ToList();
+
+        private static List<(string Nome, double Cota)> FiltrarNiveisPavimento(IEnumerable<(string Nome, double Cota)> niveis)
         {
             var lista = (niveis ?? Enumerable.Empty<(string Nome, double Cota)>()).ToList();
             var paresEsAc = NiveisDuplicadosEsAc(lista.Select(n => n.Nome));
@@ -577,31 +581,75 @@ namespace Prancheta.Regras
                     var (ehES, _, chavePar) = AnalisarNivel(n.Nome);
                     return !(ehES && chavesComParAC.Contains(chavePar));
                 })
-                .Select(n => n.Cota)
-                .OrderBy(c => c)
+                .OrderBy(n => n.Cota)
                 .ToList();
+        }
+
+        private static List<(string Nome, double Cota)> AgruparNiveisProximos(List<(string Nome, double Cota)> ordenados)
+        {
+            var res = new List<(string Nome, double Cota)>();
+            var i = 0;
+            while (i < ordenados.Count)
+            {
+                var grupo = new List<(string Nome, double Cota)> { ordenados[i] };
+                var j = i + 1;
+                while (j < ordenados.Count && ordenados[j].Cota - grupo[grupo.Count - 1].Cota < 1.50 - 1e-4)
+                {
+                    grupo.Add(ordenados[j]);
+                    j++;
+                }
+
+                var escolhido = grupo
+                    .OrderByDescending(n => AnalisarNivel(n.Nome).EhAC ? 1 : 0)
+                    .ThenByDescending(n => TemPalavraPavimento(n.Nome) ? 1 : 0)
+                    .ThenByDescending(n => n.Cota)
+                    .First();
+                res.Add(escolhido);
+                i = j;
+            }
+            return res;
+        }
+
+        private static bool TemPalavraPavimento(string nome)
+        {
+            var norm = NormalizarTexto(nome);
+            return norm.Contains("pavimento") || norm.Contains("pav") || norm.Contains("tipo") || norm.Contains("terreo");
         }
 
         /// <summary>
         /// Calcula as alturas piso a piso acima de cotaTerreo a partir de níveis filtrados,
         /// usando o primeiro nível de cobertura acima do último pavimento (AC se houver par ES/AC) para fechar a altura dele.
         /// </summary>
-        public static List<double> AlturasEntreNiveis(IEnumerable<(string Nome, double Cota)> niveis, double cotaTerreo)
+        public static List<double> AlturasEntreNiveis(IEnumerable<(string Nome, double Cota)> niveis, double cotaTerreo) =>
+            AlturasEntreNiveisDetalhe(niveis, cotaTerreo).Select(x => x.Altura).ToList();
+
+        public static List<(string NomeNivel, double Altura)> AlturasEntreNiveisDetalhe(
+            IEnumerable<(string Nome, double Cota)> niveis,
+            double cotaTerreo)
         {
             var lista = (niveis ?? Enumerable.Empty<(string Nome, double Cota)>()).ToList();
-            var cotasAcima = NiveisPavimentoFiltrados(lista)
-                .Where(c => c > cotaTerreo + 0.01)
-                .ToList();
+            var filtrados = FiltrarNiveisPavimento(lista);
+            var nivelTerreo = filtrados
+                .Where(n => Math.Abs(n.Cota - cotaTerreo) <= 0.50)
+                .OrderByDescending(n => AnalisarNivel(n.Nome).EhAC ? 1 : 0)
+                .ThenBy(n => Math.Abs(n.Cota - cotaTerreo))
+                .FirstOrDefault();
+            var nomeTerreo = string.IsNullOrWhiteSpace(nivelTerreo.Nome) ? "Térreo" : LimparNomePavimento(nivelTerreo.Nome);
 
-            var alturas = new List<double>(cotasAcima.Count + 1);
+            var acimaBruto = filtrados.Where(n => n.Cota > cotaTerreo + 0.01).ToList();
+            var acima = AgruparNiveisProximos(acimaBruto);
+
+            var saida = new List<(string NomeNivel, double Altura)>(acima.Count + 1);
             var anterior = cotaTerreo;
-            foreach (var c in cotasAcima)
+            var nomeAtual = nomeTerreo;
+            foreach (var n in acima)
             {
-                var h = c - anterior;
+                var h = n.Cota - anterior;
                 if (h >= 0.50)
                 {
-                    alturas.Add(Math.Round(h, 4));
-                    anterior = c;
+                    saida.Add((nomeAtual, Math.Round(h, 4)));
+                    anterior = n.Cota;
+                    nomeAtual = LimparNomePavimento(n.Nome);
                 }
             }
 
@@ -627,10 +675,10 @@ namespace Prancheta.Regras
 
             if (primeiraCobertura > anterior + 0.50 - 1e-4)
             {
-                alturas.Add(Math.Round(primeiraCobertura - anterior, 4));
+                saida.Add((nomeAtual, Math.Round(primeiraCobertura - anterior, 4)));
             }
 
-            return alturas;
+            return saida;
         }
 
         public static List<(string NomeES, string NomeAC)> NiveisDuplicadosEsAc(IEnumerable<string> nomesNiveis)

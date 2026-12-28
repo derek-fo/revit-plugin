@@ -39,6 +39,8 @@ namespace Prancheta.Regras
         public string Uso { get; set; } = "residencial";
         /// <summary>Alturas piso a piso (m) lidas dos níveis do projeto acima do térreo. Vazio = usa altura padrão.</summary>
         public List<double> AlturasPavimentos { get; set; } = new List<double>();
+        /// <summary>Escolha do usuário: true/null = níveis do projeto, false = padrão de 3,00 m.</summary>
+        public bool? UsarAlturasNiveis { get; set; }
 
         /// <summary>Nome padronizado do uso para o quadro de áreas (Residencial, Comercial ou Misto).</summary>
         public static string NomeUso(string uso) => uso switch

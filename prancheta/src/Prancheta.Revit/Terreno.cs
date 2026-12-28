@@ -26,12 +26,20 @@ namespace Prancheta.Revit
             var doc = uidoc.Document;
             var pontos = new List<XYZ>();
 
-            // As linhas de apoio só mostram o que já foi marcado. O grupo é desfeito no final.
+            // As linhas de apoio só mostram o que já foi marcado. O grupo é desfeito no final (restaura o plano anterior em 3D).
             using (var grupo = new TransactionGroup(doc, "Marcar terreno"))
             {
                 grupo.Start();
                 try
                 {
+                    if (doc.ActiveView is View3D)
+                    {
+                        var niveis = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(n => n.ProjectElevation).ToList();
+                        var sugerido = Chamado(niveis, "calcada", "passeio") ?? Chamado(niveis, "terreno")
+                            ?? niveis.OrderBy(n => Math.Abs(n.ProjectElevation)).FirstOrDefault();
+                        if (sugerido != null) DefinirPlanoTemporario(doc, sugerido.ProjectElevation);
+                    }
+
                     while (true)
                     {
                         var texto = pontos.Count == 0 ? "FRENTE do terreno: canto ESQUERDO, visto da rua"
@@ -97,17 +105,22 @@ namespace Prancheta.Revit
             };
         }
 
-        public static List<double> AlturasNiveis(UIApplication app, string baseId, double cotaTerreo)
+        public static object AlturasNiveis(UIApplication app, string baseId, double cotaTerreo)
         {
             var doc = app.ActiveUIDocument?.Document;
-            if (doc == null || doc.IsFamilyDocument) return new List<double>();
+            if (doc == null || doc.IsFamilyDocument) return new { alturas = new List<double>(), detalhes = new object[0] };
             var niveis = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
             var baseNivel = niveis.FirstOrDefault(n => n.UniqueId == baseId);
-            if (baseNivel == null) return new List<double>();
+            if (baseNivel == null) return new { alturas = new List<double>(), detalhes = new object[0] };
             var cotaBase = Metros(baseNivel.ProjectElevation) + cotaTerreo;
-            return MedicaoProjeto.AlturasEntreNiveis(
+            var detalhes = MedicaoProjeto.AlturasEntreNiveisDetalhe(
                 niveis.Select(n => (n.Name, Metros(n.ProjectElevation))),
                 cotaBase);
+            return new
+            {
+                alturas = detalhes.Select(d => d.Altura).ToList(),
+                detalhes = detalhes.Select(d => new { nome = d.NomeNivel, altura = d.Altura }).ToList()
+            };
         }
 
         /// <summary>Recupera o estudo gravado no projeto ativo e restaura a posição do lote para redesenhar sem marcar de novo.</summary>
@@ -154,8 +167,20 @@ namespace Prancheta.Revit
             var posicao = !string.IsNullOrEmpty(entrada.Marcacao) && _ultima != null && _ultima.Id == entrada.Marcacao && _ultima.Doc.IsValidObject && _ultima.Doc.Equals(doc) ? _ultima : null;
             if (posicao == null)
             {
-                var a = uidoc.Selection.PickPoint(ObjectSnapTypes.Endpoints | ObjectSnapTypes.Intersections, "FRENTE do terreno: canto ESQUERDO, visto da rua");
-                var b = uidoc.Selection.PickPoint(ObjectSnapTypes.Endpoints | ObjectSnapTypes.Intersections, "FRENTE do terreno: canto DIREITO, visto da rua");
+                XYZ a, b;
+                using (var grupo = new TransactionGroup(doc, "Marcar frente"))
+                {
+                    grupo.Start();
+                    try
+                    {
+                        if (doc.ActiveView is View3D)
+                            DefinirPlanoTemporario(doc, nivel.ProjectElevation);
+
+                        a = uidoc.Selection.PickPoint(ObjectSnapTypes.Endpoints | ObjectSnapTypes.Intersections, "FRENTE do terreno: canto ESQUERDO, visto da rua");
+                        b = uidoc.Selection.PickPoint(ObjectSnapTypes.Endpoints | ObjectSnapTypes.Intersections, "FRENTE do terreno: canto DIREITO, visto da rua");
+                    }
+                    finally { grupo.RollBack(); }
+                }
                 if (Plano(a, b) < Pes(0.5)) throw new InvalidOperationException("Os dois cantos estão muito próximos. Tente de novo.");
                 posicao = new Posicao { Doc = doc, Origem = a, Ex = new XYZ(b.X - a.X, b.Y - a.Y, 0).Normalize() };
                 var medida = Metros(Plano(a, b));
@@ -196,7 +221,19 @@ namespace Prancheta.Revit
             }
             var terreo = entrada.CotaTerreo == 0 ? "" : string.Format(Br, ", com o térreo {0:0.00} m {1} dele", Math.Abs(entrada.CotaTerreo), entrada.CotaTerreo > 0 ? "acima" : "abaixo");
             var avisoTo = string.IsNullOrEmpty(cenario.AvisoTaxaOcupacao) ? "" : " " + cenario.AvisoTaxaOcupacao;
-            return new { mensagem = string.Format(Br, "Envoltória desenhada com {0} pavimentos a partir do nível {1} ({2:0.00} m){3}. Limites gravados no projeto. Abra uma vista 3D para ver o volume.", cenario.Pavimentos, nivel.Name, Metros(nivel.ProjectElevation), terreo) + aviso + avisoTo };
+            var usaNiveis = entrada.UsarAlturasNiveis != false && entrada.AlturasPavimentos != null && entrada.AlturasPavimentos.Count > 0;
+            var origemAlt = usaNiveis ? "níveis do projeto" : string.Format(Br, "padrão de {0:0.00} m", cenario.AlturaTipo);
+            var detalhes = usaNiveis
+                ? MedicaoProjeto.AlturasEntreNiveisDetalhe(
+                    new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().Select(n => (n.Name, Metros(n.ProjectElevation))),
+                    Metros(nivel.ProjectElevation) + entrada.CotaTerreo)
+                : new List<(string NomeNivel, double Altura)>();
+            var listaAlt = string.Join(", ", cenario.AlturasUsadas.Select((h, idx) =>
+            {
+                var rotulo = idx < detalhes.Count ? detalhes[idx].NomeNivel : $"{idx + 1}º pav.";
+                return string.Format(Br, "{0}: {1:0.00} m", rotulo, h);
+            }));
+            return new { mensagem = string.Format(Br, "Envoltória desenhada com {0} pavimentos a partir do nível {1} ({2:0.00} m){3}. Alturas ({4}): {5}. Limites gravados no projeto.", cenario.Pavimentos, nivel.Name, Metros(nivel.ProjectElevation), terreo, origemAlt, listaAlt) + aviso + avisoTo };
         }
 
         private static List<Ponto> ContornoLoteMundo(Posicao o, Entrada e)
@@ -232,8 +269,25 @@ namespace Prancheta.Revit
             var doc = uidoc.Document;
             if (doc.IsFamilyDocument) throw new InvalidOperationException("Abra um projeto. O arquivo atual é uma família.");
             if (doc.IsReadOnly) throw new InvalidOperationException("Este projeto está aberto só para leitura.");
-            if (!(doc.ActiveView is ViewPlan)) throw new InvalidOperationException("Abra uma planta, como a de implantação, e tente de novo.");
-            return uidoc;
+            if (doc.ActiveView is View3D v3d)
+            {
+                if (v3d.IsPerspective)
+                    throw new InvalidOperationException("Esta vista 3D está em perspectiva. Abra uma vista 3D ortogonal ou uma planta.");
+                return uidoc;
+            }
+            if (doc.ActiveView is ViewPlan) return uidoc;
+            throw new InvalidOperationException("Não é possível marcar ou desenhar em folha, corte ou elevação. Abra uma planta ou uma vista 3D ortogonal.");
+        }
+
+        private static void DefinirPlanoTemporario(Document doc, double elevacaoPes)
+        {
+            using (var t = new Transaction(doc, "Plano de trabalho temporário"))
+            {
+                t.Start();
+                var sp = SketchPlane.Create(doc, Plane.CreateByNormalAndOrigin(XYZ.BasisZ, new XYZ(0, 0, elevacaoPes)));
+                doc.ActiveView.SketchPlane = sp;
+                t.Commit();
+            }
         }
 
         private static void Apoio(Document doc, XYZ a, XYZ b)
@@ -241,7 +295,15 @@ namespace Prancheta.Revit
             using (var t = new Transaction(doc, "Linha de apoio"))
             {
                 t.Start();
-                try { doc.Create.NewDetailCurve(doc.ActiveView, Line.CreateBound(a, new XYZ(b.X, b.Y, a.Z))); t.Commit(); }
+                try
+                {
+                    var seg = Line.CreateBound(a, new XYZ(b.X, b.Y, a.Z));
+                    if (doc.ActiveView is View3D)
+                        doc.Create.NewModelCurve(seg, doc.ActiveView.SketchPlane);
+                    else
+                        doc.Create.NewDetailCurve(doc.ActiveView, seg);
+                    t.Commit();
+                }
                 catch (Exception) { if (t.HasStarted() && !t.HasEnded()) t.RollBack(); } // é só visual: a marcação continua sem a linha
             }
         }

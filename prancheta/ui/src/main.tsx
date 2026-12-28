@@ -61,6 +61,8 @@ function App() {
   const [base, setBase] = useState('');
   const [usarAlturasNiveis, setUsarAlturasNiveis] = useState(true);
   const [alturasDosNiveis, setAlturasDosNiveis] = useState<number[]>([]);
+  const [alturasDetalhes, setAlturasDetalhes] = useState<{ nome: string; altura: number }[]>([]);
+  const [alturasErro, setAlturasErro] = useState<string>();
   const [locInfo, setLocInfo] = useState<ResultadoLocalizacao>();
   const [outorgaAberta, setOutorgaAberta] = useState(false);
   const [outorgaPav, setOutorgaPav] = useState<number>();
@@ -69,6 +71,7 @@ function App() {
   const pularAutoLoc = useRef(false);
   const ultimoAutoLoc = useRef<{ zona: string; microrregiao: string; distanciaEixo: string }>({ zona: '', microrregiao: '', distanciaEixo: '' });
   const rodada = useRef(0);
+  const rodadaAlturas = useRef(0);
   const rodadaLoc = useRef(0);
   const rodadaOut = useRef(0);
 
@@ -147,10 +150,19 @@ function App() {
   }, [campos.localizacao, campos.cidade, inicio]);
 
   useEffect(() => {
-    if (!inicio?.noRevit || !base) { setAlturasDosNiveis([]); return; }
-    pedir<number[]>('alturasNiveis', { baseId: base, cotaTerreo: ler(campos.cotaTerreo) ?? 0 })
-      .then((lista) => setAlturasDosNiveis(lista ?? []))
-      .catch(() => setAlturasDosNiveis([]));
+    if (!inicio?.noRevit || !base) { setAlturasDosNiveis([]); setAlturasDetalhes([]); setAlturasErro(undefined); return; }
+    const n = ++rodadaAlturas.current;
+    pedir<{ alturas: number[]; detalhes: { nome: string; altura: number }[] }>('alturasNiveis', { baseId: base, cotaTerreo: ler(campos.cotaTerreo) ?? 0 })
+      .then((res) => {
+        if (n !== rodadaAlturas.current) return;
+        setAlturasDosNiveis(res?.alturas ?? []);
+        setAlturasDetalhes(res?.detalhes ?? []);
+        setAlturasErro(undefined);
+      })
+      .catch((e: Error) => {
+        if (n !== rodadaAlturas.current) return;
+        setAlturasErro(e.message || 'Falha ao ler alturas dos níveis.');
+      });
   }, [inicio, base, campos.cotaTerreo, niveis]);
 
   useEffect(() => {
@@ -159,10 +171,11 @@ function App() {
     const espera = setTimeout(() => {
       const entrada = {
         ...paraEntrada(campos),
+        usarAlturasNiveis,
         alturasPavimentos: usarAlturasNiveis ? alturasDosNiveis : [],
       };
       pedir<Estudo>('calcular', entrada)
-        .then((estudo) => { if (n === rodada.current) { setResultado({ entrada, estudo }); setFalha(undefined); setDesenho({ ocupado: false }); } })
+        .then((estudo) => { if (n === rodada.current) { setResultado({ entrada, estudo }); setFalha(undefined); } })
         .catch((e: Error) => { if (n === rodada.current) setFalha(e.message); });
     }, 150);
     return () => clearTimeout(espera);
@@ -170,7 +183,8 @@ function App() {
 
   useEffect(() => {
     setOutorgaPav(undefined);
-  }, [campos.cidade, campos.zona, campos.forma, campos.testadas, campos.profundidade, campos.larguraVia, campos.distanciaEixo, campos.terreno, campos.localizacao]);
+    setDesenho({ ocupado: false });
+  }, [campos.cidade, campos.zona, campos.forma, campos.testadas, campos.profundidade, campos.larguraVia, campos.distanciaEixo, campos.terreno, campos.localizacao, campos.cotaTerreo, campos.uso, escolhido]);
 
   useEffect(() => {
     if (!resultado || resultado.estudo.erros.length > 0) {
@@ -191,7 +205,7 @@ function App() {
   useEffect(() => {
     if (!inicio?.noRevit) return;
     const ler = () => { pedir<Niveis>('niveis').then((n) => {
-      setNiveis(n);
+      setNiveis((ant) => (JSON.stringify(ant) === JSON.stringify(n) ? ant : n));
       setBase((b) => (n.niveis.some((x) => x.id === b) ? b : n.sugerido));
     }).catch(() => { /* o Revit está ocupado: tenta de novo no próximo foco */ }); };
     ler();
@@ -228,7 +242,7 @@ function App() {
       if (r.entrada.localizacao || temCoord)
         pularAutoLoc.current = true;
       setCampos(entradaParaCampos(r.entrada, r.marcacao ?? ''));
-      setUsarAlturasNiveis(r.entrada.alturasPavimentos == null || r.entrada.alturasPavimentos.length > 0);
+      setUsarAlturasNiveis(r.entrada.usarAlturasNiveis ?? true);
       setEscolhido(r.cenarioId || undefined);
       setTocou(true);
       setDesenho({ ocupado: false });
@@ -303,19 +317,22 @@ function App() {
                   {inicio.noRevit && (
                     <div className="desenhar">
                       <label className="campo"><span>Nível da calçada</span>
-                        <select value={base} disabled={!niveis?.niveis.length} onChange={(e) => setBase(e.target.value)}>
+                        <select value={base} disabled={!niveis?.niveis.length} onChange={(e) => { setBase(e.target.value); setDesenho({ ocupado: false }); }}>
                           {!niveis?.niveis.length && <option value="">Abra um projeto no Revit</option>}
                           {niveis?.niveis.map((n) => <option key={n.id} value={n.id}>{n.nome} ({n.cota.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m)</option>)}
                         </select>
                         <small>É o zero do estudo. O volume começa no piso acabado do térreo{resultado.entrada.cotaTerreo ? `, ${num(Math.abs(resultado.entrada.cotaTerreo))} m ${resultado.entrada.cotaTerreo > 0 ? 'acima' : 'abaixo'} dele` : ''}.</small>
-                        {alturasDosNiveis.length > 0 && (
+                        {alturasErro && <small className="erro">{alturasErro}</small>}
+                        {(alturasDosNiveis.length > 0 || !usarAlturasNiveis) && (
                           <small>
-                            {usarAlturasNiveis
-                              ? 'Alturas dos pavimentos: pelos níveis do projeto. '
-                              : 'Alturas dos pavimentos: padrão do código. '}
-                            <button type="button" className="link" onClick={() => setUsarAlturasNiveis((v) => !v)}>
-                              {usarAlturasNiveis ? 'Voltar ao padrão' : 'Usar níveis do projeto'}
-                            </button>
+                            {usarAlturasNiveis && alturasDosNiveis.length > 0
+                              ? `Alturas (${cenario.alturasUsadas?.map((h, idx) => `${alturasDetalhes[idx]?.nome ?? `${idx + 1}º pav.`}: ${num(h)} m`).join(', ') ?? ''}) — níveis do projeto. `
+                              : `Alturas (${cenario.alturasUsadas?.map((h, idx) => `${idx + 1}º pav.: ${num(h)} m`).join(', ') ?? ''}) — padrão de ${num(cenario.alturaTipo)} m. `}
+                            {alturasDosNiveis.length > 0 && (
+                              <button type="button" className="link" onClick={() => { setUsarAlturasNiveis((v) => !v); setDesenho({ ocupado: false }); }}>
+                                {usarAlturasNiveis ? 'Voltar ao padrão' : 'Usar níveis do projeto'}
+                              </button>
+                            )}
                           </small>
                         )}
                       </label>

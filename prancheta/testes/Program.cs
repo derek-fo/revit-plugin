@@ -880,5 +880,33 @@ var cenMeio = Ce(C(entMeio), "h13-unico");
 Igual("níveis só até a metade continuam com altura padrão (4 pavimentos)", 4, cenMeio.Pavimentos, 0);
 Igual("terceiro pavimento após último nível usa padrão (3,00 m)", 3.00, cenMeio.Blocos[2].Altura, 0.001);
 
+// Níveis próximos (< 1,50 m): prefere AC; depois palavra pavimento/pav/tipo/térreo; depois o mais alto
+var alturasProximos = MedicaoProjeto.AlturasEntreNiveis(new[]
+{
+    ("N1-AC-TÉRREO", 0.00),
+    ("N2-Mezanino", 3.10),
+    ("N2-AC-TIPO", 4.10), // 1,00 m do mezanino (< 1,50 m): ganha AC + tipo (4,10 m)
+    ("N3-Viga", 7.20),
+    ("N3-Pavimento", 8.00) // 0,80 m da viga (< 1,50 m): ganha "Pavimento" (8,00 m)
+}, cotaTerreo: 0.00);
+Certo("níveis próximos (< 1,50 m) preferem AC e palavra pavimento/tipo",
+    alturasProximos.Count == 2
+    && Math.Abs(alturasProximos[0] - 4.10) < 0.001
+    && Math.Abs(alturasProximos[1] - 3.90) < 0.001);
+
+// Agrupamento com tolerância de 0,10 m² mantendo soma real
+var ag010 = MedicaoProjeto.AgruparPavimentos(new[]
+{
+    new PavimentoMedido { Id = "a1", Nome = "Tipo 1", Elevacao = 3.0, Area = 200.00 },
+    new PavimentoMedido { Id = "a2", Nome = "Tipo 2", Elevacao = 6.0, Area = 200.08 },
+    new PavimentoMedido { Id = "a3", Nome = "Tipo 3", Elevacao = 9.0, Area = 199.95 }
+});
+Certo("pavimentos com diferença <= 0,10 m² agrupam e mantêm a soma real (600,03 m²)",
+    ag010.Count == 1 && ag010[0].Quantidade == 3 && Math.Abs(ag010[0].Area - 600.03) < 0.001);
+
+// Estudo antigo sem UsarAlturasNiveis (null) assume uso dos níveis
+var entAntiga = new Entrada();
+Certo("estudo antigo sem UsarAlturasNiveis (null) não desabilita os níveis", entAntiga.UsarAlturasNiveis == null);
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

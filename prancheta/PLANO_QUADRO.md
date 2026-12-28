@@ -182,7 +182,7 @@ Tudo é lido do modelo e as contas ficam no `Prancheta.Regras`.
 O botão "Atualizar quadro" já nasce neste passo e, por enquanto, só mostra o relatório com as medidas e as contas. O desenho vem no Passo 5. Sem área R.I., usar a área do lote gravado e avisar. Sem nenhuma das duas, mostrar as áreas em m² e deixar os índices como "não medido".
 
 1. **Área por pavimento:** soma das `Area` de cada plano do esquema "Prancheta", criadas pelo plugin ou pelo arquiteto. Procurar pelo esquema e pelo nível no documento, não pela vista, para não perder o que estiver escondido. Áreas redundantes (mais de uma área no mesmo espaço fechado) ou sem limite fechado não entram na soma e geram aviso.
-2. **Agrupar tipos:** pavimentos consecutivos com a mesma área (diferença ≤ 0,01 m²) viram uma linha "Pav. tipo ×N", com a área somada, como no EV ("Pav. tipo (x2) = 864,02 m²"). O nome da linha vem do nível; o arquiteto pode renomear no quadro (Passo 5).
+2. **Agrupar tipos:** pavimentos consecutivos com a mesma área (diferença ≤ 0,10 m² em relação ao primeiro do grupo) viram uma linha "Pav. tipo (xN)", com a soma real das áreas, como no EV ("Pav. tipo (x2)"). O nome da linha vem do nível; o arquiteto pode renomear no quadro (Passo 5).
 3. **Total e índice de aproveitamento:** soma de todos os planos, **com o subsolo**, dividida pela área R.I.
 4. **Projeção: conta tudo que for coberto** (decisão do arquiteto, 23/12/2026), inclusive garagem, varanda, sacada, beiral e a parte do pilotis sob o prédio. Taxa de ocupação = projeção ÷ área R.I.
    - Vista de cima, é a união dos contornos dos planos de área (térreo e acima), das lajes acima do térreo e dos telhados. A união evita contar duas vezes. O subsolo não entra.
