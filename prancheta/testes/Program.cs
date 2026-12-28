@@ -740,5 +740,79 @@ Certo("par ES/AC detecta N1-ES-TÉRREO e N1-AC-TÉRREO, ignorando ES sem par",
     && paresEsAc[0].NomeES == "N1-ES-TÉRREO"
     && paresEsAc[0].NomeAC == "N1-AC-TÉRREO");
 
+// Sacadas pelas muretas (saliente e recuada), sem duplicar linha em comum
+var paredesSacada = new[]
+{
+    new ParedeEixo(new Ponto(0.1, 0.1), new Ponto(9.9, 0.1), 0.2),
+    new ParedeEixo(new Ponto(9.9, 0.1), new Ponto(9.9, 7.9), 0.2),
+    new ParedeEixo(new Ponto(9.9, 7.9), new Ponto(0.1, 7.9), 0.2),
+    new ParedeEixo(new Ponto(0.1, 7.9), new Ponto(0.1, 0.1), 0.2),
+};
+var muretasSacada = new[]
+{
+    new ParedeEixo(new Ponto(2.1, 7.9), new Ponto(2.1, 9.9), 0.2),
+    new ParedeEixo(new Ponto(2.1, 9.9), new Ponto(7.9, 9.9), 0.2),
+    new ParedeEixo(new Ponto(7.9, 9.9), new Ponto(7.9, 7.9), 0.2),
+};
+var resSac = ContornoParedes.CalcularComSacadas(paredesSacada, muretasSacada);
+Igual("contorno principal com muretas mantém 80,00 m²", 80.0, resSac.Principal.Contornos.Single().Area, 0.01);
+Certo("sacada fechada por muretas gera 1 área própria >= 0,50 m²", resSac.Sacadas.Count == 1 && resSac.Sacadas[0].Area > 10.0);
+Certo("linha em comum da sacada com o contorno principal é detectada para não duplicar",
+    ContornoParedes.SegmentoSobreContornos(new Ponto(2.0, 8.0), new Ponto(8.0, 8.0), resSac.Principal.Contornos));
+
+// Vazio interno >= 1 m² detectado em EspacosInternos; cercado à mão sem área dentro sai da soma
+var comVazio = ContornoParedes.Calcular(new[]
+{
+    new ParedeEixo(new Ponto(0.1, 0.1), new Ponto(9.9, 0.1), 0.2),
+    new ParedeEixo(new Ponto(9.9, 0.1), new Ponto(9.9, 7.9), 0.2),
+    new ParedeEixo(new Ponto(9.9, 7.9), new Ponto(0.1, 7.9), 0.2),
+    new ParedeEixo(new Ponto(0.1, 7.9), new Ponto(0.1, 0.1), 0.2),
+    // Shaft interno 2 x 2 m (paredes de 0,20 m -> furo ~1,8 x 1,8 m > 1 m²)
+    new ParedeEixo(new Ponto(4.0, 3.0), new Ponto(6.0, 3.0), 0.2),
+    new ParedeEixo(new Ponto(6.0, 3.0), new Ponto(6.0, 5.0), 0.2),
+    new ParedeEixo(new Ponto(6.0, 5.0), new Ponto(4.0, 5.0), 0.2),
+    new ParedeEixo(new Ponto(4.0, 5.0), new Ponto(4.0, 3.0), 0.2),
+});
+Certo("espaço interno sem laje >= 1 m² é listado em EspacosInternos",
+    comVazio.EspacosInternos.Count == 1 && comVazio.EspacosInternos[0].Area >= 1.0);
+var medComVazio = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = new List<PavimentoMedido>
+    {
+        // Área lida do Revit de um pavimento com vazio cercado à mão (sem Area dentro do vazio: 80 - 4 = 76 m²)
+        new PavimentoMedido { Id = "v1", Nome = "Tipo", Elevacao = 3.0, Area = 76.0 }
+    }
+});
+Igual("vazio cercado à mão sem área dentro sai da soma (76,00 m²)", 76.0, medComVazio.AreaConstruidaTotal, 0.01);
+
+// Nomes: "N2 - Primeiro Pavimento" e ordinais diferentes viram "Pavimento tipo (x3)"
+Certo("N2 - Primeiro Pavimento vira Primeiro pavimento",
+    MedicaoProjeto.LimparNomePavimento("N2 - Primeiro Pavimento") == "Primeiro pavimento");
+var medOrdinais = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = new List<PavimentoMedido>
+    {
+        new PavimentoMedido { Id = "o1", Nome = "N2 - Primeiro Pavimento", Elevacao = 3.0, Area = 300.0 },
+        new PavimentoMedido { Id = "o2", Nome = "N3 - Segundo Pavimento", Elevacao = 6.0, Area = 300.0 },
+        new PavimentoMedido { Id = "o3", Nome = "N4 - Terceiro Pavimento", Elevacao = 9.0, Area = 300.0 }
+    }
+});
+Certo("grupo de pavimentos iguais com ordinais diferentes vira Pavimento tipo (x3)",
+    medOrdinais.PavimentosAgrupados.Count == 1 && medOrdinais.PavimentosAgrupados[0].Nome == "Pavimento tipo (x3)");
+
+// Permeável maior que o terreno e sem lote gravado
+var permMaior = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    AreaTerrenoRI = 100.0,
+    ParcelasPermeaveis = new List<ParcelaPermeavel>
+    {
+        new ParcelaPermeavel { Nome = "Grama", Poligonos = new List<List<Ponto>> { Retangulo(0, 0, 15, 10) } } // 150 m² > 100 m²
+    }
+});
+Certo("permeável maior que o terreno sinaliza PermeavelMaiorQueTerreno e avisa não recortada sem lote",
+    permMaior.PermeavelMaiorQueTerreno
+    && permMaior.Avisos.Any(a => a.Contains("maior que a área do terreno"))
+    && permMaior.Avisos.Any(a => a.Contains("não foi recortada")));
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

@@ -35,6 +35,8 @@ namespace Prancheta.Revit
             var avisos = new List<string>();
             if (estudo == null)
                 avisos.Add("Sem estudo de viabilidade gravado: rode a viabilidade para preencher os limites.");
+            if (medicao.PermeavelMaiorQueTerreno && medicao.AreaTerrenoReferencia.HasValue)
+                avisos.Add($"Atenção: a área permeável ({medicao.AreaPermeavel:0.00} m²) é maior que a área do terreno ({medicao.AreaTerrenoReferencia:0.00} m²).");
 
             var tipoNormal = BuscarTipoTexto(doc, prefs.NomeTipoTexto);
             TextNoteType tipoNegrito;

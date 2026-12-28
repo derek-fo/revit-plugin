@@ -732,6 +732,25 @@ namespace Prancheta.Revit
             }
             sb.AppendLine($"Altura do projeto: {textoAltura}");
 
+            var alertasPrincipais = new List<string>();
+            foreach (var v in vistasSomadas)
+            {
+                if (ComandoPlanosArea.EhNivelDesmarcadoPorPadrao(v.NomeNivel))
+                    alertasPrincipais.Add($"{v.NomeNivel} ({v.NomeVista}): nível normalmente desmarcado por padrão; confira se não está duplicando a área.");
+            }
+            if (r.PermeavelMaiorQueTerreno && r.AreaTerrenoReferencia.HasValue)
+                alertasPrincipais.Add($"Área permeável ({FmtArea(r.AreaPermeavel ?? 0)}) é maior que a área do terreno ({FmtArea(r.AreaTerrenoReferencia.Value)}).");
+            if (estudo?.LoteMundo == null || estudo.LoteMundo.Count < 3)
+                alertasPrincipais.Add("Sem lote gravado: a área permeável não foi recortada pelo terreno.");
+
+            if (alertasPrincipais.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("Atenção:");
+                foreach (var al in alertasPrincipais)
+                    sb.AppendLine($"  • {al}");
+            }
+
             var prefsQuadro = QuadroGravado.Ler(doc);
             if (prefsQuadro.ValoresManuais.Count > 0)
             {

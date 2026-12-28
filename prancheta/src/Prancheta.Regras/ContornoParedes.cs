@@ -26,7 +26,14 @@ namespace Prancheta.Regras
     public class ResultadoContornoParedes
     {
         public List<ContornoArea> Contornos { get; set; } = new List<ContornoArea>();
+        public List<ContornoArea> EspacosInternos { get; set; } = new List<ContornoArea>();
         public List<string> Avisos { get; set; } = new List<string>();
+    }
+
+    public class ResultadoSacadas
+    {
+        public ResultadoContornoParedes Principal { get; set; } = new ResultadoContornoParedes();
+        public List<ContornoArea> Sacadas { get; set; } = new List<ContornoArea>();
     }
 
     /// <summary>
@@ -98,6 +105,23 @@ namespace Prancheta.Regras
                         Area = area,
                         PontoInterno = AcharPontoInterno(pts)
                     });
+
+                    for (var h = 0; h < no.Count; h++)
+                    {
+                        var fPts = Simplificar(no[h].Polygon);
+                        if (fPts.Count < 3) continue;
+                        if (Poligonos.Area(fPts) < 0) fPts.Reverse();
+                        var fArea = Poligonos.Area(fPts);
+                        if (fArea >= 1.0)
+                        {
+                            res.EspacosInternos.Add(new ContornoArea
+                            {
+                                Pontos = fPts,
+                                Area = fArea,
+                                PontoInterno = AcharPontoInterno(fPts)
+                            });
+                        }
+                    }
                 }
                 else
                 {
@@ -115,6 +139,103 @@ namespace Prancheta.Regras
                 res.Avisos.Add("Contorno aberto: há paredes que não fecham um espaço (fresta maior que 5 cm ou lado faltando).");
 
             return res;
+        }
+
+        /// <summary>
+        /// Calcula os contornos principais e identifica sacadas fechadas pelas muretas encostadas no contorno principal.
+        /// </summary>
+        public static ResultadoSacadas CalcularComSacadas(
+            IReadOnlyList<ParedeEixo> paredesNormais,
+            IReadOnlyList<ParedeEixo> muretas)
+        {
+            var principal = Calcular(paredesNormais);
+            var saida = new ResultadoSacadas { Principal = principal };
+
+            if (muretas == null || muretas.Count == 0 || principal.Contornos.Count == 0)
+                return saida;
+
+            var todas = new List<ParedeEixo>((paredesNormais?.Count ?? 0) + muretas.Count);
+            if (paredesNormais != null) todas.AddRange(paredesNormais);
+            todas.AddRange(muretas);
+
+            var combinado = Calcular(todas);
+            if (combinado.Contornos.Count == 0) return saida;
+
+            var suj = new PathsD();
+            foreach (var c in combinado.Contornos) suj.Add(ParaPathD(c.Pontos));
+            var rec = new PathsD();
+            foreach (var c in principal.Contornos) rec.Add(ParaPathD(c.Pontos));
+
+            var cl = new ClipperD(4);
+            cl.AddSubject(suj);
+            cl.AddClip(rec);
+            var diff = new PathsD();
+            cl.Execute(ClipType.Difference, FillRule.NonZero, diff);
+
+            foreach (var path in diff)
+            {
+                var pts = Simplificar(path);
+                if (pts.Count < 3) continue;
+                if (Poligonos.Area(pts) < 0) pts.Reverse();
+                var area = Poligonos.Area(pts);
+                if (area < 0.50) continue;
+
+                // Só é sacada se estiver encostada em algum contorno principal.
+                if (TocaContornos(pts, principal.Contornos, 0.15))
+                {
+                    saida.Sacadas.Add(new ContornoArea
+                    {
+                        Pontos = pts,
+                        Area = area,
+                        PontoInterno = AcharPontoInterno(pts)
+                    });
+                }
+            }
+
+            return saida;
+        }
+
+        public static bool SegmentoSobreContornos(Ponto a, Ponto b, IReadOnlyList<ContornoArea> contornos, double tol = 0.02)
+        {
+            if (contornos == null || contornos.Count == 0) return false;
+            var meio = new Ponto((a.X + b.X) / 2.0, (a.Y + b.Y) / 2.0);
+            return PontoNaBorda(a, contornos, tol)
+                && PontoNaBorda(b, contornos, tol)
+                && PontoNaBorda(meio, contornos, tol);
+        }
+
+        private static bool TocaContornos(List<Ponto> pts, IReadOnlyList<ContornoArea> contornos, double tol)
+        {
+            foreach (var p in pts)
+                if (PontoNaBorda(p, contornos, tol)) return true;
+            for (var i = 0; i < pts.Count; i++)
+            {
+                var a = pts[i];
+                var b = pts[(i + 1) % pts.Count];
+                if (PontoNaBorda(new Ponto((a.X + b.X) / 2.0, (a.Y + b.Y) / 2.0), contornos, tol)) return true;
+            }
+            return false;
+        }
+
+        private static bool PontoNaBorda(Ponto p, IReadOnlyList<ContornoArea> contornos, double tol)
+        {
+            foreach (var c in contornos)
+            {
+                for (var i = 0; i < c.Pontos.Count; i++)
+                {
+                    var a = c.Pontos[i];
+                    var b = c.Pontos[(i + 1) % c.Pontos.Count];
+                    if (DistanciaAoSegmento(p, a, b) <= tol) return true;
+                }
+            }
+            return false;
+        }
+
+        private static PathD ParaPathD(IList<Ponto> pts)
+        {
+            var p = new PathD(pts.Count);
+            foreach (var pt in pts) p.Add(new PointD(pt.X, pt.Y));
+            return p;
         }
 
         private static double ProlongarPonta(List<ParedeEixo> paredes, int idx, Ponto ponta, double dirX, double dirY)

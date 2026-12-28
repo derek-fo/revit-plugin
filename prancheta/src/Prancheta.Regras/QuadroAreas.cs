@@ -238,7 +238,7 @@ namespace Prancheta.Regras
                 Valor = existPermTexto,
                 NegritoLinha = true,
                 NegritoValor = true,
-                Excesso = medicao.PermeabilidadeAbaixoMinimo
+                Excesso = medicao.PermeabilidadeAbaixoMinimo || medicao.PermeavelMaiorQueTerreno
             };
             AplicarManual(lPermMin);
             AplicarManual(lPermExist);

@@ -23,7 +23,7 @@ namespace Prancheta.Revit
         {
             "calcada", "passeio", "terreno", "platibanda", "cobertura", "reservatorio", "barrilete",
             "forro", "localizacao", "topografico", "topografia", "res. superior", "res. inferior", "caixa d'agua",
-            "fundacao"
+            "fundacao", "casa de maquinas"
         };
 
         internal static bool EhNivelDesmarcadoPorPadrao(string nomeNivel)
@@ -47,6 +47,7 @@ namespace Prancheta.Revit
             public int DescartadasForaLote;
             public int DescartadasSemEspessura;
             public List<ParedeColetada> Paredes = new List<ParedeColetada>();
+            public List<ParedeColetada> Muretas = new List<ParedeColetada>();
         }
 
         public Result Execute(ExternalCommandData dados, ref string mensagem, ElementSet elementos)
@@ -167,6 +168,17 @@ namespace Prancheta.Revit
                 if (temVinculos)
                     avisos.Add("Há vínculos RVT no projeto; paredes dentro de vínculos não são lidas nesta versão.");
 
+                var todasLajes = new FilteredElementCollector(doc)
+                    .OfClass(typeof(Floor))
+                    .WhereElementIsNotElementType()
+                    .Cast<Floor>()
+                    .Where(f => f.DemolishedPhaseId == ElementId.InvalidElementId)
+                    .ToList();
+                var nivelTerreo = niveis
+                    .OrderBy(n => n.ProjectElevation)
+                    .FirstOrDefault(n => NormalizarTexto(n.Name).Contains("terreo"));
+                double? cotaTerreoPes = nivelTerreo?.ProjectElevation;
+
                 var linhasRelatorio = new List<string>();
                 double totalRodada = 0;
 
@@ -193,9 +205,16 @@ namespace Prancheta.Revit
                             MarcaPlanos.ApagarContorno(doc, vista);
                         }
 
-                        var coleta = ColetarParedesDoNivel(todasParedes, nivel, loteMundo);
+                        var acimaTerreo = cotaTerreoPes.HasValue
+                            ? nivel.ProjectElevation > cotaTerreoPes.Value + Pes(0.01)
+                            : !NormalizarTexto(nivel.Name).Contains("subsolo") && !NormalizarTexto(nivel.Name).Contains("terreo");
+
+                        var coleta = ColetarParedesDoNivel(todasParedes, nivel, loteMundo, acimaTerreo);
                         var eixos = coleta.Paredes.SelectMany(p => p.Trechos).ToList();
-                        var resultado = ContornoParedes.Calcular(eixos);
+                        var eixosMuretas = coleta.Muretas.SelectMany(p => p.Trechos).ToList();
+                        var resSacadas = ContornoParedes.CalcularComSacadas(eixos, eixosMuretas);
+                        var resultado = resSacadas.Principal;
+                        var sacadas = resSacadas.Sacadas;
 
                         var resumoParedes = FormatarDiagnosticoParedes(coleta);
 
@@ -209,10 +228,31 @@ namespace Prancheta.Revit
                             avisos.Add($"{nivel.Name}: contorno aberto.{sufixoIds} Garagem ou varanda aberta não entra sozinha. Se ela conta, desenhe o limite e a área nesta vista.");
                         }
 
+                        if (coleta.Muretas.Count > 0)
+                        {
+                            var idsMuretasAbertas = coleta.Muretas
+                                .Where(m => !sacadas.Any(s => DentroComTolerancia(m.Meio, s.Pontos, 0.15)))
+                                .Select(m => m.Id.ToString(CultureInfo.InvariantCulture))
+                                .ToList();
+                            if (idsMuretasAbertas.Count > 0)
+                                avisos.Add($"{nivel.Name}: mureta não fechou sacada (IDs: {string.Join(", ", idsMuretasAbertas)}).");
+                        }
+
+                        foreach (var esp in resultado.EspacosInternos)
+                        {
+                            if (!TemLajeNoPonto(todasLajes, nivel, esp.PontoInterno))
+                            {
+                                avisos.Add(string.Format(Br,
+                                    "{0}: espaço fechado sem laje no nível ({1:N2} m², pos. ({2:0.00}; {3:0.00}) m) — confira se é vazio a descontar; escada e elevador contam.",
+                                    nivel.Name, esp.Area, esp.PontoInterno.X, esp.PontoInterno.Y));
+                            }
+                        }
+
                         if (resultado.Contornos.Count == 0)
                         {
                             if (planoNovo)
                                 avisos.Add($"{nivel.Name}: nenhum espaço fechado por paredes ({resumoParedes}); se houver área a contar, como um subsolo só com pilares, desenhe o contorno à mão.");
+                            MarcaPlanos.GravarLinhasVista(vista, Array.Empty<string>());
                             linhasRelatorio.Add($"{nivel.Name}: 0,00 m² (plano vazio — {resumoParedes})");
                             continue;
                         }
@@ -240,6 +280,25 @@ namespace Prancheta.Revit
                                 linhasCriadas.Add(linha.UniqueId);
                             }
                         }
+
+                        double areaSacadasCalc = 0;
+                        foreach (var sacada in sacadas)
+                        {
+                            areaSacadasCalc += sacada.Area;
+                            areaCalculada += sacada.Area;
+                            for (var k = 0; k < sacada.Pontos.Count; k++)
+                            {
+                                var a = sacada.Pontos[k];
+                                var b = sacada.Pontos[(k + 1) % sacada.Pontos.Count];
+                                if (ContornoParedes.SegmentoSobreContornos(a, b, resultado.Contornos)) continue;
+                                var seg = Line.CreateBound(
+                                    new XYZ(Pes(a.X), Pes(a.Y), nivel.ProjectElevation),
+                                    new XYZ(Pes(b.X), Pes(b.Y), nivel.ProjectElevation));
+                                var linha = doc.Create.NewAreaBoundaryLine(sketch, seg, vista);
+                                MarcaPlanos.Gravar(linha);
+                                linhasCriadas.Add(linha.UniqueId);
+                            }
+                        }
                         MarcaPlanos.GravarLinhasVista(vista, linhasCriadas);
 
                         doc.Regenerate();
@@ -248,6 +307,15 @@ namespace Prancheta.Revit
                         {
                             var areaElem = doc.Create.NewArea(vista, new UV(Pes(contorno.PontoInterno.X), Pes(contorno.PontoInterno.Y)));
                             if (areaElem != null) MarcaPlanos.Gravar(areaElem);
+                        }
+                        foreach (var sacada in sacadas)
+                        {
+                            var areaSacada = doc.Create.NewArea(vista, new UV(Pes(sacada.PontoInterno.X), Pes(sacada.PontoInterno.Y)));
+                            if (areaSacada != null)
+                            {
+                                areaSacada.Name = "Sacada";
+                                MarcaPlanos.Gravar(areaSacada);
+                            }
                         }
 
                         doc.Regenerate();
@@ -262,7 +330,8 @@ namespace Prancheta.Revit
                             avisos.Add($"{nivel.Name}: área lida no Revit ({areaRevit:0.00} m²) difere da calculada ({areaCalculada:0.00} m²).");
 
                         totalRodada += areaRevit;
-                        linhasRelatorio.Add(string.Format(Br, "{0}: {1:N2} m² ({2}; {3})", nivel.Name, areaRevit, vista.Name, resumoParedes));
+                        var textoSacada = areaSacadasCalc > 0 ? string.Format(Br, "inclui {0:N2} m² de sacada; ", areaSacadasCalc) : "";
+                        linhasRelatorio.Add(string.Format(Br, "{0}: {1:N2} m² ({2}{3}; {4})", nivel.Name, areaRevit, textoSacada, vista.Name, resumoParedes));
                     }
 
                     t.Commit();
@@ -423,21 +492,31 @@ namespace Prancheta.Revit
                 "Depois rode \"Planos de área\" novamente.");
         }
 
-        private static ColetaNivel ColetarParedesDoNivel(List<Wall> paredes, Level nivel, List<Ponto> loteMundo)
+        private static ColetaNivel ColetarParedesDoNivel(List<Wall> paredes, Level nivel, List<Ponto> loteMundo, bool coletarMuretas)
         {
-            var corteZ = nivel.ProjectElevation + Pes(1.50);
+            var pisoZ = nivel.ProjectElevation;
+            var corteZ = pisoZ + Pes(1.50);
+            var tolMureta = Pes(0.15);
             var coleta = new ColetaNivel();
 
             foreach (var w in paredes)
             {
                 var bb = w.get_BoundingBox(null);
-                if (bb == null || bb.Min.Z > corteZ + 1e-4 || bb.Max.Z < corteZ - 1e-4) continue;
+                if (bb == null) continue;
 
-                coleta.PassamNoCorte++;
+                var passaNoCorte = bb.Min.Z <= corteZ + 1e-4 && bb.Max.Z >= corteZ - 1e-4;
+                var ehMureta = !passaNoCorte && coletarMuretas
+                    && bb.Min.Z <= pisoZ + tolMureta
+                    && bb.Max.Z >= pisoZ - tolMureta
+                    && bb.Max.Z < corteZ - 1e-4;
+
+                if (!passaNoCorte && !ehMureta) continue;
+
+                if (passaNoCorte) coleta.PassamNoCorte++;
 
                 if (w.DemolishedPhaseId != ElementId.InvalidElementId)
                 {
-                    coleta.DescartadasDemolidas++;
+                    if (passaNoCorte) coleta.DescartadasDemolidas++;
                     continue;
                 }
 
@@ -445,13 +524,13 @@ namespace Prancheta.Revit
                 var norm = NormalizarTexto(nomeTipo);
                 if (norm.Contains("muro") || norm.Contains("divisa"))
                 {
-                    coleta.DescartadasMuroDivisa++;
+                    if (passaNoCorte) coleta.DescartadasMuroDivisa++;
                     continue;
                 }
 
                 if (!(w.Location is LocationCurve loc) || loc.Curve == null)
                 {
-                    coleta.DescartadasSemEspessura++;
+                    if (passaNoCorte) coleta.DescartadasSemEspessura++;
                     continue;
                 }
 
@@ -461,7 +540,7 @@ namespace Prancheta.Revit
                     if (w.WallType?.Kind == WallKind.Curtain || w.CurtainGrid != null) espessura = 0.10;
                     else
                     {
-                        coleta.DescartadasSemEspessura++;
+                        if (passaNoCorte) coleta.DescartadasSemEspessura++;
                         continue;
                     }
                 }
@@ -471,7 +550,7 @@ namespace Prancheta.Revit
                 var meio = new Ponto(Metros(meioXyz.X), Metros(meioXyz.Y));
                 if (loteMundo != null && !DentroComTolerancia(meio, loteMundo, 0.50))
                 {
-                    coleta.DescartadasForaLote++;
+                    if (passaNoCorte) coleta.DescartadasForaLote++;
                     continue;
                 }
 
@@ -488,10 +567,29 @@ namespace Prancheta.Revit
                     for (var i = 0; i < pts.Count - 1; i++)
                         item.Trechos.Add(new ParedeEixo(new Ponto(Metros(pts[i].X), Metros(pts[i].Y)), new Ponto(Metros(pts[i + 1].X), Metros(pts[i + 1].Y)), espessura));
                 }
-                coleta.Paredes.Add(item);
+                if (passaNoCorte) coleta.Paredes.Add(item);
+                else coleta.Muretas.Add(item);
             }
 
             return coleta;
+        }
+
+        private static bool TemLajeNoPonto(List<Floor> lajes, Level nivel, Ponto pt)
+        {
+            var tolZ = Pes(0.30);
+            var xPes = Pes(pt.X);
+            var yPes = Pes(pt.Y);
+            foreach (var laje in lajes)
+            {
+                var bb = laje.get_BoundingBox(null);
+                if (bb == null) continue;
+                var noNivel = laje.LevelId == nivel.Id
+                    || (bb.Min.Z <= nivel.ProjectElevation + tolZ && bb.Max.Z >= nivel.ProjectElevation - tolZ);
+                if (!noNivel) continue;
+                if (xPes >= bb.Min.X && xPes <= bb.Max.X && yPes >= bb.Min.Y && yPes <= bb.Max.Y)
+                    return true;
+            }
+            return false;
         }
 
         private static bool PontoDentro(Ponto q, List<Ponto> p)

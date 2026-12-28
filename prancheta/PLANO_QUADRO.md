@@ -21,7 +21,7 @@ Implemente **um passo por vez**, na ordem. Cada passo tem um critério de pronto
 | Balanço | **1/20 da largura do logradouro**, Código de Obras, art. 132 |
 | Índice de aproveitamento | Sem máximo em Pelotas. Aparece só o do projeto, informativo. O subsolo entra na conta |
 | Altura | Mostrar a máxima com as folgas (13 + 10 % + 5 %) e a altura final até o topo da platibanda, para provar que não passou |
-| Área construída | **Planos de área** do Revit, no lugar da hachura temporária, pela **face externa** das paredes. Área técnica **coberta** entra; reservatório não |
+| Área construída | **Planos de área** do Revit, no lugar da hachura temporária, pela **face externa** das paredes. Área técnica **coberta** entra só no térreo e nos pavimentos; casa de máquinas e reservatório superior não |
 | Área permeável | Pisos de grama ou regiões hachuradas, escolhidos por tipo |
 | Programa (unidades, vagas) | **Fora do quadro do EV.** Fica para o projeto legal |
 | Uso do solo | Só o uso pensado: residencial, comercial ou misto |
@@ -144,8 +144,8 @@ Botão no painel "Estudos", com ícone no estilo do `Icone.cs`. Abre uma janela 
    - copiar um esquema do projeto com `ElementTransformUtils.CopyElement` e renomear a cópia. **Não está confirmado que o Revit aceita: testar isto primeiro**;
    - se recusar, desfazer e explicar como criar à mão: Arquitetura → Sala e área → Cálculos de área e volume → Esquemas de área.
    Nunca renomear nem alterar os esquemas do template.
-2. **Lista de níveis** com caixas de marcar, de baixo para cima. Desmarcados pelo nome, sem acento nem maiúsculas: calçada, passeio, terreno, platibanda, cobertura, reservatório, barrilete, rua (só palavra inteira), forro, localização, topográfico, topografia, res. superior, res. inferior, caixa d'água e fundação. Quando existirem níveis `ES` (estrutural) e `AC` (acabado) para o mesmo pavimento, marcar só o `AC`; `ES` sem par `AC` fica marcado. Área técnica coberta fica marcada. O arquiteto confirma. Níveis que já têm plano aparecem como "já criado" (ou "vazio", já marcado para refazer, se não tiver linhas nem áreas).
-3. **Paredes de cada nível:** as que passam pela altura de 1,50 m acima do nível. Pega paredes que atravessam vários pavimentos e deixa de fora muretas e guarda-corpos.
+2. **Lista de níveis** com caixas de marcar, de baixo para cima. Desmarcados pelo nome, sem acento nem maiúsculas: calçada, passeio, terreno, platibanda, cobertura, reservatório, barrilete, rua (só palavra inteira), forro, localização, topográfico, topografia, res. superior, res. inferior, caixa d'água, fundação e casa de máquinas. Quando existirem níveis `ES` (estrutural) e `AC` (acabado) para o mesmo pavimento, marcar só o `AC`; `ES` sem par `AC` fica marcado. Área técnica coberta fica marcada. O arquiteto confirma. Níveis que já têm plano aparecem como "já criado" (ou "vazio", já marcado para refazer, se não tiver linhas nem áreas).
+3. **Paredes de cada nível:** as que passam pela altura de 1,50 m acima do nível. Pega paredes que atravessam vários pavimentos e deixa de fora muretas e guarda-corpos. Acima do térreo, muretas que cruzam o piso (tolerância 0,15 m) e terminam abaixo de 1,50 m fecham sacadas encostadas no contorno como área própria `"Sacada"` (≥ 0,50 m²), sem duplicar a linha em comum. Espaços internos fechados sem laje no nível (≥ 1 m²) geram aviso sem desconto automático.
    - Só as que estão dentro do lote gravado (`EstudoGravado`, `LoteMundo`, em metros), com 0,50 m de tolerância. Sem lote gravado, usar todas e avisar.
    - Ignorar tipos com "muro" ou "divisa" no nome. Senão o muro do lote vira o contorno do térreo.
    - Se o contorno passar de 90 % da área do lote, avisar: "confira se o muro entrou na conta".
@@ -159,7 +159,7 @@ Botão no painel "Estudos", com ícone no estilo do `Icone.cs`. Abre uma janela 
 
 ### 3C. Ajustes do arquiteto
 
-Sacadas, recortes e área coberta aberta que conta, como garagem, são desenhados ou ajustados à mão, como em qualquer plano de área. **Rodar o botão de novo não toca em plano que já existe.** Para refazer há a opção "Refazer contorno", por nível e desmarcada, que apaga só as linhas do plugin e avisa antes: linha do plugin movida à mão também se perde. O Passo 4 soma todas as áreas da vista, criadas pelo plugin ou não.
+**Sacadas contam** (28/12/2026) e saem das muretas baixas do pavimento. Vazio de luz e ventilação não conta, mas é retirado à mão. Recortes e área coberta aberta que conta, como garagem, são desenhados ou ajustados à mão, como em qualquer plano de área. **Rodar o botão de novo não toca em plano que já existe.** Para refazer há a opção "Refazer contorno", por nível e desmarcada, que apaga só as linhas do plugin e avisa antes: linha do plugin movida à mão também se perde. O Passo 4 soma todas as áreas da vista, criadas pelo plugin ou não.
 
 **Pronto quando:** as áreas conferem com o quadro manual de um projeto real, guardado fora do repositório; ajustar uma linha à mão e rodar de novo mantém o ajuste; um Ctrl+Z desfaz tudo; os esquemas do template continuam iguais.
 
@@ -215,7 +215,7 @@ O botão "Atualizar quadro" já nasce neste passo e, por enquanto, só mostra o 
    - linhas com um estilo de linha do template;
    - três tipos de texto do template, escolhidos na primeira vez: normal, negrito (com opção padrão "Igual ao normal, em negrito") e título;
    - largura fixa, como em "Formato". **Nunca** alargar coluna por causa do texto: o texto quebra dentro da coluna e a altura da linha sai de `TextElement.Height` (no papel, sem margem). Avisos de largura usam apenas a palavra mais longa via `TextElement.Width`.
-   - nomes de pavimento com prefixo interno (`N1-AC-TÉRREO`) perdem o prefixo no quadro (`Térreo`), mantendo a chave por `UniqueId` do nível.
+   - nomes de pavimento com prefixo interno (`N1-AC-TÉRREO`, `N2 - Primeiro Pavimento`) perdem o prefixo no quadro (`Térreo`, `Primeiro pavimento`), e grupos iguais com ordinais diferentes viram `Pavimento tipo (xN)`, mantendo a chave por `UniqueId` do nível.
 3. **Texto do arquiteto preservado:** se ele renomear uma linha (ex.: "Primeiro pav." → "Pav. tipo (PNE)"), o novo nome precisa sobreviver. Guardar os nomes personalizados no projeto, por nível, e usar na próxima atualização.
 4. Valores no formato brasileiro: "1.200,00 m²", "55,00 %", "12,00 m".
 5. Item não medido: "—", com o motivo no relatório.
@@ -258,7 +258,7 @@ Sem estudo gravado, "Atualizar quadro" desenha só a coluna do projeto e avisa "
 
 1. **Balanço:** L = 18 m no lote de referência, largura do logradouro → 0,90 m.
 2. **Plano de área:** pela face externa das paredes.
-3. **Área técnica e reservatório:** área técnica coberta entra; reservatório não.
+3. **Área técnica e reservatório:** área técnica coberta entra só no térreo e nos pavimentos. Casa de máquinas e reservatório superior não contam (28/12/2026).
 
 ## Ordem de entrega
 

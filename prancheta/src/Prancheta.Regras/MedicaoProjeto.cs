@@ -88,6 +88,7 @@ namespace Prancheta.Regras
         public double? AreaPermeavel { get; set; }
         public double? PermeabilidadePercentual { get; set; }
         public bool PermeabilidadeAbaixoMinimo { get; set; }
+        public bool PermeavelMaiorQueTerreno { get; set; }
         public List<ParcelaPermeavelCalculada> ParcelasPermeaveis { get; set; } = new List<ParcelaPermeavelCalculada>();
         public string TextoPermeavel { get; set; } = "não medido";
         public double? AlturaProjeto { get; set; }
@@ -350,10 +351,20 @@ namespace Prancheta.Regras
                 return;
             }
 
+            if (!loteValido)
+            {
+                res.Avisos.Add("Lote não marcado na viabilidade; área permeável não foi recortada pelo terreno.");
+            }
+
             var total = AreaTotal(acumulado);
             res.AreaPermeavel = total;
             if (res.AreaTerrenoReferencia.HasValue)
             {
+                if (total > res.AreaTerrenoReferencia.Value + 0.01)
+                {
+                    res.PermeavelMaiorQueTerreno = true;
+                    res.Avisos.Add($"Área permeável ({total.ToString("0.00", PtBr)} m²) é maior que a área do terreno ({res.AreaTerrenoReferencia.Value.ToString("0.00", PtBr)} m²); confira os pisos e regiões.");
+                }
                 res.PermeabilidadePercentual = (total / res.AreaTerrenoReferencia.Value) * 100.0;
                 if (entrada.PermeabilidadeMinima.HasValue)
                 {
@@ -439,13 +450,28 @@ namespace Prancheta.Regras
                 return $"{limpos[0]} (x{limpos.Count})";
 
             var prefixo = ComumSemNumeroFinal(limpos);
-            var baseNome = string.IsNullOrWhiteSpace(prefixo) ? limpos[0] : prefixo;
-            return $"{baseNome} (x{limpos.Count})";
+            if (!string.IsNullOrWhiteSpace(prefixo))
+                return $"{prefixo} (x{limpos.Count})";
+
+            if (limpos.All(ContemOrdinal))
+                return $"Pavimento tipo (x{limpos.Count})";
+
+            return $"{limpos[0]} (x{limpos.Count})";
         }
 
         private static readonly Regex RegexPrefixoInterno = new Regex(
-            @"^\s*N\d+\s*[-_ ]\s*(?:ES|AC)\s*[-_ ]\s*(.+)$",
+            @"^\s*N\d+\s*(?:[-_ ]+\s*(?:ES|AC))?\s*[-_ ]+\s*(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RegexOrdinal = new Regex(
+            @"\b(?:\d+[ºª°]|primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|quint[oa]|sext[oa]|setim[oa]|oitav[oa]|non[oa]|decim[oa])\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static bool ContemOrdinal(string nome)
+        {
+            var norm = NormalizarTexto(nome);
+            return RegexOrdinal.IsMatch(norm);
+        }
 
         private static readonly Regex RegexTokenEsAc = new Regex(
             @"(?:^|[\s\-_])(ES|AC)(?=[\s\-_]|$)",
