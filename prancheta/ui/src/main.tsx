@@ -328,10 +328,25 @@ function App() {
                           {niveis?.niveis.map((n) => <option key={n.id} value={n.id}>{n.nome} ({n.cota.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m)</option>)}
                         </select>
                         <small>É o zero do estudo. O volume começa no piso acabado do térreo{resultado.entrada.cotaTerreo ? `, ${num(Math.abs(resultado.entrada.cotaTerreo))} m ${resultado.entrada.cotaTerreo > 0 ? 'acima' : 'abaixo'} dele` : ''}.</small>
+                        {(() => {
+                          const baseNivel = niveis?.niveis.find((n) => n.id === base);
+                          if (niveis?.cotaTerreoNivel == null || !baseNivel) return null;
+                          const cotaDoNivel = Math.round((niveis.cotaTerreoNivel - baseNivel.cota) * 1000) / 1000;
+                          const digitado = resultado.entrada.cotaTerreo ?? 0;
+                          if (Math.abs(digitado - cotaDoNivel) <= 0.05 + 1e-4) return null;
+                          return (
+                            <small className="obs confirmar">
+                              {`Piso do térreo digitado (${num(digitado)} m) difere do nível do térreo (${num(cotaDoNivel)} m). `}
+                              <button type="button" className="link" onClick={() => setCampos((c) => ({ ...c, cotaTerreo: paraNumeroTexto(cotaDoNivel) }))}>
+                                Usar valor do nível
+                              </button>
+                            </small>
+                          );
+                        })()}
                         {alturasErro && <small className="erro">{alturasErro}</small>}
-                        {(alturasDosNiveis.length > 0 || !usarAlturasNiveis) && (
+                        {(cenario.usouNiveis || alturasDosNiveis.length > 0 || !usarAlturasNiveis) && (
                           <small>
-                            {usarAlturasNiveis && alturasDosNiveis.length > 0
+                            {cenario.usouNiveis
                               ? `Alturas (${cenario.alturasUsadas?.map((h, idx) => `${alturasDetalhes[idx]?.nome ?? `${idx + 1}º pav.`}: ${num(h)} m`).join(', ') ?? ''}) — níveis do projeto. `
                               : `Alturas (${cenario.alturasUsadas?.map((h, idx) => `${idx + 1}º pav.: ${num(h)} m`).join(', ') ?? ''}) — padrão de ${num(cenario.alturaTipo)} m. `}
                             {alturasDosNiveis.length > 0 && (

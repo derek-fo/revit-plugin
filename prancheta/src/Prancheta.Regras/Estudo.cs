@@ -174,6 +174,7 @@ namespace Prancheta.Regras
         public double AlturaTerreo { get; set; }
         public double AlturaTipo { get; set; }
         public List<double> AlturasUsadas { get; set; } = new List<double>();
+        public bool UsouNiveis { get; set; }
         public double AreaTerreno { get; set; }
         public double ProjecaoPelosRecuos { get; set; }
         public double Projecao { get; set; }

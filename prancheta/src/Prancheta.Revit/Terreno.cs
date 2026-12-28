@@ -94,6 +94,7 @@ namespace Prancheta.Revit
                 projeto = doc.Title,
                 sugerido = sugerido?.UniqueId ?? "",
                 niveis = niveis.Select(n => new { id = n.UniqueId, nome = n.Name, cota = Math.Round(Metros(n.ProjectElevation), 3) }).ToList(),
+                cotaTerreoNivel = MedicaoProjeto.AcharCotaTerreo(niveis.Select(n => (n.Name, Math.Round(Metros(n.ProjectElevation), 3)))),
                 platibandaNiveis = MedicaoProjeto.AlturaPlatibandaDosNiveis(niveis.Select(n => (n.Name, Metros(n.ProjectElevation)))),
                 estudoGravado = gravado?.Limites == null ? null : new
                 {
@@ -190,13 +191,28 @@ namespace Prancheta.Revit
             }
 
             posicao = new Posicao { Doc = doc, Ex = posicao.Ex, Origem = new XYZ(posicao.Origem.X, posicao.Origem.Y, nivel.ProjectElevation) };
+            var substituiu = false;
             using (var t = new Transaction(doc, "Desenhar envoltória"))
             {
                 t.Start();
                 // Troca só o desenho anterior do plugin. Nada mais do projeto é apagado.
                 var antigos = new FilteredElementCollector(doc).OfClass(typeof(DirectShape)).Cast<DirectShape>()
                     .Where(d => d.ApplicationId == Marca).Select(d => d.Id).ToList();
-                if (antigos.Count > 0) doc.Delete(antigos);
+                if (antigos.Count > 0)
+                {
+                    try { doc.Delete(antigos); }
+                    catch (Exception ex)
+                    {
+                        t.RollBack();
+                        throw new InvalidOperationException("Não foi possível apagar o volume anterior do plugin. Nenhum elemento novo foi criado.", ex);
+                    }
+                    if (antigos.Any(id => doc.GetElement(id) != null))
+                    {
+                        t.RollBack();
+                        throw new InvalidOperationException("Parte do volume anterior do plugin não pôde ser apagada. Nenhum elemento novo foi criado.");
+                    }
+                    substituiu = true;
+                }
 
                 Criar(doc, "Lote", Lotes(entrada, cenario).Select(l => Prisma(posicao, l, -0.05, 0.05)).ToList(), "Lote informado no estudo de viabilidade");
                 var nota = string.Format(Br, "{0}: até {1:N0} m² de projeção, {2} pavimentos, {3:N0} m² construídos. Estudo preliminar.",
@@ -224,7 +240,7 @@ namespace Prancheta.Revit
             }
             var terreo = entrada.CotaTerreo == 0 ? "" : string.Format(Br, ", com o térreo {0:0.00} m {1} dele", Math.Abs(entrada.CotaTerreo), entrada.CotaTerreo > 0 ? "acima" : "abaixo");
             var avisoTo = string.IsNullOrEmpty(cenario.AvisoTaxaOcupacao) ? "" : " " + cenario.AvisoTaxaOcupacao;
-            var usaNiveis = entrada.UsarAlturasNiveis != false && entrada.AlturasPavimentos != null && entrada.AlturasPavimentos.Count > 0;
+            var usaNiveis = cenario.UsouNiveis;
             var origemAlt = usaNiveis ? "níveis do projeto" : string.Format(Br, "padrão de {0:0.00} m", cenario.AlturaTipo);
             var detalhes = usaNiveis
                 ? MedicaoProjeto.AlturasEntreNiveisDetalhe(
@@ -236,7 +252,8 @@ namespace Prancheta.Revit
                 var rotulo = idx < detalhes.Count ? detalhes[idx].NomeNivel : $"{idx + 1}º pav.";
                 return string.Format(Br, "{0}: {1:0.00} m", rotulo, h);
             }));
-            return new { mensagem = string.Format(Br, "Envoltória desenhada com {0} pavimentos a partir do nível {1} ({2:0.00} m){3}. Alturas ({4}): {5}. Limites gravados no projeto.", cenario.Pavimentos, nivel.Name, Metros(nivel.ProjectElevation), terreo, origemAlt, listaAlt) + aviso + avisoTo };
+            var prefixoSub = substituiu ? "Volume anterior substituído. " : "";
+            return new { mensagem = prefixoSub + string.Format(Br, "Envoltória desenhada com {0} pavimentos a partir do nível {1} ({2:0.00} m){3}. Alturas ({4}): {5}. Limites gravados no projeto.", cenario.Pavimentos, nivel.Name, Metros(nivel.ProjectElevation), terreo, origemAlt, listaAlt) + aviso + avisoTo };
         }
 
         private static List<Ponto> ContornoLoteMundo(Posicao o, Entrada e)

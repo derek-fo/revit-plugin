@@ -106,14 +106,7 @@ namespace Prancheta.Regras
             if (!e.Lados.Contains("fundos") && !e.Lados.Contains("ruaFundos"))
                 estudo.Avisos.Add(Obs("confirmar", "Nenhum lado foi marcado como fundos, então não há recuo de fundos neste estudo. Confirme na prefeitura.", ""));
             estudo.Avisos.Add(Obs("confirmar", "O terreno marcado foi tratado como um lote só. Se tiver mais de uma matrícula, depende de unificação. Compare a área marcada com a da matrícula.", ""));
-            return new Entrada
-            {
-                Cidade = e.Cidade, Zona = e.Zona, LarguraVia = e.LarguraVia, DistanciaEixo = e.DistanciaEixo, CotaTerreo = e.CotaTerreo,
-                AreaTerrenoRI = e.AreaTerrenoRI, Microrregiao = e.Microrregiao, Uso = e.Uso,
-                Aeroporto = e.Aeroporto, Patrimonio = e.Patrimonio, Poligono = p, Lados = e.Lados, Marcacao = e.Marcacao,
-                Testadas = new List<double> { testada }, Profundidade = Poligonos.Area(p) / testada, // profundidade média
-                Esquina = e.Lados.Contains("esquina"), AtravessaQuarteirao = e.Lados.Contains("ruaFundos")
-            };
+            return CopiarEntradaParaPoligono(e, p, testada);
         }
 
         private static Zona AplicarFaixa(Cidade cidade, Zona zona, Entrada e, Estudo estudo)
@@ -174,7 +167,7 @@ namespace Prancheta.Regras
             }
         }
 
-        internal static Entrada NormalizarIrregular(Entrada e)
+        public static Entrada NormalizarIrregular(Entrada e)
         {
             if (e.Poligono == null) return e;
             var p = e.Poligono;
@@ -186,14 +179,39 @@ namespace Prancheta.Regras
                 var reta = pontas.Max(a => pontas.Max(b => Poligonos.Distancia(a, b)));
                 testada = Math.Min(testada, reta);
             }
-            return new Entrada
+            return CopiarEntradaParaPoligono(e, p, testada);
+        }
+
+        internal static Entrada CopiarEntradaParaPoligono(Entrada e, List<Ponto> p, double testada)
+        {
+            var copia = new Entrada
             {
-                Cidade = e.Cidade, Zona = e.Zona, LarguraVia = e.LarguraVia, DistanciaEixo = e.DistanciaEixo, CotaTerreo = e.CotaTerreo,
-                AreaTerrenoRI = e.AreaTerrenoRI, Microrregiao = e.Microrregiao, Uso = e.Uso,
-                Aeroporto = e.Aeroporto, Patrimonio = e.Patrimonio, Poligono = p, Lados = e.Lados, Marcacao = e.Marcacao,
-                Testadas = new List<double> { testada }, Profundidade = Poligonos.Area(p) / testada,
-                Esquina = e.Lados.Contains("esquina"), AtravessaQuarteirao = e.Lados.Contains("ruaFundos")
+                Cidade = e.Cidade,
+                Zona = e.Zona,
+                LarguraVia = e.LarguraVia,
+                DistanciaEixo = e.DistanciaEixo,
+                CotaTerreo = e.CotaTerreo,
+                AreaTerrenoRI = e.AreaTerrenoRI,
+                Microrregiao = e.Microrregiao,
+                Latitude = e.Latitude,
+                Longitude = e.Longitude,
+                Localizacao = e.Localizacao,
+                Uso = e.Uso,
+                Aeroporto = e.Aeroporto,
+                Patrimonio = e.Patrimonio,
+                Marcacao = e.Marcacao,
+                UsarAlturasNiveis = e.UsarAlturasNiveis,
+                UsarFolgasAlturaToda = e.UsarFolgasAlturaToda,
+                Platibanda = e.Platibanda,
+                AlturasPavimentos = e.AlturasPavimentos != null ? new List<double>(e.AlturasPavimentos) : new List<double>(),
+                Lados = e.Lados != null ? new List<string>(e.Lados) : null,
+                Poligono = p.Select(pt => new Ponto(pt.X, pt.Y)).ToList(),
+                Testadas = new List<double> { testada },
+                Profundidade = Poligonos.Area(p) / testada,
+                Esquina = e.Lados != null && e.Lados.Contains("esquina"),
+                AtravessaQuarteirao = e.Lados != null && e.Lados.Contains("ruaFundos")
             };
+            return copia;
         }
 
         internal static Zona ResolverZonaAplicada(Cidade cidade, Entrada e)
@@ -368,6 +386,7 @@ namespace Prancheta.Regras
                 e.AlturasPavimentos);
             c.Pavimentos = alturasUsadas.Count;
             c.AlturasUsadas = alturasUsadas;
+            c.UsouNiveis = e.AlturasPavimentos != null && e.AlturasPavimentos.Count > 0;
             if (c.Pavimentos == 0) return null;
 
             for (var i = 0; i < c.Volumes.Count; i++)

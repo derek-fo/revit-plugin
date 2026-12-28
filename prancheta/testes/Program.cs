@@ -942,5 +942,88 @@ var platDosNiveis = MedicaoProjeto.AlturaPlatibandaDosNiveis(new[]
 });
 Igual("AlturaPlatibandaDosNiveis calcula entre cobertura AC e platibanda", 0.80, platDosNiveis ?? -1, 0.001);
 
+// Cópia completa da Entrada ao normalizar lote irregular (reflexão em todas as propriedades)
+var entOrig = new Entrada
+{
+    Cidade = "outra",
+    Zona = "art126",
+    Testadas = new List<double> { 12.0 },
+    Profundidade = 30.0,
+    LarguraVia = 22.0,
+    DistanciaEixo = 45.5,
+    Esquina = false,
+    AtravessaQuarteirao = false,
+    Poligono = new List<Ponto> { new Ponto(0, 0), new Ponto(20, 0), new Ponto(20, 40), new Ponto(10, 45), new Ponto(0, 40) },
+    Lados = new List<string> { "frente", "esquina", "ruaFundos", "fundos", "lateral" },
+    Marcacao = "marc-1",
+    CotaTerreo = 0.45,
+    Aeroporto = true,
+    Patrimonio = true,
+    AreaTerrenoRI = 815.0,
+    Microrregiao = "XX.1.2",
+    Latitude = -31.75,
+    Longitude = -52.34,
+    Localizacao = "-31.75, -52.34",
+    Uso = "misto",
+    AlturasPavimentos = new List<double> { 3.50, 2.80 },
+    UsarAlturasNiveis = false,
+    UsarFolgasAlturaToda = true,
+    Platibanda = 0.85
+};
+var entCopiada = Calculadora.NormalizarIrregular(entOrig);
+var derivadas = new HashSet<string> { "Poligono", "Testadas", "Profundidade", "Esquina", "AtravessaQuarteirao" };
+var todasCopiadas = true;
+foreach (var prop in typeof(Entrada).GetProperties().Where(p => p.CanRead && p.CanWrite && !derivadas.Contains(p.Name)))
+{
+    var v1 = prop.GetValue(entOrig);
+    var v2 = prop.GetValue(entCopiada);
+    if (v1 is System.Collections.IList l1 && v2 is System.Collections.IList l2)
+    {
+        if (ReferenceEquals(l1, l2) || l1.Count != l2.Count) { todasCopiadas = false; break; }
+    }
+    else if (!Equals(v1, v2)) { todasCopiadas = false; break; }
+}
+Certo("CopiarEntradaParaPoligono copia todas as propriedades de Entrada sem compartilhar listas",
+    todasCopiadas
+    && !ReferenceEquals(entOrig.Poligono, entCopiada.Poligono)
+    && !ReferenceEquals(entOrig.Testadas, entCopiada.Testadas));
+
+// Lote irregular de 5 lados: alturas dos níveis, folga ligada (5 pav) e desligada (4), e outorga com níveis
+var entIrr5 = new Entrada
+{
+    Cidade = "pelotas",
+    Zona = "geral",
+    LarguraVia = 18.0,
+    Uso = "residencial",
+    Poligono = new List<Ponto> { new Ponto(0, 0), new Ponto(20, 0), new Ponto(20, 40), new Ponto(10, 45), new Ponto(0, 40) },
+    Lados = new List<string> { "frente", "lateral", "fundos", "fundos", "lateral" },
+    AlturasPavimentos = new List<double> { 2.80, 2.80, 2.80, 2.80, 2.80 },
+    Platibanda = 0.75,
+    UsarFolgasAlturaToda = false
+};
+var cenIrr5Desl = Ce(C(entIrr5), "h13-unico");
+entIrr5.UsarFolgasAlturaToda = true;
+var cenIrr5Lig = Ce(C(entIrr5), "h13-unico");
+Igual("lote irregular 5 lados com 2,80 m e folga desligada dá 4 pavimentos", 4, cenIrr5Desl.Pavimentos, 0);
+Igual("lote irregular 5 lados com 2,80 m e folga ligada dá 5 pavimentos", 5, cenIrr5Lig.Pavimentos, 0);
+Certo("lote irregular 5 lados expõe UsouNiveis = true e AlturasUsadas = 2,80 m",
+    cenIrr5Lig.UsouNiveis && cenIrr5Lig.AlturasUsadas.All(h => Math.Abs(h - 2.80) < 0.001));
+
+var entIrr5Out = new Entrada
+{
+    Cidade = "pelotas",
+    Zona = "art126",
+    LarguraVia = 18.0,
+    DistanciaEixo = 20.0,
+    Uso = "misto",
+    Poligono = new List<Ponto> { new Ponto(0, 0), new Ponto(20, 0), new Ponto(20, 40), new Ponto(10, 45), new Ponto(0, 40) },
+    Lados = new List<string> { "frente", "lateral", "fundos", "fundos", "lateral" },
+    AlturasPavimentos = new List<double> { 4.20, 3.40 }
+};
+var estIrr5Out = C(entIrr5Out);
+var outIrr5 = Outorga.Calcular(pelotas, entIrr5Out, estIrr5Out, 9);
+Igual("outorga em lote irregular 5 lados usa alturas dos níveis (4,20 + 3,40 + 7×3,00 = 28,60 m)",
+    4.20 + 3.40 + 7 * 3.00, outIrr5.Altura, 0.001);
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;
