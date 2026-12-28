@@ -1025,5 +1025,68 @@ var outIrr5 = Outorga.Calcular(pelotas, entIrr5Out, estIrr5Out, 9);
 Igual("outorga em lote irregular 5 lados usa alturas dos níveis (4,20 + 3,40 + 7×3,00 = 28,60 m)",
     4.20 + 3.40 + 7 * 3.00, outIrr5.Altura, 0.001);
 
+// Separar pavimentos que hoje são agrupados
+var pavsSeparacao = new List<PavimentoMedido>
+{
+    new PavimentoMedido { Id = "ter", Nome = "Térreo", Elevacao = 0.0, Area = 150.00 },
+    new PavimentoMedido { Id = "p1", Nome = "Primeiro pavimento", Elevacao = 3.0, Area = 300.00 },
+    new PavimentoMedido { Id = "p2", Nome = "Segundo pavimento", Elevacao = 6.0, Area = 300.02 },
+    new PavimentoMedido { Id = "p3", Nome = "Terceiro pavimento", Elevacao = 9.0, Area = 300.01 },
+    new PavimentoMedido { Id = "p4", Nome = "Quarto pavimento", Elevacao = 12.0, Area = 300.03 }
+};
+
+var sepNada = MedicaoProjeto.Calcular(new EntradaMedicao { Pavimentos = pavsSeparacao });
+Certo("separar pavimentos: nada marcado dá Térreo + Pavimento tipo (x4)",
+    sepNada.PavimentosAgrupados.Count == 2
+    && sepNada.PavimentosAgrupados[0].Nome == "Térreo"
+    && sepNada.PavimentosAgrupados[1].Nome == "Pavimento tipo (x4)");
+Igual("separar pavimentos: nada marcado soma 1.350,06", 1350.06, sepNada.AreaConstruidaTotal, 0.001);
+
+var sepPrimeiro = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = pavsSeparacao,
+    PavimentosSeparados = new List<string> { "p1" }
+});
+Certo("separar pavimentos: primeiro marcado dá Térreo, Primeiro pavimento (300,00) e Pavimento tipo (x3) (900,06)",
+    sepPrimeiro.PavimentosAgrupados.Count == 3
+    && sepPrimeiro.PavimentosAgrupados[0].Nome == "Térreo"
+    && sepPrimeiro.PavimentosAgrupados[1].Nome == "Primeiro pavimento"
+    && Math.Abs(sepPrimeiro.PavimentosAgrupados[1].Area - 300.00) < 0.001
+    && sepPrimeiro.PavimentosAgrupados[2].Nome == "Pavimento tipo (x3)"
+    && Math.Abs(sepPrimeiro.PavimentosAgrupados[2].Area - 900.06) < 0.001);
+Igual("separar pavimentos: primeiro marcado soma 1.350,06", 1350.06, sepPrimeiro.AreaConstruidaTotal, 0.001);
+
+var sepPrimETerc = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = pavsSeparacao,
+    PavimentosSeparados = new List<string> { "p1", "p3" }
+});
+Certo("separar pavimentos: primeiro e terceiro marcados mantêm grupo (x2) com 600,05 sem quebrar o grupo",
+    sepPrimETerc.PavimentosAgrupados.Count == 4
+    && sepPrimETerc.PavimentosAgrupados[0].Nome == "Térreo"
+    && sepPrimETerc.PavimentosAgrupados[1].Nome == "Primeiro pavimento"
+    && sepPrimETerc.PavimentosAgrupados[2].Nome == "Pavimento tipo (x2)"
+    && Math.Abs(sepPrimETerc.PavimentosAgrupados[2].Area - 600.05) < 0.001
+    && sepPrimETerc.PavimentosAgrupados[3].Nome == "Terceiro pavimento");
+Igual("separar pavimentos: primeiro e terceiro marcados somam 1.350,06", 1350.06, sepPrimETerc.AreaConstruidaTotal, 0.001);
+
+var sepTodos = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = pavsSeparacao,
+    PavimentosSeparados = new List<string> { "ter", "p1", "p2", "p3", "p4" }
+});
+Certo("separar pavimentos: todos marcados dão cinco linhas", sepTodos.PavimentosAgrupados.Count == 5);
+Igual("separar pavimentos: todos marcados somam 1.350,06", 1350.06, sepTodos.AreaConstruidaTotal, 0.001);
+
+var sepInexistente = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = pavsSeparacao,
+    PavimentosSeparados = new List<string> { "id-inexistente" }
+});
+Certo("separar pavimentos: id inexistente dá resultado igual a nada marcado",
+    sepInexistente.PavimentosAgrupados.Count == 2
+    && sepInexistente.PavimentosAgrupados[1].Nome == "Pavimento tipo (x4)");
+Igual("separar pavimentos: id inexistente soma 1.350,06", 1350.06, sepInexistente.AreaConstruidaTotal, 0.001);
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

@@ -42,6 +42,7 @@ namespace Prancheta.Regras
     public class EntradaMedicao
     {
         public List<PavimentoMedido> Pavimentos { get; set; } = new List<PavimentoMedido>();
+        public List<string> PavimentosSeparados { get; set; } = new List<string>();
         public List<List<List<Ponto>>> LajesAcimaTerreo { get; set; } = new List<List<List<Ponto>>>();
         public List<List<List<Ponto>>> Telhados { get; set; } = new List<List<List<Ponto>>>();
         public List<ParcelaPermeavel> ParcelasPermeaveis { get; set; } = new List<ParcelaPermeavel>();
@@ -65,6 +66,7 @@ namespace Prancheta.Regras
         public double Area { get; set; }
         public int Quantidade { get; set; }
         public bool EhSubsolo { get; set; }
+        public double ElevacaoMinima { get; set; }
     }
 
     public class ParcelaPermeavelCalculada
@@ -132,7 +134,7 @@ namespace Prancheta.Regras
                 })
                 .ToList();
 
-            res.PavimentosAgrupados = AgruparPavimentos(marcados);
+            res.PavimentosAgrupados = AgruparPavimentos(marcados, entrada.PavimentosSeparados);
             res.AreaConstruidaTotal = pavimentosOrdenados.Sum(p => p.Area);
 
             var loteValido = entrada.LoteMundo != null && entrada.LoteMundo.Count >= 3;
@@ -164,27 +166,57 @@ namespace Prancheta.Regras
             return res;
         }
 
-        public static List<LinhaPavimento> AgruparPavimentos(IList<PavimentoMedido> pavimentos, double? cotaTerreo = null)
+        public static List<LinhaPavimento> AgruparPavimentos(
+            IList<PavimentoMedido> pavimentos,
+            double? cotaTerreo = null,
+            IEnumerable<string> pavimentosSeparados = null)
         {
             var ordenados = pavimentos
                 .OrderBy(p => p.Elevacao)
                 .ThenBy(p => p.Nome, StringComparer.OrdinalIgnoreCase)
                 .Select(p => new PavimentoClassificado { Origem = p, EhSubsolo = EhSubsolo(p, cotaTerreo) })
                 .ToList();
-            return AgruparPavimentos(ordenados);
+            return AgruparPavimentos(ordenados, pavimentosSeparados);
         }
 
-        private static List<LinhaPavimento> AgruparPavimentos(List<PavimentoClassificado> ordenados)
+        private static List<LinhaPavimento> AgruparPavimentos(
+            List<PavimentoClassificado> ordenados,
+            IEnumerable<string> pavimentosSeparados = null)
         {
+            var separados = new HashSet<string>(
+                pavimentosSeparados ?? Enumerable.Empty<string>(),
+                StringComparer.Ordinal);
             var linhas = new List<LinhaPavimento>();
-            var i = 0;
-            while (i < ordenados.Count)
+            var paraAgrupar = new List<PavimentoClassificado>();
+
+            foreach (var p in ordenados)
             {
-                var atual = ordenados[i];
+                if (!string.IsNullOrEmpty(p.Origem.Id) && separados.Contains(p.Origem.Id))
+                {
+                    linhas.Add(new LinhaPavimento
+                    {
+                        ChaveGrupo = "areas.pav." + p.Origem.Id,
+                        Nome = LimparNomePavimento(p.Origem.Nome),
+                        Area = p.Origem.Area,
+                        Quantidade = 1,
+                        EhSubsolo = p.EhSubsolo,
+                        ElevacaoMinima = p.Origem.Elevacao
+                    });
+                }
+                else
+                {
+                    paraAgrupar.Add(p);
+                }
+            }
+
+            var i = 0;
+            while (i < paraAgrupar.Count)
+            {
+                var atual = paraAgrupar[i];
                 var j = i + 1;
-                while (j < ordenados.Count
-                    && ordenados[j].EhSubsolo == atual.EhSubsolo
-                    && Math.Abs(ordenados[j].Origem.Area - atual.Origem.Area) <= ToleranciaAgrupamentoArea)
+                while (j < paraAgrupar.Count
+                    && paraAgrupar[j].EhSubsolo == atual.EhSubsolo
+                    && Math.Abs(paraAgrupar[j].Origem.Area - atual.Origem.Area) <= ToleranciaAgrupamentoArea)
                 {
                     j++;
                 }
@@ -195,11 +227,11 @@ namespace Prancheta.Regras
                 var ids = new List<string>(qtd);
                 for (var k = i; k < j; k++)
                 {
-                    soma += ordenados[k].Origem.Area;
-                    nomes.Add(ordenados[k].Origem.Nome);
-                    ids.Add(!string.IsNullOrWhiteSpace(ordenados[k].Origem.Id)
-                        ? ordenados[k].Origem.Id
-                        : NormalizarTexto(ordenados[k].Origem.Nome));
+                    soma += paraAgrupar[k].Origem.Area;
+                    nomes.Add(paraAgrupar[k].Origem.Nome);
+                    ids.Add(!string.IsNullOrWhiteSpace(paraAgrupar[k].Origem.Id)
+                        ? paraAgrupar[k].Origem.Id
+                        : NormalizarTexto(paraAgrupar[k].Origem.Nome));
                 }
 
                 linhas.Add(new LinhaPavimento
@@ -208,12 +240,13 @@ namespace Prancheta.Regras
                     Nome = FormatarNomeGrupo(nomes),
                     Area = soma,
                     Quantidade = qtd,
-                    EhSubsolo = atual.EhSubsolo
+                    EhSubsolo = atual.EhSubsolo,
+                    ElevacaoMinima = atual.Origem.Elevacao
                 });
 
                 i = j;
             }
-            return linhas;
+            return linhas.OrderBy(l => l.ElevacaoMinima).ToList();
         }
 
         private static void CalcularProjecao(

@@ -15,6 +15,7 @@ namespace Prancheta.Revit
         public string NomeEstiloLinha { get; set; } = "";
         public double LarguraTotalMm { get; set; } = 170.0;
         public OpcoesQuadro Opcoes { get; set; } = new OpcoesQuadro();
+        public List<string> PavimentosSeparados { get; set; } = new List<string>();
         public Dictionary<string, string> NomesPersonalizados { get; set; } = new Dictionary<string, string>();
         public Dictionary<string, string> ValoresManuais { get; set; } = new Dictionary<string, string>();
     }

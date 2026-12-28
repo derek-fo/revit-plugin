@@ -100,6 +100,11 @@ namespace Prancheta.Revit
                     ObterOuPerguntarEstiloQuadro(doc, commandData.Application.MainWindowHandle, forcarPergunta: true);
                     continue;
                 }
+                if (acao == TaskDialogResult.CommandLink4)
+                {
+                    PerguntarSepararPavimentos(doc, commandData.Application.MainWindowHandle, entrada.Pavimentos);
+                    continue;
+                }
 
                 return Result.Succeeded;
             }
@@ -150,9 +155,11 @@ namespace Prancheta.Revit
             if (!cotaPlatibanda.HasValue)
                 topoParedes = ObterTopoMaximoParedes(doc, loteMundo);
 
+            var prefsQuadro = QuadroGravado.Ler(doc);
             var entrada = new EntradaMedicao
             {
                 Pavimentos = pavimentos,
+                PavimentosSeparados = prefsQuadro.PavimentosSeparados ?? new List<string>(),
                 LajesAcimaTerreo = lajesAcimaTerreo,
                 Telhados = telhados,
                 ParcelasPermeaveis = parcelasPerm
@@ -238,6 +245,42 @@ namespace Prancheta.Revit
             }
 
             return prefs;
+        }
+
+        private static void PerguntarSepararPavimentos(Document doc, IntPtr revitHandle, List<PavimentoMedido> pavimentos)
+        {
+            var prefs = QuadroGravado.Ler(doc);
+            var separadosAtuais = new HashSet<string>(prefs.PavimentosSeparados ?? new List<string>(), StringComparer.Ordinal);
+            var itens = pavimentos
+                .OrderBy(p => p.Elevacao)
+                .ThenBy(p => p.Nome, StringComparer.OrdinalIgnoreCase)
+                .Select(p => new ItemSepararPavimento
+                {
+                    Id = p.Id,
+                    NomeLimpo = MedicaoProjeto.LimparNomePavimento(p.Nome),
+                    Area = p.Area,
+                    Elevacao = p.Elevacao,
+                    Separado = separadosAtuais.Contains(p.Id)
+                })
+                .ToList();
+
+            var janela = new JanelaSepararPavimentos(itens);
+            if (revitHandle != IntPtr.Zero)
+                new WindowInteropHelper(janela) { Owner = revitHandle };
+
+            if (janela.ShowDialog() != true) return;
+
+            prefs.PavimentosSeparados = itens
+                .Where(i => i.Separado && !string.IsNullOrEmpty(i.Id))
+                .Select(i => i.Id)
+                .ToList();
+
+            using (var t = new Transaction(doc, "Salvar pavimentos separados"))
+            {
+                t.Start();
+                QuadroGravado.Gravar(doc, prefs);
+                t.Commit();
+            }
         }
 
         private static PreferenciasPermeaveis ObterOuPerguntarPermeaveis(Document doc, IntPtr revitHandle, bool forcarPergunta)
@@ -795,6 +838,10 @@ namespace Prancheta.Revit
                 TaskDialogCommandLinkId.CommandLink3,
                 "Alterar estilo do quadro",
                 "Escolher outro tipo de texto ou estilo de linha para o desenho.");
+            td.AddCommandLink(
+                TaskDialogCommandLinkId.CommandLink4,
+                "Separar pavimentos",
+                "Escolher pavimentos que ficam em linha própria no quadro, sem agrupar.");
 
             if (r.Avisos.Count > 0)
             {
