@@ -185,10 +185,19 @@ namespace Prancheta.Revit
             var tiposTexto = new FilteredElementCollector(doc)
                 .OfClass(typeof(TextNoteType))
                 .Cast<TextNoteType>()
-                .Select(t => t.Name)
-                .Where(n => !n.EndsWith(" (Prancheta - Alerta)", StringComparison.OrdinalIgnoreCase))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .Where(t => !t.Name.EndsWith(" (Prancheta - Alerta)", StringComparison.OrdinalIgnoreCase)
+                    && !t.Name.EndsWith(DesenhadorQuadro.SufixoNegrito, StringComparison.OrdinalIgnoreCase))
+                .GroupBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.First())
+                .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(t =>
+                {
+                    var p = t.get_Parameter(BuiltInParameter.TEXT_SIZE);
+                    var altMm = p != null && p.StorageType == StorageType.Double
+                        ? UnitUtils.ConvertFromInternalUnits(p.AsDouble(), UnitTypeId.Millimeters)
+                        : 3.5;
+                    return new OpcaoTipoTexto { Nome = t.Name, AlturaMm = altMm };
+                })
                 .ToList();
 
             var estilosLinha = DesenhadorQuadro.ObterEstilosLinha(doc)
@@ -200,9 +209,10 @@ namespace Prancheta.Revit
             if (tiposTexto.Count == 0 || estilosLinha.Count == 0)
                 throw new InvalidOperationException("O projeto não possui tipos de texto ou estilos de linha disponíveis.");
 
-            var textoValido = tiposTexto.Contains(prefs.NomeTipoTexto, StringComparer.OrdinalIgnoreCase);
-            var negritoValido = tiposTexto.Contains(prefs.NomeTipoTextoNegrito, StringComparer.OrdinalIgnoreCase);
-            var tituloValido = tiposTexto.Contains(prefs.NomeTipoTextoTitulo, StringComparer.OrdinalIgnoreCase);
+            var textoValido = tiposTexto.Any(t => string.Equals(t.Nome, prefs.NomeTipoTexto, StringComparison.OrdinalIgnoreCase));
+            var negritoValido = string.Equals(prefs.NomeTipoTextoNegrito, JanelaEstiloQuadro.NegritoIgualAoNormal, StringComparison.OrdinalIgnoreCase)
+                || tiposTexto.Any(t => string.Equals(t.Nome, prefs.NomeTipoTextoNegrito, StringComparison.OrdinalIgnoreCase));
+            var tituloValido = tiposTexto.Any(t => string.Equals(t.Nome, prefs.NomeTipoTextoTitulo, StringComparison.OrdinalIgnoreCase));
             var linhaValida = estilosLinha.Contains(prefs.NomeEstiloLinha, StringComparer.OrdinalIgnoreCase);
             if (!forcarPergunta && textoValido && negritoValido && tituloValido && linhaValida)
                 return prefs;
@@ -405,6 +415,11 @@ namespace Prancheta.Revit
                     Area = areaSoma,
                     Contornos = contornosNivel
                 };
+            }
+
+            foreach (var (es, ac) in MedicaoProjeto.NiveisDuplicadosEsAc(vistasSomadas.Select(v => v.NomeNivel)))
+            {
+                avisos.Add($"Os níveis \"{es}\" e \"{ac}\" têm plano de área para o mesmo pavimento; a área pode estar dobrada.");
             }
 
             return porNivel.Values.ToList();

@@ -144,7 +144,7 @@ Botão no painel "Estudos", com ícone no estilo do `Icone.cs`. Abre uma janela 
    - copiar um esquema do projeto com `ElementTransformUtils.CopyElement` e renomear a cópia. **Não está confirmado que o Revit aceita: testar isto primeiro**;
    - se recusar, desfazer e explicar como criar à mão: Arquitetura → Sala e área → Cálculos de área e volume → Esquemas de área.
    Nunca renomear nem alterar os esquemas do template.
-2. **Lista de níveis** com caixas de marcar, de baixo para cima. Desmarcados pelo nome, sem acento nem maiúsculas: calçada, passeio, terreno, platibanda, cobertura, reservatório, barrilete, rua (só palavra inteira), forro, localização, topográfico, topografia, res. superior, res. inferior e caixa d'água. Área técnica coberta fica marcada. O arquiteto confirma. Níveis que já têm plano aparecem como "já criado" (ou "vazio", já marcado para refazer, se não tiver linhas nem áreas).
+2. **Lista de níveis** com caixas de marcar, de baixo para cima. Desmarcados pelo nome, sem acento nem maiúsculas: calçada, passeio, terreno, platibanda, cobertura, reservatório, barrilete, rua (só palavra inteira), forro, localização, topográfico, topografia, res. superior, res. inferior, caixa d'água e fundação. Quando existirem níveis `ES` (estrutural) e `AC` (acabado) para o mesmo pavimento, marcar só o `AC`; `ES` sem par `AC` fica marcado. Área técnica coberta fica marcada. O arquiteto confirma. Níveis que já têm plano aparecem como "já criado" (ou "vazio", já marcado para refazer, se não tiver linhas nem áreas).
 3. **Paredes de cada nível:** as que passam pela altura de 1,50 m acima do nível. Pega paredes que atravessam vários pavimentos e deixa de fora muretas e guarda-corpos.
    - Só as que estão dentro do lote gravado (`EstudoGravado`, `LoteMundo`, em metros), com 0,50 m de tolerância. Sem lote gravado, usar todas e avisar.
    - Ignorar tipos com "muro" ou "divisa" no nome. Senão o muro do lote vira o contorno do térreo.
@@ -213,8 +213,9 @@ O botão "Atualizar quadro" já nasce neste passo e, por enquanto, só mostra o 
    - O arquiteto coloca a vista na prancha uma vez. O plugin nunca mexe na prancha nem na posição da vista.
 2. A cada atualização, apagar tudo o que o plugin criou nessa vista e desenhar de novo:
    - linhas com um estilo de linha do template;
-   - três tipos de texto do template, escolhidos na primeira vez: normal, negrito e título;
-   - largura fixa, como em "Formato". **Nunca** alargar coluna por causa do texto: o texto quebra dentro da coluna e a altura da linha sai da altura real do texto criado.
+   - três tipos de texto do template, escolhidos na primeira vez: normal, negrito (com opção padrão "Igual ao normal, em negrito") e título;
+   - largura fixa, como em "Formato". **Nunca** alargar coluna por causa do texto: o texto quebra dentro da coluna e a altura da linha sai de `TextElement.Height` (no papel, sem margem). Avisos de largura usam apenas a palavra mais longa via `TextElement.Width`.
+   - nomes de pavimento com prefixo interno (`N1-AC-TÉRREO`) perdem o prefixo no quadro (`Térreo`), mantendo a chave por `UniqueId` do nível.
 3. **Texto do arquiteto preservado:** se ele renomear uma linha (ex.: "Primeiro pav." → "Pav. tipo (PNE)"), o novo nome precisa sobreviver. Guardar os nomes personalizados no projeto, por nível, e usar na próxima atualização.
 4. Valores no formato brasileiro: "1.200,00 m²", "55,00 %", "12,00 m".
 5. Item não medido: "—", com o motivo no relatório.

@@ -709,5 +709,36 @@ Certo("chave de grupo usa Id do nível, diferenciando nomes repetidos",
     medIdsRepetidos.PavimentosAgrupados[0].ChaveGrupo == "areas.pav.uid-1"
     && medIdsRepetidos.PavimentosAgrupados[1].ChaveGrupo == "areas.pav.uid-2");
 
+// Prefixo interno e par ES/AC
+Certo("LimparNomePavimento tira prefixo N1-AC-TÉRREO -> Térreo",
+    MedicaoProjeto.LimparNomePavimento("N1-AC-TÉRREO") == "Térreo"
+    && MedicaoProjeto.LimparNomePavimento("N2-ES-PAVIMENTO TIPO") == "Pavimento tipo"
+    && MedicaoProjeto.LimparNomePavimento("1º Pavimento") == "1º Pavimento");
+
+var medComPrefixo = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = new List<PavimentoMedido>
+    {
+        new PavimentoMedido { Id = "u1", Nome = "N1-AC-TÉRREO", Elevacao = 0.0, Area = 250.0 },
+        new PavimentoMedido { Id = "u2", Nome = "N2-AC-PAVIMENTO TIPO", Elevacao = 3.0, Area = 400.0 },
+        new PavimentoMedido { Id = "u3", Nome = "N3-AC-PAVIMENTO TIPO", Elevacao = 6.0, Area = 400.0 }
+    }
+});
+var tabPrefixo = QuadroAreas.Montar(medComPrefixo).TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("quadro mostra nomes limpos preservando a chave por UniqueId",
+    tabPrefixo["areas.pav.u1"].Linha == "Térreo"
+    && tabPrefixo["areas.pav.u2|u3"].Linha == "Pavimento tipo (x2)");
+
+var paresEsAc = MedicaoProjeto.NiveisDuplicadosEsAc(new[]
+{
+    "N1-ES-TÉRREO",
+    "N1-AC-TÉRREO",
+    "N2-ES-COBERTURA" // ES sem par AC
+});
+Certo("par ES/AC detecta N1-ES-TÉRREO e N1-AC-TÉRREO, ignorando ES sem par",
+    paresEsAc.Count == 1
+    && paresEsAc[0].NomeES == "N1-ES-TÉRREO"
+    && paresEsAc[0].NomeAC == "N1-AC-TÉRREO");
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

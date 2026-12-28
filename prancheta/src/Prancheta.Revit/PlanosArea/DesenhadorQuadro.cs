@@ -11,16 +11,18 @@ namespace Prancheta.Revit
     {
         public const string NomeVista = "Quadro de áreas";
         public const string NomeVistaAlternativa = "Quadro de áreas (Prancheta)";
+        public const string SufixoNegrito = " (Prancheta - Negrito)";
         private const string SufixoVermelho = " (Prancheta - Alerta)";
 
         private class CelulaTexto
         {
             public TextNote Nota;
+            public TextNote NotaPalavraTemp;
             public double XCentroMm;
             public double YCentroMm;
             public double AlturaRealMm;
-            public double LarguraRealMm;
             public double LargColMm;
+            public string ChaveAviso;
             public string NomeExibir;
         }
 
@@ -35,12 +37,19 @@ namespace Prancheta.Revit
                 avisos.Add("Sem estudo de viabilidade gravado: rode a viabilidade para preencher os limites.");
 
             var tipoNormal = BuscarTipoTexto(doc, prefs.NomeTipoTexto);
-            var tipoNegrito = !string.IsNullOrWhiteSpace(prefs.NomeTipoTextoNegrito)
-                ? BuscarTipoTexto(doc, prefs.NomeTipoTextoNegrito)
-                : tipoNormal;
+            TextNoteType tipoNegrito;
+            if (string.IsNullOrWhiteSpace(prefs.NomeTipoTextoNegrito)
+                || string.Equals(prefs.NomeTipoTextoNegrito, JanelaEstiloQuadro.NegritoIgualAoNormal, StringComparison.OrdinalIgnoreCase))
+            {
+                tipoNegrito = null; // criado/reaproveitado dentro da transação
+            }
+            else
+            {
+                tipoNegrito = BuscarTipoTexto(doc, prefs.NomeTipoTextoNegrito);
+            }
             var tipoTitulo = !string.IsNullOrWhiteSpace(prefs.NomeTipoTextoTitulo)
                 ? BuscarTipoTexto(doc, prefs.NomeTipoTextoTitulo)
-                : tipoNegrito;
+                : (tipoNegrito ?? tipoNormal);
 
             var estiloLinha = ObterEstilosLinha(doc)
                 .FirstOrDefault(g => string.Equals(g.Name, prefs.NomeEstiloLinha, StringComparison.OrdinalIgnoreCase))
@@ -115,6 +124,7 @@ namespace Prancheta.Revit
 
             QuadroGravado.Gravar(doc, prefs);
 
+            tipoNegrito ??= ObterOuCriarTipoNegrito(doc, tipoNormal);
             var tipoVermelhoNormal = ObterOuCriarTipoVermelho(doc, tipoNormal);
             var tipoVermelhoNegrito = ObterOuCriarTipoVermelho(doc, tipoNegrito);
 
@@ -128,11 +138,12 @@ namespace Prancheta.Revit
 
             double Pes(double mm) => UnitUtils.ConvertToInternalUnits((mm * escala) / 1000.0, UnitTypeId.Meters);
             double PapelParaPes(double mm) => UnitUtils.ConvertToInternalUnits(mm / 1000.0, UnitTypeId.Meters);
-            double MetrosParaMm(double pes) => UnitUtils.ConvertFromInternalUnits(pes, UnitTypeId.Meters) * 1000.0 / escala;
+            double PesPapelParaMm(double pes) => UnitUtils.ConvertFromInternalUnits(pes, UnitTypeId.Meters) * 1000.0;
 
             var textosCriados = new List<CelulaTexto>();
+            var tempsParaApagar = new List<ElementId>();
 
-            CelulaTexto CriarTexto(double xColMm, double largColMm, string conteudo, TextNoteType tipo, string chave, string nomeLinha, int coluna, bool ehValorManual)
+            CelulaTexto CriarTexto(double xColMm, double largColMm, string conteudo, TextNoteType tipo, string chave, string nomeLinha, int coluna, bool ehValorManual, string chaveAviso)
             {
                 if (string.IsNullOrEmpty(conteudo)) return null;
                 var minWidth = TextElement.GetMinimumAllowedWidth(doc, tipo.Id);
@@ -160,11 +171,22 @@ namespace Prancheta.Revit
                     QuadroGravado.MarcarElemento(tn);
                 }
 
+                // Mede apenas a palavra mais longa com um TextNote temporário sem quebra para evitar avisos falsos da margem.
+                TextNote notaPalavraTemp = null;
+                var palavraMaisLonga = PalavraMaisLonga(conteudo);
+                if (!string.IsNullOrEmpty(palavraMaisLonga))
+                {
+                    notaPalavraTemp = TextNote.Create(doc, vista.Id, XYZ.Zero, palavraMaisLonga, new TextNoteOptions(tipo.Id));
+                    tempsParaApagar.Add(notaPalavraTemp.Id);
+                }
+
                 var cel = new CelulaTexto
                 {
                     Nota = tn,
+                    NotaPalavraTemp = notaPalavraTemp,
                     XCentroMm = xColMm + largColMm / 2.0,
                     LargColMm = largColMm,
+                    ChaveAviso = chaveAviso,
                     NomeExibir = nomeLinha
                 };
                 textosCriados.Add(cel);
@@ -172,7 +194,7 @@ namespace Prancheta.Revit
             }
 
             // Passo A: criar todos os textos com largura fixa para que quebrem dentro da coluna
-            var celTitulo = CriarTexto(0, largTotalMm, tabela.Titulo, tipoTitulo, "", tabela.Titulo, -1, false);
+            var celTitulo = CriarTexto(0, largTotalMm, tabela.Titulo, tipoTitulo, "", tabela.Titulo, -1, false, "titulo");
             var gruposRender = new List<(GrupoQuadro Grupo, CelulaTexto TextoGrupo, List<(LinhaQuadro Linha, CelulaTexto TextoLinha, CelulaTexto TextoValor)> Linhas)>();
 
             foreach (var grupo in tabela.Grupos)
@@ -181,45 +203,52 @@ namespace Prancheta.Revit
                 if (grupo.GrupoUnido)
                 {
                     var primeira = grupo.Linhas[0];
-                    celGrupo = CriarTexto(0, largUnidaMm, grupo.Nome, tipoNormal, grupo.Chave, grupo.Nome, 0, false);
+                    celGrupo = CriarTexto(0, largUnidaMm, grupo.Nome, tipoNormal, grupo.Chave, grupo.Nome, 0, false, primeira.Chave);
                     var tipoVal = primeira.Excesso
                         ? (primeira.NegritoValor ? tipoVermelhoNegrito : tipoVermelhoNormal)
                         : (primeira.NegritoValor ? tipoNegrito : tipoNormal);
-                    var celVal = CriarTexto(largUnidaMm, largCol2Mm, primeira.Valor, tipoVal, primeira.Chave, grupo.Nome, 2, primeira.NaoMedido);
+                    var celVal = CriarTexto(largUnidaMm, largCol2Mm, primeira.Valor, tipoVal, primeira.Chave, grupo.Nome, 2, primeira.NaoMedido, primeira.Chave);
                     gruposRender.Add((grupo, celGrupo, new List<(LinhaQuadro, CelulaTexto, CelulaTexto)> { (primeira, null, celVal) }));
                 }
                 else
                 {
-                    celGrupo = CriarTexto(0, largCol0Mm, grupo.Nome, tipoNormal, grupo.Chave, grupo.Nome, 0, false);
+                    celGrupo = CriarTexto(0, largCol0Mm, grupo.Nome, tipoNormal, grupo.Chave, grupo.Nome, 0, false, grupo.Chave);
                     var listaLinhas = new List<(LinhaQuadro, CelulaTexto, CelulaTexto)>();
                     foreach (var linha in grupo.Linhas)
                     {
                         var tipoLin = linha.NegritoLinha ? tipoNegrito : tipoNormal;
-                        var celLin = CriarTexto(largCol0Mm, largCol1Mm, linha.Linha, tipoLin, linha.Chave, $"{grupo.Nome} — {linha.Linha}", 1, false);
+                        var nomeExibir = $"{grupo.Nome} — {linha.Linha}";
+                        var celLin = CriarTexto(largCol0Mm, largCol1Mm, linha.Linha, tipoLin, linha.Chave, nomeExibir, 1, false, linha.Chave);
 
                         var tipoVal = linha.Excesso
                             ? (linha.NegritoValor ? tipoVermelhoNegrito : tipoVermelhoNormal)
                             : (linha.NegritoValor ? tipoNegrito : tipoNormal);
-                        var celVal = CriarTexto(largUnidaMm, largCol2Mm, linha.Valor, tipoVal, linha.Chave, $"{grupo.Nome} — {linha.Linha}", 2, linha.NaoMedido);
+                        var celVal = CriarTexto(largUnidaMm, largCol2Mm, linha.Valor, tipoVal, linha.Chave, nomeExibir, 2, linha.NaoMedido, linha.Chave);
                         listaLinhas.Add((linha, celLin, celVal));
                     }
                     gruposRender.Add((grupo, celGrupo, listaLinhas));
                 }
             }
 
-            // Passo B: regenerar para medir a altura real dos textos após a quebra de linha
+            // Passo B: regenerar para medir TextElement.Height e TextElement.Width (ambos em pés no papel, sem escala nem margem)
             doc.Regenerate();
 
+            var linhasAvisadasLargura = new HashSet<string>(StringComparer.Ordinal);
             foreach (var cel in textosCriados)
             {
-                var bb = cel.Nota.get_BoundingBox(vista);
-                cel.AlturaRealMm = bb != null ? MetrosParaMm(bb.Max.Y - bb.Min.Y) : 3.5;
-                cel.LarguraRealMm = bb != null ? MetrosParaMm(bb.Max.X - bb.Min.X) : 0.0;
-                if (cel.LarguraRealMm > cel.LargColMm + 0.2)
+                cel.AlturaRealMm = PesPapelParaMm(cel.Nota.Height);
+                if (cel.NotaPalavraTemp != null)
                 {
-                    avisos.Add($"O texto de \"{cel.NomeExibir}\" não coube na largura da coluna ({cel.LargColMm:0.#} mm) com o tipo de texto escolhido.");
+                    var largPalavraMm = PesPapelParaMm(cel.NotaPalavraTemp.Width);
+                    var caixaMm = Math.Max(1.0, cel.LargColMm - 1.0);
+                    if (largPalavraMm > caixaMm + 0.1 && linhasAvisadasLargura.Add(cel.ChaveAviso))
+                    {
+                        avisos.Add($"A palavra mais longa de \"{cel.NomeExibir}\" não coube na largura da coluna ({cel.LargColMm:0.#} mm) com o tipo de texto escolhido.");
+                    }
                 }
             }
+
+            if (tempsParaApagar.Count > 0) doc.Delete(tempsParaApagar);
 
             // Passo C: definir alturas das linhas (mínimo 10 mm; cresce se texto quebrou) e posicionar os textos
             var alturaTituloMm = Math.Max(10.0, (celTitulo?.AlturaRealMm ?? 0) + 3.0);
@@ -391,6 +420,35 @@ namespace Prancheta.Revit
                 if (!existentes.Contains(cand)) return cand;
             }
             return baseNome + " " + Guid.NewGuid().ToString("N").Substring(0, 4);
+        }
+
+        private static TextNoteType ObterOuCriarTipoNegrito(Document doc, TextNoteType baseTipo)
+        {
+            var nomeNegrito = baseTipo.Name + SufixoNegrito;
+            var existente = new FilteredElementCollector(doc)
+                .OfClass(typeof(TextNoteType))
+                .Cast<TextNoteType>()
+                .FirstOrDefault(t => string.Equals(t.Name, nomeNegrito, StringComparison.OrdinalIgnoreCase));
+            if (existente != null) return existente;
+
+            if (baseTipo.Duplicate(nomeNegrito) is TextNoteType novo)
+            {
+                var boldParam = novo.get_Parameter(BuiltInParameter.TEXT_STYLE_BOLD);
+                if (boldParam != null && !boldParam.IsReadOnly)
+                    boldParam.Set(1);
+                return novo;
+            }
+            return baseTipo;
+        }
+
+        private static string PalavraMaisLonga(string texto)
+        {
+            if (string.IsNullOrWhiteSpace(texto)) return "";
+            var partes = texto.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            var maior = "";
+            foreach (var p in partes)
+                if (p.Length > maior.Length) maior = p;
+            return maior;
         }
 
         private static TextNoteType ObterOuCriarTipoVermelho(Document doc, TextNoteType baseTipo)

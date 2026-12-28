@@ -22,7 +22,8 @@ namespace Prancheta.Revit
         private static readonly string[] DesmarcadosPorPadrao =
         {
             "calcada", "passeio", "terreno", "platibanda", "cobertura", "reservatorio", "barrilete",
-            "forro", "localizacao", "topografico", "topografia", "res. superior", "res. inferior", "caixa d'agua"
+            "forro", "localizacao", "topografico", "topografia", "res. superior", "res. inferior", "caixa d'agua",
+            "fundacao"
         };
 
         internal static bool EhNivelDesmarcadoPorPadrao(string nomeNivel)
@@ -91,6 +92,11 @@ namespace Prancheta.Revit
                     .GroupBy(a => a.LevelId)
                     .ToDictionary(g => g.Key, g => g.ToList());
 
+                var paresEsAc = MedicaoProjeto.NiveisDuplicadosEsAc(niveis.Select(n => n.Name));
+                var chavesComParAC = new HashSet<string>(
+                    paresEsAc.Select(p => MedicaoProjeto.AnalisarNivel(p.NomeAC).ChavePar),
+                    StringComparer.Ordinal);
+
                 var itens = niveis.Select(n =>
                 {
                     var jaCriado = planosExistentes.TryGetValue(n.Id, out var vistaEx);
@@ -103,7 +109,8 @@ namespace Prancheta.Revit
                         var temAreas = areasNoDoc.TryGetValue(n.Id, out var listaAreas) && listaAreas.Count > 0;
                         vazio = temLinhas == false && !temAreas;
                     }
-                    var ignorar = EhNivelDesmarcadoPorPadrao(n.Name);
+                    var (ehES, _, chavePar) = MedicaoProjeto.AnalisarNivel(n.Name);
+                    var ignorar = EhNivelDesmarcadoPorPadrao(n.Name) || (ehES && chavesComParAC.Contains(chavePar));
                     return new NivelItemPlano
                     {
                         UniqueId = n.UniqueId,

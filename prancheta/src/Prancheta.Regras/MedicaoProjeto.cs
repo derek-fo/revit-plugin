@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Clipper2Lib;
 
 namespace Prancheta.Regras
@@ -432,13 +433,65 @@ namespace Prancheta.Regras
 
         private static string FormatarNomeGrupo(List<string> nomes)
         {
-            if (nomes.Count == 1) return nomes[0];
-            if (nomes.All(n => string.Equals(n, nomes[0], StringComparison.OrdinalIgnoreCase)))
-                return $"{nomes[0]} (x{nomes.Count})";
+            var limpos = nomes.Select(LimparNomePavimento).ToList();
+            if (limpos.Count == 1) return limpos[0];
+            if (limpos.All(n => string.Equals(n, limpos[0], StringComparison.OrdinalIgnoreCase)))
+                return $"{limpos[0]} (x{limpos.Count})";
 
-            var prefixo = ComumSemNumeroFinal(nomes);
-            var baseNome = string.IsNullOrWhiteSpace(prefixo) ? nomes[0] : prefixo;
-            return $"{baseNome} (x{nomes.Count})";
+            var prefixo = ComumSemNumeroFinal(limpos);
+            var baseNome = string.IsNullOrWhiteSpace(prefixo) ? limpos[0] : prefixo;
+            return $"{baseNome} (x{limpos.Count})";
+        }
+
+        private static readonly Regex RegexPrefixoInterno = new Regex(
+            @"^\s*N\d+\s*[-_ ]\s*(?:ES|AC)\s*[-_ ]\s*(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RegexTokenEsAc = new Regex(
+            @"(?:^|[\s\-_])(ES|AC)(?=[\s\-_]|$)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>Remove prefixo interno (ex.: N1-AC-TÉRREO -> Térreo) mantendo nomes fora desse padrão.</summary>
+        public static string LimparNomePavimento(string nome)
+        {
+            if (string.IsNullOrWhiteSpace(nome)) return nome ?? "";
+            var m = RegexPrefixoInterno.Match(nome);
+            if (!m.Success) return nome;
+
+            var resto = m.Groups[1].Value.Trim();
+            if (resto.Length == 0) return nome;
+            return char.ToUpper(resto[0], PtBr) + resto.Substring(1).ToLower(PtBr);
+        }
+
+        public static (bool EhES, bool EhAC, string ChavePar) AnalisarNivel(string nome)
+        {
+            if (string.IsNullOrWhiteSpace(nome)) return (false, false, "");
+            var m = RegexTokenEsAc.Match(nome);
+            if (!m.Success) return (false, false, NormalizarTexto(nome));
+
+            var tag = m.Groups[1].Value.ToUpperInvariant();
+            var semTag = (nome.Substring(0, m.Index) + " " + nome.Substring(m.Index + m.Length)).Trim();
+            var chave = Regex.Replace(NormalizarTexto(semTag), @"[\s\-_]+", "-").Trim('-');
+            return (tag == "ES", tag == "AC", chave);
+        }
+
+        public static List<(string NomeES, string NomeAC)> NiveisDuplicadosEsAc(IEnumerable<string> nomesNiveis)
+        {
+            var porChave = new Dictionary<string, (string ES, string AC)>(StringComparer.Ordinal);
+            foreach (var nome in nomesNiveis ?? Enumerable.Empty<string>())
+            {
+                var (ehES, ehAC, chave) = AnalisarNivel(nome);
+                if (!ehES && !ehAC) continue;
+                porChave.TryGetValue(chave, out var atual);
+                if (ehES && string.IsNullOrEmpty(atual.ES)) atual.ES = nome;
+                if (ehAC && string.IsNullOrEmpty(atual.AC)) atual.AC = nome;
+                porChave[chave] = atual;
+            }
+
+            return porChave.Values
+                .Where(v => !string.IsNullOrEmpty(v.ES) && !string.IsNullOrEmpty(v.AC))
+                .Select(v => (v.ES, v.AC))
+                .ToList();
         }
 
         private static string ComumSemNumeroFinal(List<string> nomes)
