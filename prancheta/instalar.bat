@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 echo.
-echo  Instalador do Prancheta para Revit - versao 0.3.0
+echo  Instalador do AIrchitect para Revit - versao 0.3.0
 echo.
 where dotnet >nul 2>nul
 if errorlevel 1 (
@@ -54,7 +54,7 @@ if errorlevel 1 (
   echo.
   if not exist "%LOCALAPPDATA%\Prancheta" mkdir "%LOCALAPPDATA%\Prancheta"
   >"%LEMBRA%" echo %PASTA%
-  echo  Pronto. Abra o Revit e procure a aba Prancheta.
+  echo  Pronto. Abra o Revit e procure a aba AIrchitect.
 )
 pause
 exit /b

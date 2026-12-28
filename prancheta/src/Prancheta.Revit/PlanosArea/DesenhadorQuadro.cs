@@ -10,9 +10,11 @@ namespace Prancheta.Revit
     internal static class DesenhadorQuadro
     {
         public const string NomeVista = "Quadro de áreas";
-        public const string NomeVistaAlternativa = "Quadro de áreas (Prancheta)";
-        public const string SufixoNegrito = " (Prancheta - Negrito)";
-        private const string SufixoVermelho = " (Prancheta - Alerta)";
+        public const string NomeVistaAlternativa = "Quadro de áreas (" + Identidade.Nome + ")";
+        public const string SufixoNegrito = " (" + Identidade.Nome + " - Negrito)";
+        public const string SufixoVermelho = " (" + Identidade.Nome + " - Alerta)";
+        public const string SufixoNegritoAntigo = " (" + Identidade.NomeAntigo + " - Negrito)";
+        public const string SufixoVermelhoAntigo = " (" + Identidade.NomeAntigo + " - Alerta)";
 
         private class CelulaTexto
         {

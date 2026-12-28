@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Prancheta.Regras;
 
 namespace Prancheta.Revit
 {
@@ -36,10 +37,10 @@ namespace Prancheta.Revit
 
         public List<NivelItemPlano> Itens { get; }
 
-        public JanelaPlanosArea(List<NivelItemPlano> itens)
+        public JanelaPlanosArea(List<NivelItemPlano> itens, string nomeEsquema)
         {
             Itens = itens;
-            Title = "Planos de área — Prancheta";
+            Title = $"Planos de área — {Identidade.Nome}";
             Width = 560;
             Height = 560;
             MinWidth = 460;
@@ -58,7 +59,7 @@ namespace Prancheta.Revit
             var topo = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
             topo.Children.Add(new TextBlock
             {
-                Text = "Esquema: Prancheta - Área construída",
+                Text = $"Esquema: {nomeEsquema}",
                 FontSize = 15,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Texto

@@ -975,6 +975,31 @@ namespace Prancheta.Regras
             return Math.Max(0.0, s);
         }
 
+        public const string NomeEsquemaNovo = Identidade.Nome + " - Área construída";
+        public const string NomeEsquemaAntigo = Identidade.NomeAntigo + " - Área construída";
+
+        public static (string Nome, string Aviso) EscolherEsquemaArea(IEnumerable<(string Nome, bool TemPlanos)> esquemas)
+        {
+            var lista = esquemas?.ToList() ?? new List<(string Nome, bool TemPlanos)>();
+            var novo = lista.FirstOrDefault(e => string.Equals(e.Nome, NomeEsquemaNovo, StringComparison.OrdinalIgnoreCase));
+            var antigo = lista.FirstOrDefault(e => string.Equals(e.Nome, NomeEsquemaAntigo, StringComparison.OrdinalIgnoreCase));
+
+            var temNovo = !string.IsNullOrEmpty(novo.Nome);
+            var temAntigo = !string.IsNullOrEmpty(antigo.Nome);
+
+            if (temNovo && temAntigo)
+            {
+                if (!novo.TemPlanos && antigo.TemPlanos)
+                    return (antigo.Nome, null);
+                if (novo.TemPlanos && antigo.TemPlanos)
+                    return (novo.Nome, $"Existem os esquemas \"{novo.Nome}\" e \"{antigo.Nome}\" com planos de área; usando \"{novo.Nome}\".");
+                return (novo.Nome, null);
+            }
+            if (temNovo) return (novo.Nome, null);
+            if (temAntigo) return (antigo.Nome, null);
+            return (null, null);
+        }
+
         private class PavimentoClassificado
         {
             public PavimentoMedido Origem { get; set; } = null!;

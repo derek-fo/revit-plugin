@@ -12,11 +12,12 @@ using Prancheta.Regras;
 
 namespace Prancheta.Revit
 {
-    /// <summary>Cria planos de área no esquema "Prancheta - Área construída" pela face externa das paredes.</summary>
+    /// <summary>Cria planos de área no esquema de área construída pela face externa das paredes.</summary>
     [Transaction(TransactionMode.Manual)]
     public class ComandoPlanosArea : IExternalCommand
     {
-        public const string NomeEsquema = "Prancheta - Área construída";
+        public const string NomeEsquema = MedicaoProjeto.NomeEsquemaNovo;
+        private const string Titulo = "Planos de área — " + Identidade.Nome;
         private static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
 
         internal static bool EhNivelDesmarcadoPorPadrao(string nomeNivel) =>
@@ -49,10 +50,10 @@ namespace Prancheta.Revit
                 if (doc.IsFamilyDocument) throw new InvalidOperationException("Abra um projeto. O arquivo atual é uma família.");
                 if (doc.IsReadOnly) throw new InvalidOperationException("Este projeto está aberto só para leitura.");
 
-                using var grupo = new TransactionGroup(doc, "Planos de área Prancheta");
+                using var grupo = new TransactionGroup(doc, $"Planos de área {Identidade.Nome}");
                 grupo.Start();
 
-                var esquema = ObterOuCriarEsquema(doc);
+                var (esquema, avisoEsquema) = ObterOuCriarEsquema(doc);
                 if (esquema == null)
                 {
                     grupo.RollBack();
@@ -115,7 +116,7 @@ namespace Prancheta.Revit
                     };
                 }).ToList();
 
-                var janela = new JanelaPlanosArea(itens);
+                var janela = new JanelaPlanosArea(itens, esquema.Name);
                 new WindowInteropHelper(janela).Owner = dados.Application.MainWindowHandle;
                 if (janela.ShowDialog() != true)
                 {
@@ -131,7 +132,7 @@ namespace Prancheta.Revit
 
                 if (todasParedes.Count == 0)
                 {
-                    var td = new TaskDialog("Planos de área")
+                    var td = new TaskDialog(Titulo)
                     {
                         MainInstruction = "Este projeto não tem paredes modeladas.",
                         MainContent = "A envoltória da viabilidade não entra na conta dos planos de área.",
@@ -151,6 +152,8 @@ namespace Prancheta.Revit
                 var areaLote = loteMundo != null ? Poligonos.Area(loteMundo) : 0;
 
                 var avisos = new List<string>();
+                if (!string.IsNullOrWhiteSpace(avisoEsquema))
+                    avisos.Add(avisoEsquema);
                 if (loteMundo == null)
                     avisos.Add("Projeto sem lote gravado: foram consideradas todas as paredes de cada nível.");
 
@@ -333,7 +336,7 @@ namespace Prancheta.Revit
                 if (avisos.Count > 0)
                     resumo += "\n\nAvisos:\n- " + string.Join("\n- ", avisos.Distinct());
 
-                TaskDialog.Show("Planos de área", resumo);
+                TaskDialog.Show(Titulo, resumo);
                 return Result.Succeeded;
             }
             catch (Autodesk.Revit.Exceptions.OperationCanceledException)
@@ -342,7 +345,7 @@ namespace Prancheta.Revit
             }
             catch (Exception e)
             {
-                TaskDialog.Show("Planos de área", e.Message);
+                TaskDialog.Show(Titulo, e.Message);
                 return Result.Failed;
             }
         }
@@ -434,20 +437,38 @@ namespace Prancheta.Revit
             return (UnitUtils.ConvertFromInternalUnits(pes2, UnitTypeId.SquareMeters), redundantes, semLimite);
         }
 
-        private static AreaScheme ObterOuCriarEsquema(Document doc)
+        internal static (AreaScheme Esquema, string Aviso) BuscarEsquemaExistente(Document doc)
         {
             var esquemas = new FilteredElementCollector(doc).OfClass(typeof(AreaScheme)).Cast<AreaScheme>().ToList();
-            var existente = esquemas.FirstOrDefault(s => string.Equals(s.Name, NomeEsquema, StringComparison.OrdinalIgnoreCase));
-            if (existente != null) return existente;
+            var idsComPlanos = new HashSet<ElementId>(
+                new FilteredElementCollector(doc)
+                    .OfClass(typeof(ViewPlan))
+                    .Cast<ViewPlan>()
+                    .Where(v => !v.IsTemplate && v.ViewType == ViewType.AreaPlan && v.AreaScheme != null && v.GenLevel != null)
+                    .Select(v => v.AreaScheme.Id));
 
+            var (nomeEscolhido, aviso) = MedicaoProjeto.EscolherEsquemaArea(
+                esquemas.Select(s => (s.Name, idsComPlanos.Contains(s.Id))));
+            var escolhido = string.IsNullOrEmpty(nomeEscolhido)
+                ? null
+                : esquemas.FirstOrDefault(s => string.Equals(s.Name, nomeEscolhido, StringComparison.OrdinalIgnoreCase));
+            return (escolhido, aviso);
+        }
+
+        private static (AreaScheme Esquema, string Aviso) ObterOuCriarEsquema(Document doc)
+        {
+            var (existente, aviso) = BuscarEsquemaExistente(doc);
+            if (existente != null) return (existente, aviso);
+
+            var esquemas = new FilteredElementCollector(doc).OfClass(typeof(AreaScheme)).Cast<AreaScheme>().ToList();
             var modelo = esquemas.FirstOrDefault();
             if (modelo == null)
             {
                 MostrarInstrucaoEsquemaManual("O projeto não tem nenhum esquema de área para copiar.");
-                return null;
+                return (null, null);
             }
 
-            using (var t = new Transaction(doc, "Criar esquema de área Prancheta"))
+            using (var t = new Transaction(doc, $"Criar esquema de área {Identidade.Nome}"))
             {
                 t.Start();
                 try
@@ -457,7 +478,7 @@ namespace Prancheta.Revit
                     {
                         copia.Name = NomeEsquema;
                         t.Commit();
-                        return copia;
+                        return (copia, null);
                     }
                 }
                 catch
@@ -468,13 +489,13 @@ namespace Prancheta.Revit
             }
 
             MostrarInstrucaoEsquemaManual("O Revit não permitiu copiar um esquema de área pela API.");
-            return null;
+            return (null, null);
         }
 
         private static void MostrarInstrucaoEsquemaManual(string motivo)
         {
             TaskDialog.Show(
-                "Planos de área",
+                Titulo,
                 $"{motivo}\n\nCrie o esquema manualmente uma única vez:\n" +
                 $"Arquitetura → Sala e área → Cálculos de área e volume → Esquemas de área\n\n" +
                 $"Crie um novo esquema chamado exatamente:\n{NomeEsquema}\n\n" +

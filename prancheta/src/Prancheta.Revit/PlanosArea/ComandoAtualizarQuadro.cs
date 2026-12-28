@@ -15,7 +15,7 @@ namespace Prancheta.Revit
     [Transaction(TransactionMode.Manual)]
     public class ComandoAtualizarQuadro : IExternalCommand
     {
-        private const string Titulo = "Atualizar quadro — Prancheta";
+        private const string Titulo = "Atualizar quadro — " + Identidade.Nome;
         private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
         private class VistaSomada
@@ -31,10 +31,7 @@ namespace Prancheta.Revit
             var doc = uiDoc?.Document;
             if (doc == null) return Result.Failed;
 
-            var esquema = new FilteredElementCollector(doc)
-                .OfClass(typeof(AreaScheme))
-                .Cast<AreaScheme>()
-                .FirstOrDefault(s => string.Equals(s.Name, ComandoPlanosArea.NomeEsquema, StringComparison.OrdinalIgnoreCase));
+            var (esquema, avisoEsquema) = ComandoPlanosArea.BuscarEsquemaExistente(doc);
 
             if (esquema == null)
             {
@@ -52,7 +49,7 @@ namespace Prancheta.Revit
             if (!temPlanos)
             {
                 TaskDialog.Show(Titulo,
-                    $"Nenhum plano de área encontrado no esquema \"{ComandoPlanosArea.NomeEsquema}\".\n\n" +
+                    $"Nenhum plano de área encontrado no esquema \"{esquema.Name}\".\n\n" +
                     "Rode primeiro o botão \"Planos de área\".");
                 return Result.Cancelled;
             }
@@ -64,6 +61,8 @@ namespace Prancheta.Revit
             {
                 var (resultado, entrada, estudo, vistasSomadas) = CalcularTudo(doc, esquema, prefs);
                 if (vistasSomadas == null) return Result.Cancelled;
+                if (!string.IsNullOrWhiteSpace(avisoEsquema) && !resultado.Avisos.Contains(avisoEsquema))
+                    resultado.Avisos.Insert(0, avisoEsquema);
 
                 var acao = MostrarRelatorio(doc, resultado, entrada, estudo, vistasSomadas);
                 if (acao == TaskDialogResult.CommandLink1)
@@ -134,7 +133,7 @@ namespace Prancheta.Revit
             if (pavimentos.Count == 0)
             {
                 TaskDialog.Show(Titulo,
-                    $"Nenhum plano de área encontrado no esquema \"{ComandoPlanosArea.NomeEsquema}\".\n\n" +
+                    $"Nenhum plano de área encontrado no esquema \"{esquema.Name}\".\n\n" +
                     "Rode primeiro o botão \"Planos de área\".");
                 return (null, null, null, null);
             }
@@ -192,8 +191,10 @@ namespace Prancheta.Revit
             var tiposTexto = new FilteredElementCollector(doc)
                 .OfClass(typeof(TextNoteType))
                 .Cast<TextNoteType>()
-                .Where(t => !t.Name.EndsWith(" (Prancheta - Alerta)", StringComparison.OrdinalIgnoreCase)
-                    && !t.Name.EndsWith(DesenhadorQuadro.SufixoNegrito, StringComparison.OrdinalIgnoreCase))
+                .Where(t => !t.Name.EndsWith(DesenhadorQuadro.SufixoVermelho, StringComparison.OrdinalIgnoreCase)
+                    && !t.Name.EndsWith(DesenhadorQuadro.SufixoVermelhoAntigo, StringComparison.OrdinalIgnoreCase)
+                    && !t.Name.EndsWith(DesenhadorQuadro.SufixoNegrito, StringComparison.OrdinalIgnoreCase)
+                    && !t.Name.EndsWith(DesenhadorQuadro.SufixoNegritoAntigo, StringComparison.OrdinalIgnoreCase))
                 .GroupBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
                 .Select(g => g.First())
                 .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)

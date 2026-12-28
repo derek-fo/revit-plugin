@@ -36,7 +36,7 @@ namespace Prancheta.Revit
         public JanelaTiposPermeaveis(List<TipoPermeavelItem> itens)
         {
             Itens = itens;
-            Title = "Tipos permeáveis — Prancheta";
+            Title = $"Tipos permeáveis — {Identidade.Nome}";
             Width = 540;
             Height = 560;
             MinWidth = 440;

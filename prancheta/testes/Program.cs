@@ -1088,5 +1088,34 @@ Certo("separar pavimentos: id inexistente dá resultado igual a nada marcado",
     && sepInexistente.PavimentosAgrupados[1].Nome == "Pavimento tipo (x4)");
 Igual("separar pavimentos: id inexistente soma 1.350,06", 1350.06, sepInexistente.AreaConstruidaTotal, 0.001);
 
+// Escolha do esquema de área (AIrchitect vs Prancheta em projetos existentes)
+var esqSoNovo = MedicaoProjeto.EscolherEsquemaArea(new[] { ("AIrchitect - Área construída", true) });
+Certo("esquema: só novo usa AIrchitect sem aviso",
+    esqSoNovo.Nome == "AIrchitect - Área construída" && esqSoNovo.Aviso == null);
+
+var esqSoAntigo = MedicaoProjeto.EscolherEsquemaArea(new[] { ("Prancheta - Área construída", true) });
+Certo("esquema: só antigo usa Prancheta sem aviso",
+    esqSoAntigo.Nome == "Prancheta - Área construída" && esqSoAntigo.Aviso == null);
+
+var esqAmbosSoAntigo = MedicaoProjeto.EscolherEsquemaArea(new[]
+{
+    ("AIrchitect - Área construída", false),
+    ("Prancheta - Área construída", true)
+});
+Certo("esquema: ambos com planos só no antigo usa Prancheta sem aviso",
+    esqAmbosSoAntigo.Nome == "Prancheta - Área construída" && esqAmbosSoAntigo.Aviso == null);
+
+var esqAmbosComPlanos = MedicaoProjeto.EscolherEsquemaArea(new[]
+{
+    ("AIrchitect - Área construída", true),
+    ("Prancheta - Área construída", true)
+});
+Certo("esquema: ambos com planos usa AIrchitect e avisa",
+    esqAmbosComPlanos.Nome == "AIrchitect - Área construída" && !string.IsNullOrWhiteSpace(esqAmbosComPlanos.Aviso));
+
+var esqNenhum = MedicaoProjeto.EscolherEsquemaArea(new[] { ("Outro esquema", true) });
+Certo("esquema: nenhum retorna nulo sem aviso",
+    esqNenhum.Nome == null && esqNenhum.Aviso == null);
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

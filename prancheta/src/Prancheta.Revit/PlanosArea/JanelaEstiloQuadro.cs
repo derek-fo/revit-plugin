@@ -64,7 +64,7 @@ namespace Prancheta.Revit
             IList<string> estilosLinha,
             PreferenciasQuadro atual)
         {
-            Title = "Estilo do quadro — Prancheta";
+            Title = $"Estilo do quadro — {Identidade.Nome}";
             Width = 500;
             SizeToContent = SizeToContent.Height;
             MinHeight = 420;

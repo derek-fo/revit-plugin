@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Prancheta.Regras;
 
 namespace Prancheta.Revit
 {
@@ -30,7 +31,7 @@ namespace Prancheta.Revit
         public JanelaSepararPavimentos(List<ItemSepararPavimento> itens)
         {
             Itens = itens;
-            Title = "Separar pavimentos — Prancheta";
+            Title = $"Separar pavimentos — {Identidade.Nome}";
             Width = 540;
             Height = 480;
             MinWidth = 440;

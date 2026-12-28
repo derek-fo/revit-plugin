@@ -38,7 +38,7 @@ namespace Prancheta.Revit
             var pastaCidades = Path.Combine(Aplicativo.Pasta, "cidades");
             _mensagens = new Mensagens(Cidade.LerPasta(pastaCidades), Mapa.LerPasta(pastaCidades));
             var v = Assembly.GetExecutingAssembly().GetName().Version;
-            Title = v != null ? $"Viabilidade {v.Major}.{v.Minor}.{v.Build}" : "Viabilidade";
+            Title = v != null ? $"Viabilidade — {Identidade.Nome} {v.Major}.{v.Minor}.{v.Build}" : $"Viabilidade — {Identidade.Nome}";
             Icon = Icone.Viabilidade(32, UIThemeManager.CurrentTheme == UITheme.Dark);
             Width = 1180; Height = 820; MinWidth = 700; MinHeight = 500;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;

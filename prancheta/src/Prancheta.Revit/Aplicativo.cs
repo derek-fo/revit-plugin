@@ -14,7 +14,7 @@ namespace Prancheta.Revit
     /// <summary>Cria a aba no Revit. Cada módulo futuro (cotas, elétrica, hidráulica) entra aqui como mais um botão.</summary>
     public class Aplicativo : IExternalApplication
     {
-        public const string Aba = "Prancheta";
+        public const string Aba = Prancheta.Regras.Identidade.Nome;
         public static string Pasta => Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         private PushButton _viabilidade;
         private PushButton _planosArea;
