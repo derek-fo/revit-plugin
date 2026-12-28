@@ -7,6 +7,7 @@ export interface Entrada {
   distanciaEixo?: number; cotaTerreo: number; areaTerrenoRI?: number; microrregiao?: string;
   latitude?: number; longitude?: number; localizacao?: string;
   esquina: boolean; atravessaQuarteirao: boolean; aeroporto: boolean; patrimonio: boolean; uso: string;
+  alturasPavimentos?: number[];
 }
 export type Tipo = 'lei' | 'ctpd' | 'confirmar' | 'eiv';
 export interface Observacao { tipo: Tipo; texto: string; artigo: string }
@@ -36,7 +37,7 @@ export interface Cidade {
   zonas: { id: string; nome: string; descricao?: string; faixaEixo?: number }[];
 }
 export interface EstudoGravadoResumo { regime: string; data: string; versao: string; alturaMaxima: number; balanco?: number }
-export interface Niveis { projeto: string; sugerido: string; niveis: { id: string; nome: string; cota: number }[]; estudoGravado?: EstudoGravadoResumo }
+export interface Niveis { projeto: string; sugerido: string; niveis: { id: string; nome: string; cota: number }[]; niveisPavimento?: number[]; estudoGravado?: EstudoGravadoResumo }
 export interface Inicio { noRevit: boolean; cidades: Cidade[] }
 export interface ResultadoOutorga {
   aplica: boolean; motivo: string; comporta: boolean; zonaNome: string; tetoAltura?: number;

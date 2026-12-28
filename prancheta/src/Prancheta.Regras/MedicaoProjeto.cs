@@ -501,6 +501,65 @@ namespace Prancheta.Regras
             return (tag == "ES", tag == "AC", chave);
         }
 
+        private static readonly string[] DesmarcadosPorPadrao =
+        {
+            "calcada", "passeio", "terreno", "platibanda", "cobertura", "reservatorio", "barrilete",
+            "forro", "localizacao", "topografico", "topografia", "res. superior", "res. inferior", "caixa d'agua",
+            "fundacao", "casa de maquinas"
+        };
+
+        public static bool EhNivelDesmarcadoPorPadrao(string nomeNivel)
+        {
+            var normNivel = NormalizarTexto(nomeNivel);
+            return DesmarcadosPorPadrao.Any(p => normNivel.Contains(p))
+                || Regex.IsMatch(normNivel, @"\brua\b");
+        }
+
+        /// <summary>
+        /// Filtra níveis de pavimento (exclui os desmarcados por padrão e subsolo, e mantém só o AC quando houver par ES/AC),
+        /// retornando suas cotas ordenadas de baixo para cima.
+        /// </summary>
+        public static List<double> NiveisPavimentoFiltrados(IEnumerable<(string Nome, double Cota)> niveis)
+        {
+            var lista = (niveis ?? Enumerable.Empty<(string Nome, double Cota)>()).ToList();
+            var paresEsAc = NiveisDuplicadosEsAc(lista.Select(n => n.Nome));
+            var chavesComParAC = new HashSet<string>(
+                paresEsAc.Select(p => AnalisarNivel(p.NomeAC).ChavePar),
+                StringComparer.Ordinal);
+
+            return lista
+                .Where(n =>
+                {
+                    if (EhNivelDesmarcadoPorPadrao(n.Nome) || NormalizarTexto(n.Nome).Contains("subsolo")) return false;
+                    var (ehES, _, chavePar) = AnalisarNivel(n.Nome);
+                    return !(ehES && chavesComParAC.Contains(chavePar));
+                })
+                .Select(n => n.Cota)
+                .OrderBy(c => c)
+                .ToList();
+        }
+
+        /// <summary>Calcula as alturas piso a piso acima de cotaTerreo a partir de níveis filtrados.</summary>
+        public static List<double> AlturasEntreNiveis(IEnumerable<(string Nome, double Cota)> niveis, double cotaTerreo)
+        {
+            var cotasAcima = NiveisPavimentoFiltrados(niveis)
+                .Where(c => c > cotaTerreo + 0.01)
+                .ToList();
+
+            var alturas = new List<double>(cotasAcima.Count);
+            var anterior = cotaTerreo;
+            foreach (var c in cotasAcima)
+            {
+                var h = c - anterior;
+                if (h >= 0.50)
+                {
+                    alturas.Add(Math.Round(h, 4));
+                    anterior = c;
+                }
+            }
+            return alturas;
+        }
+
         public static List<(string NomeES, string NomeAC)> NiveisDuplicadosEsAc(IEnumerable<string> nomesNiveis)
         {
             var porChave = new Dictionary<string, (string ES, string AC)>(StringComparer.Ordinal);

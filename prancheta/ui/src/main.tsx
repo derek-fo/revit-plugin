@@ -59,6 +59,7 @@ function App() {
   const [marcacao, setMarcacao] = useState<{ ocupado: boolean; erro?: string }>({ ocupado: false });
   const [niveis, setNiveis] = useState<Niveis>();
   const [base, setBase] = useState('');
+  const [usarAlturasNiveis, setUsarAlturasNiveis] = useState(true);
   const [locInfo, setLocInfo] = useState<ResultadoLocalizacao>();
   const [outorgaAberta, setOutorgaAberta] = useState(false);
   const [outorgaPav, setOutorgaPav] = useState<number>();
@@ -144,17 +145,39 @@ function App() {
     return () => clearTimeout(espera);
   }, [campos.localizacao, campos.cidade, inicio]);
 
+  const alturasDosNiveis = useMemo(() => {
+    const lista = niveis?.niveisPavimento;
+    if (!lista || !lista.length) return [];
+    const baseNivel = niveis?.niveis.find((n) => n.id === base);
+    if (!baseNivel) return [];
+    const cotaTerreo = baseNivel.cota + (ler(campos.cotaTerreo) ?? 0);
+    const acima = lista.filter((z) => z > cotaTerreo + 0.01);
+    const alturas: number[] = [];
+    let anterior = cotaTerreo;
+    for (const z of acima) {
+      const h = z - anterior;
+      if (h >= 0.5) {
+        alturas.push(Math.round(h * 10000) / 10000);
+        anterior = z;
+      }
+    }
+    return alturas;
+  }, [niveis, base, campos.cotaTerreo]);
+
   useEffect(() => {
     if (!inicio) return;
     const n = ++rodada.current;
     const espera = setTimeout(() => {
-      const entrada = paraEntrada(campos);
+      const entrada = {
+        ...paraEntrada(campos),
+        alturasPavimentos: usarAlturasNiveis ? alturasDosNiveis : [],
+      };
       pedir<Estudo>('calcular', entrada)
         .then((estudo) => { if (n === rodada.current) { setResultado({ entrada, estudo }); setFalha(undefined); setDesenho({ ocupado: false }); } })
         .catch((e: Error) => { if (n === rodada.current) setFalha(e.message); });
     }, 150);
     return () => clearTimeout(espera);
-  }, [campos, inicio]);
+  }, [campos, inicio, usarAlturasNiveis, alturasDosNiveis]);
 
   useEffect(() => {
     setOutorgaPav(undefined);
@@ -295,6 +318,16 @@ function App() {
                           {niveis?.niveis.map((n) => <option key={n.id} value={n.id}>{n.nome} ({n.cota.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m)</option>)}
                         </select>
                         <small>É o zero do estudo. O volume começa no piso acabado do térreo{resultado.entrada.cotaTerreo ? `, ${num(Math.abs(resultado.entrada.cotaTerreo))} m ${resultado.entrada.cotaTerreo > 0 ? 'acima' : 'abaixo'} dele` : ''}.</small>
+                        {alturasDosNiveis.length > 0 && (
+                          <small>
+                            {usarAlturasNiveis
+                              ? 'Alturas dos pavimentos: pelos níveis do projeto. '
+                              : 'Alturas dos pavimentos: padrão do código. '}
+                            <button type="button" className="link" onClick={() => setUsarAlturasNiveis((v) => !v)}>
+                              {usarAlturasNiveis ? 'Voltar ao padrão' : 'Usar níveis do projeto'}
+                            </button>
+                          </small>
+                        )}
                       </label>
                       <button type="button" className="principal" disabled={desenho.ocupado || !base} onClick={desenhar}>Desenhar no Revit</button>
                     </div>

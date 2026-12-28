@@ -352,7 +352,13 @@ namespace Prancheta.Regras
                 }
             }
             c.TaxaOcupacao = c.Projecao / c.AreaTerreno;
-            c.Pavimentos = ContarPavimentos(util, c.AlturaTerreo, c.AlturaTipo, (cidade.FolgaTerreo?.Valor ?? 0) * r.Altura);
+            var alturasUsadas = CalcularPavimentos(
+                util,
+                c.AlturaTerreo,
+                c.AlturaTipo,
+                (cidade.FolgaTerreo?.Valor ?? 0) * r.Altura,
+                e.AlturasPavimentos);
+            c.Pavimentos = alturasUsadas.Count;
             if (c.Pavimentos == 0) return null;
 
             for (var i = 0; i < c.Volumes.Count; i++)
@@ -363,12 +369,12 @@ namespace Prancheta.Regras
                 for (var p = 0; p < c.Pavimentos; p++)
                 {
                     var nomePav = p == 0 ? "Térreo" : $"{p + 1}º pavimento";
-                    var alturaPav = p == 0 ? c.AlturaTerreo : c.AlturaTipo;
+                    var alturaPav = alturasUsadas[p];
                     c.Blocos.Add(new Bloco { Nome = prefixo + nomePav, Base = baseAtual, Altura = alturaPav, Pontos = v.Pontos });
                     baseAtual += alturaPav;
                 }
             }
-            var alturaBlocos = c.AlturaTerreo + (c.Pavimentos - 1) * c.AlturaTipo;
+            var alturaBlocos = alturasUsadas.Sum();
             if (util - alturaBlocos > 0.05 + Eps)
                 c.AlturaContornoMaximo = e.CotaTerreo + util;
 
@@ -390,7 +396,7 @@ namespace Prancheta.Regras
 
             if (cidade.Elevador != null && e.Uso != "unifamiliar")
             {
-                var desnivel = c.Pavimentos < 2 ? 0 : c.AlturaTerreo + (c.Pavimentos - 2) * c.AlturaTipo;
+                var desnivel = c.Pavimentos < 2 ? 0 : alturasUsadas.Take(c.Pavimentos - 1).Sum();
                 var soHabitacao = e.Uso == "multifamiliar" || e.Uso == "residencial";
                 var habitacao = soHabitacao || e.Uso == "misto" || e.Uso == "misto_geral";
                 c.Elevador = (habitacao && c.Pavimentos > cidade.Elevador.PavimentosHabitacao)
@@ -480,6 +486,33 @@ namespace Prancheta.Regras
             return (r.Altura - excesso, tolerancia);
         }
 
+        public static List<double> CalcularPavimentos(double altura, double terreo, double tipo, double folga, IList<double> alturasNiveis)
+        {
+            var lista = new List<double>();
+            if (alturasNiveis == null || alturasNiveis.Count == 0)
+            {
+                var qtd = ContarPavimentos(altura, terreo, tipo, folga);
+                for (var i = 0; i < qtd; i++)
+                    lista.Add(i == 0 ? terreo : tipo);
+                return lista;
+            }
+
+            var h0 = alturasNiveis[0];
+            var contaTerreo = h0 - Math.Min(Math.Max(0, h0 - tipo), folga);
+            if (contaTerreo > altura + Eps) return lista;
+
+            lista.Add(h0);
+            var acumulado = contaTerreo;
+            for (var p = 1; ; p++)
+            {
+                var h = p < alturasNiveis.Count ? alturasNiveis[p] : tipo;
+                if (acumulado + h > altura + Eps) break;
+                lista.Add(h);
+                acumulado += h;
+            }
+            return lista;
+        }
+
         /// <summary>O acréscimo do térreo em relação ao pavimento tipo não conta, até a folga prevista na lei.</summary>
         public static int ContarPavimentos(double altura, double terreo, double tipo, double folga)
         {
@@ -521,7 +554,10 @@ namespace Prancheta.Regras
             P("Projeção pelos recuos", string.Join(" + ", contas), M2(c.ProjecaoPelosRecuos), "");
             P($"Limite da taxa de ocupação ({r.TaxaOcupacao * 100:0}%)", $"{N(r.TaxaOcupacao)} × {N(c.AreaTerreno)}", M2(r.TaxaOcupacao * c.AreaTerreno), r.Artigo);
             P("Projeção adotada", c.LimitadoPelaTaxa ? "limitada pela taxa de ocupação" : "limitada pelos recuos", M2(c.Projecao), "");
-            P("Pavimentos", c.AlturaTerreo > c.AlturaTipo ? $"térreo de {M(c.AlturaTerreo)} e tipo de {M(c.AlturaTipo)}" : $"{M(c.AlturaTipo)} de piso a piso", c.Pavimentos.ToString(Br), "");
+            var textoPav = e.AlturasPavimentos != null && e.AlturasPavimentos.Count > 0
+                ? "pelos níveis do projeto"
+                : (c.AlturaTerreo > c.AlturaTipo ? $"térreo de {M(c.AlturaTerreo)} e tipo de {M(c.AlturaTipo)}" : $"{M(c.AlturaTipo)} de piso a piso");
+            P("Pavimentos", textoPav, c.Pavimentos.ToString(Br), "");
             P("Área construída estimada", limitadoPeloIndice ? $"limitada pelo índice de {N(r.IndiceMaximo.Value)}" : $"{N(c.Projecao)} × {c.Pavimentos}", M2(c.AreaConstruida), "");
             P("Índice resultante", $"{N(c.AreaConstruida)} / {N(c.AreaTerreno)}", c.Indice.ToString("0.00", Br), "");
             if (cidade.Permeabilidade != null)

@@ -814,5 +814,47 @@ Certo("permeável maior que o terreno sinaliza PermeavelMaiorQueTerreno e avisa 
     && permMaior.Avisos.Any(a => a.Contains("maior que a área do terreno"))
     && permMaior.Avisos.Any(a => a.Contains("não foi recortada")));
 
+// ============================================================
+// Viabilidade: volume e pavimentos pelas alturas dos níveis
+// ============================================================
+
+var alturasNiveisTeste = MedicaoProjeto.AlturasEntreNiveis(new[]
+{
+    ("N0-AC-CALÇADA", 0.0),
+    ("N0-ES-FUNDAÇÃO", -1.5),
+    ("N1-ES-TÉRREO", 0.30),
+    ("N1-AC-TÉRREO", 0.35),
+    ("N2-ES-TIPO", 4.50),
+    ("N2-AC-TIPO", 4.55),
+    ("N3-AC-TIPO", 7.95),
+    ("N4-AC-COBERTURA", 11.35),
+    ("N5-CASA DE MÁQUINAS", 14.0)
+}, cotaTerreo: 0.35);
+// Acima de 0,35 m (excluindo N2-ES-TIPO por ter par AC, Cobertura e Casa de máquinas): 4,55 - 0,35 = 4,20 m; 7,95 - 4,55 = 3,40 m
+Certo("AlturasEntreNiveis filtra desmarcados e mantém só AC no par ES/AC",
+    alturasNiveisTeste.Count == 2
+    && Math.Abs(alturasNiveisTeste[0] - 4.20) < 0.001
+    && Math.Abs(alturasNiveisTeste[1] - 3.40) < 0.001);
+
+var entSemNiveis = E(new[] { 20.0 }, 40, 18, "geral", "residencial");
+var cenSemNiveis = Ce(C(entSemNiveis), "h13-unico");
+Igual("sem níveis, resultado atual intacto (4 pavimentos em h13)", 4, cenSemNiveis.Pavimentos, 0);
+
+// Níveis diferentes: térreo 4,20 m + 3,40 + 3,40 + 3,40 = 14,40 (com folga do térreo: 4,20 - 1,20 = 3,00; 3,00 + 3*3,40 = 13,20 > 13,00 -> 3 pavimentos!)
+var entNiveisDif = E(new[] { 20.0 }, 40, 18, "geral", "residencial");
+entNiveisDif.AlturasPavimentos = new List<double> { 4.20, 3.40, 3.40, 3.40 };
+var cenNiveisDif = Ce(C(entNiveisDif), "h13-unico");
+Igual("níveis mais altos reduzem contagem para 3 pavimentos em h13", 3, cenNiveisDif.Pavimentos, 0);
+Igual("primeiro bloco usa altura do nível (4,20 m) e segundo 3,40 m", 4.20, cenNiveisDif.Blocos[0].Altura, 0.001);
+Igual("segundo bloco usa altura do nível (3,40 m)", 3.40, cenNiveisDif.Blocos[1].Altura, 0.001);
+Igual("limites da lei não mudam com níveis diferentes (altura física 14,95 m)", 14.95, cenNiveisDif.Limites.Altura.Maxima, 0.001);
+
+// Níveis só até a metade: 2 níveis informados (4,00 m e 3,20 m), acima do último continua padrão (3,00 m) -> cabe 4,00-1,00 + 3,20 + 3,00 + 3,00 = 12,20 <= 13,00 -> 4 pavimentos
+var entMeio = E(new[] { 20.0 }, 40, 18, "geral", "residencial");
+entMeio.AlturasPavimentos = new List<double> { 4.00, 3.20 };
+var cenMeio = Ce(C(entMeio), "h13-unico");
+Igual("níveis só até a metade continuam com altura padrão (4 pavimentos)", 4, cenMeio.Pavimentos, 0);
+Igual("terceiro pavimento após último nível usa padrão (3,00 m)", 3.00, cenMeio.Blocos[2].Altura, 0.001);
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

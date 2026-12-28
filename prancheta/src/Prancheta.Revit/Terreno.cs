@@ -86,6 +86,7 @@ namespace Prancheta.Revit
                 projeto = doc.Title,
                 sugerido = sugerido?.UniqueId ?? "",
                 niveis = niveis.Select(n => new { id = n.UniqueId, nome = n.Name, cota = Math.Round(Metros(n.ProjectElevation), 3) }).ToList(),
+                niveisPavimento = MedicaoProjeto.NiveisPavimentoFiltrados(niveis.Select(n => (n.Name, Math.Round(Metros(n.ProjectElevation), 4)))),
                 estudoGravado = gravado?.Limites == null ? null : new
                 {
                     regime = gravado.Limites.RegimeNome,
