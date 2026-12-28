@@ -908,5 +908,39 @@ Certo("pavimentos com diferença <= 0,10 m² agrupam e mantêm a soma real (600,
 var entAntiga = new Entrada();
 Certo("estudo antigo sem UsarAlturasNiveis (null) não desabilita os níveis", entAntiga.UsarAlturasNiveis == null);
 
+// Opção "Usar as folgas na altura toda"
+var entFolga280 = E(new[] { 20.0 }, 40, 18, "geral", "residencial");
+entFolga280.AlturasPavimentos = new List<double> { 2.80, 2.80, 2.80, 2.80, 2.80 };
+entFolga280.Platibanda = 0.75;
+entFolga280.UsarFolgasAlturaToda = false;
+var cen280Desl = Ce(C(entFolga280), "h13-unico");
+entFolga280.UsarFolgasAlturaToda = true;
+var cen280Lig = Ce(C(entFolga280), "h13-unico");
+Igual("13 m com 5 pav. de 2,80 m e platibanda 0,75 m: desligada dá 4 pav.", 4, cen280Desl.Pavimentos, 0);
+Igual("13 m com 5 pav. de 2,80 m e platibanda 0,75 m: ligada dá 5 pav.", 5, cen280Lig.Pavimentos, 0);
+Certo("ligada inclui observação confirmar do CO art. 18 §4º",
+    cen280Lig.Observacoes.Any(o => o.Tipo == "confirmar" && o.Texto.Contains("CO, art. 18, §4º")));
+Igual("recuos e limites do quadro não mudam com folga na altura toda",
+    cen280Desl.Limites.RecuoLateral, cen280Lig.Limites.RecuoLateral, 0.001);
+
+var entFolga300 = E(new[] { 20.0 }, 40, 18, "geral", "residencial");
+entFolga300.Platibanda = 0.75;
+entFolga300.UsarFolgasAlturaToda = false;
+var cen300Desl = Ce(C(entFolga300), "h13-unico");
+entFolga300.UsarFolgasAlturaToda = true;
+var cen300Lig = Ce(C(entFolga300), "h13-unico");
+Igual("13 m com pav. de 3,00 m e platibanda 0,75 m: desligada dá 4 pav.", 4, cen300Desl.Pavimentos, 0);
+Igual("13 m com pav. de 3,00 m e platibanda 0,75 m: ligada dá 4 pav.", 4, cen300Lig.Pavimentos, 0);
+
+// AlturaPlatibandaDosNiveis
+var platDosNiveis = MedicaoProjeto.AlturaPlatibandaDosNiveis(new[]
+{
+    ("N3-AC-TIPO", 8.00),
+    ("N4-ES-COBERTURA", 11.15),
+    ("N4-AC-COBERTURA", 11.20),
+    ("N5-PLATIBANDA", 12.00)
+});
+Igual("AlturaPlatibandaDosNiveis calcula entre cobertura AC e platibanda", 0.80, platDosNiveis ?? -1, 0.001);
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

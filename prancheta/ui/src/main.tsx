@@ -63,6 +63,8 @@ function App() {
   const [alturasDosNiveis, setAlturasDosNiveis] = useState<number[]>([]);
   const [alturasDetalhes, setAlturasDetalhes] = useState<{ nome: string; altura: number }[]>([]);
   const [alturasErro, setAlturasErro] = useState<string>();
+  const [usarFolgasAlturaToda, setUsarFolgasAlturaToda] = useState(false);
+  const [platibanda, setPlatibanda] = useState('0,75');
   const [locInfo, setLocInfo] = useState<ResultadoLocalizacao>();
   const [outorgaAberta, setOutorgaAberta] = useState(false);
   const [outorgaPav, setOutorgaPav] = useState<number>();
@@ -173,13 +175,15 @@ function App() {
         ...paraEntrada(campos),
         usarAlturasNiveis,
         alturasPavimentos: usarAlturasNiveis ? alturasDosNiveis : [],
+        usarFolgasAlturaToda,
+        platibanda: usarFolgasAlturaToda ? (niveis?.platibandaNiveis ?? ler(platibanda) ?? 0.75) : undefined,
       };
       pedir<Estudo>('calcular', entrada)
         .then((estudo) => { if (n === rodada.current) { setResultado({ entrada, estudo }); setFalha(undefined); } })
         .catch((e: Error) => { if (n === rodada.current) setFalha(e.message); });
     }, 150);
     return () => clearTimeout(espera);
-  }, [campos, inicio, usarAlturasNiveis, alturasDosNiveis]);
+  }, [campos, inicio, usarAlturasNiveis, alturasDosNiveis, usarFolgasAlturaToda, platibanda, niveis]);
 
   useEffect(() => {
     setOutorgaPav(undefined);
@@ -243,6 +247,8 @@ function App() {
         pularAutoLoc.current = true;
       setCampos(entradaParaCampos(r.entrada, r.marcacao ?? ''));
       setUsarAlturasNiveis(r.entrada.usarAlturasNiveis ?? true);
+      setUsarFolgasAlturaToda(Boolean(r.entrada.usarFolgasAlturaToda));
+      if (r.entrada.platibanda != null) setPlatibanda(paraNumeroTexto(r.entrada.platibanda));
       setEscolhido(r.cenarioId || undefined);
       setTocou(true);
       setDesenho({ ocupado: false });
@@ -334,6 +340,22 @@ function App() {
                               </button>
                             )}
                           </small>
+                        )}
+                        <label className="check" style={{ marginTop: 6 }}>
+                          <input type="checkbox" checked={usarFolgasAlturaToda} onChange={(e) => { setUsarFolgasAlturaToda(e.target.checked); setDesenho({ ocupado: false }); }} />
+                          <span>Usar as folgas na altura toda</span>
+                        </label>
+                        {usarFolgasAlturaToda && (
+                          <>
+                            {niveis?.platibandaNiveis != null ? (
+                              <small>Platibanda descontada: {num(niveis.platibandaNiveis)} m (níveis de cobertura e platibanda).</small>
+                            ) : (
+                              <label className="campo" style={{ marginTop: 4 }}><span>Platibanda (m)</span>
+                                <input type="text" value={platibanda} onChange={(e) => { setPlatibanda(e.target.value); setDesenho({ ocupado: false }); }} />
+                              </label>
+                            )}
+                            <small className="obs confirmar">Folga usada na altura toda: prática já aprovada, mas o CO, art. 18, §4º, trata do térreo. Confirmar com a prefeitura.</small>
+                          </>
                         )}
                       </label>
                       <button type="button" className="principal" disabled={desenho.ocupado || !base} onClick={desenhar}>Desenhar no Revit</button>

@@ -314,6 +314,14 @@ namespace Prancheta.Regras
             var R = proj.RecuoLateralFundos;
             var limites = MontarLimites(cidade, zona, r, e, frente, proj.Recuos.Esquerda, proj.Recuos.Fundos, ativa);
 
+            var folgaContagem = (cidade.FolgaTerreo?.Valor ?? 0) * r.Altura;
+            if (e.UsarFolgasAlturaToda)
+            {
+                var platibanda = Math.Max(0, e.Platibanda ?? 0.75);
+                util = Math.Max(0, limites.Altura.Maxima - platibanda);
+                folgaContagem = 0;
+            }
+
             var c = new Cenario
             {
                 Id = $"{r.Id}-{arranjo}{(ativa ? "-ativa" : "")}",
@@ -356,7 +364,7 @@ namespace Prancheta.Regras
                 util,
                 c.AlturaTerreo,
                 c.AlturaTipo,
-                (cidade.FolgaTerreo?.Valor ?? 0) * r.Altura,
+                folgaContagem,
                 e.AlturasPavimentos);
             c.Pavimentos = alturasUsadas.Count;
             c.AlturasUsadas = alturasUsadas;
@@ -530,6 +538,11 @@ namespace Prancheta.Regras
             var semFundos = e.Poligono != null && !e.Lados.Contains("fundos");
             if (e.Poligono != null) P("Testada", "medida nos pontos marcados", M(e.Testadas[0]), "");
             P("Altura máxima", "", M(r.Altura), r.Artigo);
+            if (e.UsarFolgasAlturaToda)
+            {
+                var plat = Math.Max(0, e.Platibanda ?? 0.75);
+                P("Folga na altura toda", $"{N(c.Limites.Altura.Maxima)} − {N(plat)} (platibanda)", M(util), c.Limites.Altura.Artigos);
+            }
             if (Math.Abs(e.CotaTerreo) > Eps)
             {
                 var artigo = cidade.FolgaSoleira?.Artigo ?? "";
@@ -572,6 +585,8 @@ namespace Prancheta.Regras
         private static void EscreverObservacoes(Cidade cidade, Zona zona, Regime r, Entrada e, Cenario c, double util)
         {
             var o = c.Observacoes;
+            if (e.UsarFolgasAlturaToda)
+                o.Add(Obs("confirmar", "Folga usada na altura toda: prática já aprovada, mas o CO, art. 18, §4º, trata do térreo. Confirmar com a prefeitura.", cidade.FolgaTerreo?.Artigo ?? ""));
             var artigoSoleira = cidade.FolgaSoleira?.Artigo ?? "";
             if (e.CotaTerreo > Eps)
             {

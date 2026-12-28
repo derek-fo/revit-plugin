@@ -681,6 +681,32 @@ namespace Prancheta.Regras
             return saida;
         }
 
+        /// <summary>Altura entre o primeiro nível de cobertura (AC se houver par ES/AC) e o primeiro de platibanda acima dele.</summary>
+        public static double? AlturaPlatibandaDosNiveis(IEnumerable<(string Nome, double Cota)> niveis)
+        {
+            var lista = (niveis ?? Enumerable.Empty<(string Nome, double Cota)>()).ToList();
+
+            double? PrimeiroNivelCom(string palavra, double? acimaDe)
+            {
+                var cand = lista.Where(n => NormalizarTexto(n.Nome).Contains(palavra)).ToList();
+                var pares = NiveisDuplicadosEsAc(cand.Select(n => n.Nome));
+                var chavesAC = new HashSet<string>(pares.Select(p => AnalisarNivel(p.NomeAC).ChavePar), StringComparer.Ordinal);
+                return cand
+                    .Where(n => !(AnalisarNivel(n.Nome).EhES && chavesAC.Contains(AnalisarNivel(n.Nome).ChavePar)))
+                    .Select(n => n.Cota)
+                    .Where(c => !acimaDe.HasValue || c > acimaDe.Value + 0.01)
+                    .OrderBy(c => c)
+                    .Cast<double?>()
+                    .FirstOrDefault();
+            }
+
+            var cob = PrimeiroNivelCom("cobertura", null);
+            if (!cob.HasValue) return null;
+            var plat = PrimeiroNivelCom("platibanda", cob.Value);
+            if (!plat.HasValue) return null;
+            return Math.Round(plat.Value - cob.Value, 4);
+        }
+
         public static List<(string NomeES, string NomeAC)> NiveisDuplicadosEsAc(IEnumerable<string> nomesNiveis)
         {
             var porChave = new Dictionary<string, (string ES, string AC)>(StringComparer.Ordinal);

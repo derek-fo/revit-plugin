@@ -122,6 +122,11 @@ namespace Prancheta.Revit
                             niveisRevit.Select(n => (n.Name, UnitUtils.ConvertFromInternalUnits(n.ProjectElevation, UnitTypeId.Meters))),
                             cotaBase);
                     }
+                    if (dados.Entrada.UsarFolgasAlturaToda && !dados.Entrada.Platibanda.HasValue)
+                    {
+                        dados.Entrada.Platibanda = MedicaoProjeto.AlturaPlatibandaDosNiveis(
+                            niveisRevit.Select(n => (n.Name, UnitUtils.ConvertFromInternalUnits(n.ProjectElevation, UnitTypeId.Meters)))) ?? 0.75;
+                    }
                 }
                 else if (dados.Entrada.UsarAlturasNiveis == false)
                 {

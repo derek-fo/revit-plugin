@@ -41,6 +41,10 @@ namespace Prancheta.Regras
         public List<double> AlturasPavimentos { get; set; } = new List<double>();
         /// <summary>Escolha do usuário: true/null = níveis do projeto, false = padrão de 3,00 m.</summary>
         public bool? UsarAlturasNiveis { get; set; }
+        /// <summary>Quando verdadeiro, aplica as folgas legais na altura total (descontando a platibanda) na contagem de pavimentos.</summary>
+        public bool UsarFolgasAlturaToda { get; set; }
+        /// <summary>Altura da platibanda (m) descontada quando UsarFolgasAlturaToda está ligada. Padrão 0,75 m.</summary>
+        public double? Platibanda { get; set; }
 
         /// <summary>Nome padronizado do uso para o quadro de áreas (Residencial, Comercial ou Misto).</summary>
         public static string NomeUso(string uso) => uso switch

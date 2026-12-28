@@ -94,6 +94,7 @@ namespace Prancheta.Revit
                 projeto = doc.Title,
                 sugerido = sugerido?.UniqueId ?? "",
                 niveis = niveis.Select(n => new { id = n.UniqueId, nome = n.Name, cota = Math.Round(Metros(n.ProjectElevation), 3) }).ToList(),
+                platibandaNiveis = MedicaoProjeto.AlturaPlatibandaDosNiveis(niveis.Select(n => (n.Name, Metros(n.ProjectElevation)))),
                 estudoGravado = gravado?.Limites == null ? null : new
                 {
                     regime = gravado.Limites.RegimeNome,
@@ -200,6 +201,8 @@ namespace Prancheta.Revit
                 Criar(doc, "Lote", Lotes(entrada, cenario).Select(l => Prisma(posicao, l, -0.05, 0.05)).ToList(), "Lote informado no estudo de viabilidade");
                 var nota = string.Format(Br, "{0}: até {1:N0} m² de projeção, {2} pavimentos, {3:N0} m² construídos. Estudo preliminar.",
                     cenario.Nome, cenario.Projecao, cenario.Pavimentos, cenario.AreaConstruida);
+                if (entrada.UsarFolgasAlturaToda)
+                    nota += " Folga usada na altura toda: prática já aprovada, mas o CO, art. 18, §4º, trata do térreo. Confirmar com a prefeitura.";
 
                 var vista = new OverrideGraphicSettings();
                 vista.SetSurfaceTransparency(60);
