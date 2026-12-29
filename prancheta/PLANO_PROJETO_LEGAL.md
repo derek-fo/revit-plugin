@@ -215,7 +215,9 @@ Lido em um projeto de casa. Falta repetir com um edifício, sem travar o Passo 1
 - Nesta primeira entrega (20 regras do 1A), lê só o necessário para essas 20 regras.
 - Imagem, PDF e DWG não são lidos: os itens que dependem deles viram "Conferir à mão".
 - Limites vêm do `EstudoGravado`. Sem estudo, as regras de lei viram "Conferir à mão", com o aviso "rode a Viabilidade".
-- `FOL-9`: ignora viewport cujo tipo não mostra título; `FOL-12`: só situação, localização, plantas e a própria folha, um achado por vínculo.
+- `FOL-9`: ignora viewport cujo tipo não mostra título; `FOL-12`: só situação, localização, plantas e a própria folha, um achado por vínculo (diferencia `NotFound` de `Unloaded`/workset fechado).
+- `PER-2`: lê pisos permeáveis visíveis na planta (qualquer nível), deduplicados por `ElementId` no motor; falha de leitura vira `Conferir à mão`.
+- Quadro antigo: reconhecido também por dois termos ("taxa de ocupação", "índices urbanísticos", "índice de aproveitamento") ou "quadro de áreas" nos textos das folhas `PL-` e vistas (incluindo legendas).
 
 **Pronto quando:** analisar não cria transação e não marca o arquivo como modificado.
 

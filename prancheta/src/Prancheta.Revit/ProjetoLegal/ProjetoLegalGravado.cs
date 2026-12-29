@@ -63,7 +63,8 @@ namespace Prancheta.Revit
             var info = doc?.ProjectInformation;
             if (info != null)
             {
-                sug.Proprietarios = LerParam(info, BuiltInParameter.PROJECT_ORGANIZATION_NAME);
+                var cliente = LerParam(info, BuiltInParameter.CLIENT_NAME);
+                sug.Proprietarios = EhTextoPadraoTemplate(cliente) ? "" : cliente;
                 sug.Endereco = LerParam(info, BuiltInParameter.PROJECT_ADDRESS);
             }
 
@@ -121,6 +122,18 @@ namespace Prancheta.Revit
                 NumeroEndereco = (s.NumeroEndereco ?? "").Trim(),
                 MedidasTerreno = medidas
             };
+        }
+
+        private static bool EhTextoPadraoTemplate(string valor)
+        {
+            if (string.IsNullOrWhiteSpace(valor)) return true;
+            var norm = AnaliseProjetoLegal.NormalizarTexto(valor).Trim();
+            return norm == "nome do cliente"
+                || norm == "client name"
+                || norm == "owner"
+                || norm == "proprietario"
+                || norm.Contains("insira aqui")
+                || norm.Contains("digite aqui");
         }
 
         private static string LerParam(Element el, BuiltInParameter bip)

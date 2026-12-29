@@ -1834,7 +1834,7 @@ var fPer2 = new List<FolhaLida>
         new VistaLida
         {
             Nome = "Planta 1", Tipo = TipoVistaLegal.Planta, Escala = 50,
-            AreaPermeavelRegioesM2 = 120.00,
+            PermeavelPisosERegioes = GrupoLido<AreaPermeavelElementoLido>.ComItens(new AreaPermeavelElementoLido { ElementoId = "piso1", AreaM2 = 120.00 }),
             Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "amb1", Nome = "Jardim", AreaM2 = 95.00, EhPermeavel = true })
         },
         new VistaLida
@@ -1900,6 +1900,103 @@ var fFol9Oculto = new List<FolhaLida>
 };
 Certo("FOL-9 ignora viewport cujo tipo não mostra título",
     AnaliseProjetoLegal.Executar(fFol9Oculto, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-9").Situacao == SituacaoAchado.Ok);
+
+// Correções pós-teste real
+// PER-2: mesmo piso em duas plantas conta uma vez; falha dá ConferirAMao
+var fPer2Dedup = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:50", new[]
+    {
+        new VistaLida { Nome = "P1", Tipo = TipoVistaLegal.Planta, Escala = 50, PermeavelPisosERegioes = GrupoLido<AreaPermeavelElementoLido>.ComItens(new AreaPermeavelElementoLido { ElementoId = "pisoPerm1", AreaM2 = 95.00 }) },
+        new VistaLida { Nome = "P2", Tipo = TipoVistaLegal.Planta, Escala = 50, PermeavelPisosERegioes = GrupoLido<AreaPermeavelElementoLido>.ComItens(new AreaPermeavelElementoLido { ElementoId = "pisoPerm1", AreaM2 = 95.00 }) }
+    })
+};
+Certo("PER-2: mesmo piso permeável em duas plantas conta uma vez (95 m² = OK)",
+    AnaliseProjetoLegal.Executar(fPer2Dedup, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PER-2").Situacao == SituacaoAchado.Ok);
+
+var fPer2Falha = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:50", new[]
+    {
+        new VistaLida { Nome = "P1", Tipo = TipoVistaLegal.Planta, Escala = 50, PermeavelPisosERegioes = GrupoLido<AreaPermeavelElementoLido>.NaoLido("erro ao ler piso") }
+    })
+};
+Certo("PER-2: falha na leitura de pisos/regiões dá ConferirAMao",
+    AnaliseProjetoLegal.Executar(fPer2Falha, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PER-2").Situacao == SituacaoAchado.ConferirAMao);
+
+// Parede cortina e porta com o mesmo código e medidas diferentes: Corrigir
+var fCortina = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:50", new[]
+    {
+        new VistaLida
+        {
+            Nome = "Planta", Tipo = TipoVistaLegal.Planta, Escala = 50,
+            Portas = GrupoLido<EsquadriaLida>.ComItens(new EsquadriaLida { ElementoId = "pt1", EhPorta = true, Codigo = "P01", LarguraM = 0.80, AlturaM = 2.10, TemDimensoes = true }),
+            Janelas = GrupoLido<EsquadriaLida>.ComItens(new EsquadriaLida { ElementoId = "pc1", EhPorta = false, Codigo = "P01", LarguraM = 2.40, AlturaM = 2.10, TemDimensoes = true })
+        }
+    })
+};
+Certo("ESQ-3: parede cortina e porta com mesmo código P01 e medidas diferentes dá Corrigir",
+    AnaliseProjetoLegal.Executar(fCortina, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "ESQ-3").Situacao == SituacaoAchado.Corrigir);
+
+// Identificadores não lidos: ConferirAMao, sem achado de 'sem identificador'
+var fTagsNaoLidos = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:50", new[]
+    {
+        new VistaLida
+        {
+            Nome = "Planta", Tipo = TipoVistaLegal.Planta, Escala = 50,
+            Portas = GrupoLido<EsquadriaLida>.NaoLido("Falha ao ler identificadores"),
+            Janelas = GrupoLido<EsquadriaLida>.NaoLido("Falha ao ler identificadores")
+        }
+    })
+};
+var achEsq1NaoLido = AnaliseProjetoLegal.Executar(fTagsNaoLidos, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "ESQ-1");
+Certo("ESQ-1: identificadores não lidos dá ConferirAMao e não acusa sem identificador",
+    achEsq1NaoLido.Situacao == SituacaoAchado.ConferirAMao && !achEsq1NaoLido.Mensagem.Contains("sem dimensões"));
+
+// DWG não encontrado vs descarregado: mensagens diferentes
+var fDwgEstados = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:100", new[]
+    {
+        new VistaLida
+        {
+            Nome = "Situação", Tipo = TipoVistaLegal.Situacao, Escala = 100,
+            Vinculos = GrupoLido<VinculoLido>.ComItens(
+                new VinculoLido { ElementoId = "v1", Tipo = "Vínculo DWG", Nome = "a.dwg", Estado = EstadoVinculo.NaoEncontrado },
+                new VinculoLido { ElementoId = "v2", Tipo = "Vínculo DWG", Nome = "b.dwg", Estado = EstadoVinculo.Descarregado, DetalheEstado = "descarregado" })
+        }
+    })
+};
+var achFol12Est = AnaliseProjetoLegal.Executar(fDwgEstados, dadosOk, pelotas, cfgPl).Achados.Where(a => a.RegraId == "FOL-12").ToList();
+Certo("FOL-12: DWG não encontrado e descarregado geram Corrigir com mensagens diferentes",
+    achFol12Est.Count == 2
+    && achFol12Est[0].Situacao == SituacaoAchado.Corrigir && achFol12Est[1].Situacao == SituacaoAchado.Corrigir
+    && achFol12Est[0].Mensagem != achFol12Est[1].Mensagem);
+
+// Quadro antigo reconhecido por dois termos; um termo sozinho não basta
+Certo("quadro antigo: dois termos reconhecem e um termo sozinho não basta",
+    AnaliseProjetoLegal.EhQuadroAntigoPorTextos(new[] { "Taxa de Ocupação: 40%", "Índice de Aproveitamento: 0,8" })
+    && !AnaliseProjetoLegal.EhQuadroAntigoPorTextos(new[] { "Taxa de ocupação máxima de 70%" })
+    && AnaliseProjetoLegal.EhQuadroAntigoPorTextos(new[] { "QUADRO DE ÁREAS" }));
+
+// Escada com desnível diferente de degraus × altura: Corrigir
+var fEscadaErro = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:50", new[]
+    {
+        new VistaLida
+        {
+            Nome = "Planta", Tipo = TipoVistaLegal.Planta, Escala = 50,
+            Escadas = GrupoLido<EscadaLida>.ComItens(new EscadaLida { ElementoId = "esc1", NumeroDegraus = 15, AlturaDegrauM = 0.18, DesnivelM = 3.10 })
+        }
+    })
+};
+Certo("ESC-1: desnível diferente de degraus × altura dá Corrigir",
+    AnaliseProjetoLegal.Executar(fEscadaErro, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "ESC-1").Situacao == SituacaoAchado.Corrigir);
 
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

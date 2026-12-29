@@ -23,7 +23,7 @@ namespace Prancheta.Revit
 
                 var tarefa = new TarefaRevit();
                 var iniciais = ProjetoLegalGravado.SugerirIniciais(doc);
-                var janela = new JanelaProjetoLegal(tarefa, ExternalEvent.Create(tarefa), iniciais);
+                var janela = new JanelaProjetoLegal(doc, doc.Title ?? "", tarefa, ExternalEvent.Create(tarefa), iniciais);
                 new WindowInteropHelper(janela).Owner = dados.Application.MainWindowHandle;
                 janela.Closed += (s, e) => _janela = null;
                 _janela = janela;

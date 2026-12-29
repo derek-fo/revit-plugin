@@ -29,6 +29,8 @@ namespace Prancheta.Revit
         private static readonly Brush Laranja = Cor(0xF0, 0xA8, 0x3C);
         private static readonly Brush Verde = Cor(0x3F, 0xB9, 0x50);
 
+        private readonly Document _docOrigem;
+        private readonly string _tituloOrigem;
         private readonly TarefaRevit _tarefa;
         private readonly ExternalEvent _evento;
 
@@ -49,8 +51,10 @@ namespace Prancheta.Revit
 
         private ResultadoProjetoLegal _resultado = new ResultadoProjetoLegal();
 
-        public JanelaProjetoLegal(TarefaRevit tarefa, ExternalEvent evento, DadosProjetoLegalSalvos iniciais)
+        public JanelaProjetoLegal(Document docOrigem, string tituloOrigem, TarefaRevit tarefa, ExternalEvent evento, DadosProjetoLegalSalvos iniciais)
         {
+            _docOrigem = docOrigem;
+            _tituloOrigem = string.IsNullOrWhiteSpace(tituloOrigem) ? "original" : tituloOrigem;
             _tarefa = tarefa;
             _evento = evento;
 
@@ -209,13 +213,39 @@ namespace Prancheta.Revit
             MedidasTerreno = _txtMedidas.Text ?? ""
         };
 
+        private Document GarantirDocumentoOrigem(UIApplication app)
+        {
+            if (_docOrigem == null || !_docOrigem.IsValidObject)
+                throw new InvalidOperationException($"O projeto \"{_tituloOrigem}\" foi fechado. Feche esta janela e abra de novo no projeto desejado.");
+
+            var ativo = app?.ActiveUIDocument?.Document;
+            if (ativo == null || !ReferenceEquals(ativo, _docOrigem))
+                throw new InvalidOperationException($"Esta janela é do projeto \"{_tituloOrigem}\". Volte para ele ou feche e abra de novo.");
+
+            return _docOrigem;
+        }
+
+        private void EnviarParaRevit(Func<UIApplication, object> acao, Action<object, string> aoTerminar)
+        {
+            if (!_tarefa.Preparar(acao, aoTerminar))
+            {
+                _statusBarra.Text = "O Revit está ocupado. Tente de novo.";
+                return;
+            }
+            if (_evento.Raise() != ExternalEventRequest.Accepted)
+            {
+                _tarefa.Cancelar();
+                _statusBarra.Text = "O Revit está ocupado. Tente de novo.";
+            }
+        }
+
         private void SalvarDados()
         {
             var form = LerFormulario();
             _statusBarra.Text = "Salvando dados no projeto…";
-            var ok = _tarefa.Preparar(app =>
+            EnviarParaRevit(app =>
             {
-                var doc = app.ActiveUIDocument?.Document ?? throw new InvalidOperationException("Nenhum projeto aberto.");
+                var doc = GarantirDocumentoOrigem(app);
                 using var t = new Transaction(doc, "Salvar dados do Projeto Legal");
                 t.Start();
                 ProjetoLegalGravado.Gravar(doc, form);
@@ -227,27 +257,27 @@ namespace Prancheta.Revit
                 {
                     _statusBarra.Text = string.IsNullOrWhiteSpace(erro)
                         ? "Dados salvos no projeto."
-                        : $"Erro ao salvar: {erro}";
+                        : erro;
                 });
             });
-            if (ok) _evento.Raise();
         }
 
         private void ExecutarAnalise()
         {
             var form = LerFormulario();
             _statusBarra.Text = "Analisando folhas PL-…";
-            var ok = _tarefa.Preparar(app =>
+            EnviarParaRevit(app =>
             {
-                var doc = app.ActiveUIDocument?.Document ?? throw new InvalidOperationException("Nenhum projeto aberto.");
+                var doc = GarantirDocumentoOrigem(app);
                 var pastaCidades = Path.Combine(Aplicativo.Pasta, "cidades");
                 var cidades = Cidade.LerPasta(pastaCidades);
                 var pelotas = cidades.FirstOrDefault(c => c.Id == "pelotas") ?? cidades.FirstOrDefault();
                 var config = ConfigProjetoLegal.LerPasta(pastaCidades, "pelotas");
 
-                var (folhas, paramsProj, quadro, modificado) = LeitorProjetoLegalRevit.Ler(doc, config);
+                var (folhas, paramsProj, paramsProjNaoLidos, quadro, modificado) = LeitorProjetoLegalRevit.Ler(doc, config);
                 var dadosMotor = ProjetoLegalGravado.ConverterParaMotor(form, DateTime.Today);
                 dadosMotor.ParametrosProjeto = paramsProj;
+                dadosMotor.ParametrosProjetoNaoLidos = paramsProjNaoLidos;
                 dadosMotor.Quadro = quadro;
 
                 var resultado = AnaliseProjetoLegal.Executar(folhas, dadosMotor, pelotas, config);
@@ -258,7 +288,7 @@ namespace Prancheta.Revit
                 {
                     if (!string.IsNullOrWhiteSpace(erro))
                     {
-                        _statusBarra.Text = $"Erro na análise: {erro}";
+                        _statusBarra.Text = erro;
                         return;
                     }
                     var (folhas, resultado, modificado) = ((List<FolhaLida>, ResultadoProjetoLegal, bool))resObj;
@@ -270,7 +300,6 @@ namespace Prancheta.Revit
                         : $"Análise concluída em {folhas.Count} folha(s) PL- (sem alterar o modelo).";
                 });
             });
-            if (ok) _evento.Raise();
         }
 
         private void NavegarParaAchado(AchadoProjetoLegal achado)
@@ -285,10 +314,10 @@ namespace Prancheta.Revit
                 return;
             }
 
-            var ok = _tarefa.Preparar(app =>
+            EnviarParaRevit(app =>
             {
-                var uidoc = app.ActiveUIDocument ?? throw new InvalidOperationException("Nenhum projeto aberto.");
-                var doc = uidoc.Document;
+                var doc = GarantirDocumentoOrigem(app);
+                var uidoc = app.ActiveUIDocument;
 
                 if (!string.IsNullOrWhiteSpace(folhaNum))
                 {
@@ -317,10 +346,9 @@ namespace Prancheta.Revit
             {
                 Dispatcher.Invoke(() =>
                 {
-                    _statusBarra.Text = string.IsNullOrWhiteSpace(erro) ? (msgObj as string ?? "") : $"Não foi possível abrir: {erro}";
+                    _statusBarra.Text = string.IsNullOrWhiteSpace(erro) ? (msgObj as string ?? "") : erro;
                 });
             });
-            if (ok) _evento.Raise();
         }
 
         private void PreencherFiltroFolhas(List<FolhaLida> folhas)

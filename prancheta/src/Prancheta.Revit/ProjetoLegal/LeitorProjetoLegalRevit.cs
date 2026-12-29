@@ -14,7 +14,7 @@ namespace Prancheta.Revit
     {
         private static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
 
-        public static (List<FolhaLida> Folhas, List<ParametroInventario> ParamsProjeto, QuadroLido Quadro, bool ModificadoDuranteLeitura) Ler(
+        public static (List<FolhaLida> Folhas, List<ParametroInventario> ParamsProjeto, bool ParamsProjetoNaoLidos, QuadroLido Quadro, bool ModificadoDuranteLeitura) Ler(
             Document doc,
             ConfigProjetoLegal config)
         {
@@ -26,15 +26,15 @@ namespace Prancheta.Revit
                 .Where(f => !f.IsTemplate && InventarioFolhas.EhFolhaProjetoLegal(f.SheetNumber))
                 .ToList();
 
-            var paramsProjeto = doc.ProjectInformation != null
-                ? LerParametrosSimples(doc, doc.ProjectInformation)
-                : new List<ParametroInventario>();
+            var (paramsProjeto, paramsProjFalhou) = doc.ProjectInformation != null
+                ? LerParametrosSimples(doc.ProjectInformation)
+                : (new List<ParametroInventario>(), false);
 
             var prefsPerm = PermeavelGravado.Ler(doc);
             var tiposPisoPerm = new HashSet<string>(prefsPerm?.TiposPiso ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
             var tiposRegiaoPerm = new HashSet<string>(prefsPerm?.TiposRegiao ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
 
-            var cacheTextosSelo = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var cacheTextosSelo = new Dictionary<string, (List<string> Textos, bool Falhou)>(StringComparer.Ordinal);
             var vistasColocadasEmPL = new HashSet<ElementId>();
             var folhasLidas = new List<FolhaLida>();
 
@@ -46,7 +46,7 @@ namespace Prancheta.Revit
             var quadro = LerQuadroAreas(doc, todasFolhas, vistasColocadasEmPL);
             var modificadoDepois = doc.IsModified;
 
-            return (folhasLidas, paramsProjeto, quadro, !modificadoAntes && modificadoDepois);
+            return (folhasLidas, paramsProjeto, paramsProjFalhou, quadro, !modificadoAntes && modificadoDepois);
         }
 
         private static FolhaLida LerFolha(
@@ -55,9 +55,10 @@ namespace Prancheta.Revit
             ConfigProjetoLegal config,
             HashSet<string> tiposPisoPerm,
             HashSet<string> tiposRegiaoPerm,
-            Dictionary<string, List<string>> cacheTextosSelo,
+            Dictionary<string, (List<string> Textos, bool Falhou)> cacheTextosSelo,
             HashSet<ElementId> vistasColocadasEmPL)
         {
+            var (paramsFolha, paramsFolhaFalhou) = LerParametrosSimples(sheet);
             var folha = new FolhaLida
             {
                 Id = sheet.Id.ToString(),
@@ -67,7 +68,8 @@ namespace Prancheta.Revit
                 EscalaFolha = LerParametroTexto(sheet, BuiltInParameter.SHEET_SCALE),
                 DataEmissao = LerParametroTexto(sheet, BuiltInParameter.SHEET_ISSUE_DATE),
                 RevisaoAtual = LerParametroTexto(sheet, BuiltInParameter.SHEET_CURRENT_REVISION),
-                ParametrosFolha = LerParametrosSimples(doc, sheet)
+                ParametrosFolha = paramsFolha,
+                ParametrosNaoLidos = paramsFolhaFalhou
             };
 
             if (sheet.IsPlaceholder) return folha;
@@ -89,7 +91,10 @@ namespace Prancheta.Revit
                     }
                 }
             }
-            catch { }
+            catch
+            {
+                folha.RevisoesNaoLidas = true;
+            }
 
             // Selos
             folha.Selos = LerGrupo(() =>
@@ -101,15 +106,22 @@ namespace Prancheta.Revit
                     .ToElements();
                 foreach (var el in selos)
                 {
+                    var (pInst, falhouInst) = LerParametrosSimples(el);
                     var selo = new SeloLido
                     {
                         ElementoId = el.Id.ToString(),
-                        Parametros = LerParametrosSimples(doc, el)
+                        Parametros = pInst,
+                        ParametrosNaoLidos = falhouInst
                     };
                     if (el is FamilyInstance fi && fi.Symbol != null)
                     {
-                        selo.Parametros.AddRange(LerParametrosSimples(doc, fi.Symbol));
-                        selo.TextosFixos = LerTextosFixosSelo(doc, fi.Symbol.Family, cacheTextosSelo);
+                        var (pTipo, falhouTipo) = LerParametrosSimples(fi.Symbol);
+                        selo.Parametros.AddRange(pTipo);
+                        selo.ParametrosNaoLidos |= falhouTipo;
+
+                        var (textosFixos, falhouFixos) = LerTextosFixosSelo(doc, fi.Symbol.Family, cacheTextosSelo);
+                        selo.TextosFixos = textosFixos;
+                        selo.TextosFixosNaoLidos = falhouFixos;
                     }
                     lista.Add(selo);
                 }
@@ -171,11 +183,20 @@ namespace Prancheta.Revit
             if (ehPlanta)
             {
                 vista.Ambientes = LerGrupo(() => LerAmbientes(doc, view.Id, nivelId, config));
-                vista.AreaPermeavelRegioesM2 = LerAreaPermeavelPisosERegioes(doc, view, nivelId, tiposPisoPerm, tiposRegiaoPerm);
+                vista.PermeavelPisosERegioes = LerGrupo(() => LerPisosERegioesPermeaveis(doc, view, tiposPisoPerm, tiposRegiaoPerm));
 
-                var tagsPorElemento = LerMapaTagsEsquadrias(doc, view.Id);
-                vista.Portas = LerGrupo(() => LerEsquadrias(doc, view.Id, nivelId, BuiltInCategory.OST_Doors, ehPorta: true, tagsPorElemento));
-                vista.Janelas = LerGrupo(() => LerJanelasEParedeCortina(doc, view.Id, nivelId, tagsPorElemento));
+                var (tagsPorElemento, erroTags) = LerMapaTagsEsquadrias(doc, view.Id);
+                if (!string.IsNullOrEmpty(erroTags))
+                {
+                    vista.Portas = GrupoLido<EsquadriaLida>.NaoLido(erroTags);
+                    vista.Janelas = GrupoLido<EsquadriaLida>.NaoLido(erroTags);
+                }
+                else
+                {
+                    vista.Portas = LerGrupo(() => LerEsquadrias(doc, view.Id, nivelId, BuiltInCategory.OST_Doors, ehPorta: true, tagsPorElemento));
+                    vista.Janelas = LerGrupo(() => LerJanelasEParedeCortina(doc, view.Id, nivelId, tagsPorElemento));
+                }
+
                 vista.Escadas = LerGrupo(() => LerEscadas(doc, view.Id, nivelId));
                 vista.MarcasVista = LerGrupo(() => LerMarcasVista(doc, view.Id));
             }
@@ -202,7 +223,7 @@ namespace Prancheta.Revit
                 var tipo = doc.GetElement(tipoId);
                 var p = tipo?.get_Parameter(BuiltInParameter.VIEWPORT_ATTR_SHOW_LABEL);
                 if (p == null || !p.HasValue) return true;
-                var v = p.AsInteger(); // 0 = Não, 1 = Sim, 2 = Quando vários viewports
+                var v = p.AsInteger();
                 if (v == 0) return false;
                 if (v == 2) return qtdVpsNaFolha > 1;
                 return true;
@@ -329,61 +350,60 @@ namespace Prancheta.Revit
             return lista;
         }
 
-        private static double? LerAreaPermeavelPisosERegioes(
+        private static List<AreaPermeavelElementoLido> LerPisosERegioesPermeaveis(
             Document doc,
             View vista,
-            ElementId nivelId,
             HashSet<string> tiposPisoPerm,
             HashSet<string> tiposRegiaoPerm)
         {
-            if (tiposPisoPerm.Count == 0 && tiposRegiaoPerm.Count == 0) return null;
-            var somaPes2 = 0.0;
-            var encontrou = false;
+            var lista = new List<AreaPermeavelElementoLido>();
+            if (tiposPisoPerm.Count == 0 && tiposRegiaoPerm.Count == 0) return lista;
 
-            try
+            if (tiposPisoPerm.Count > 0)
             {
-                if (tiposPisoPerm.Count > 0)
+                // Pisos visíveis na planta, qualquer que seja o nível (deduplicação por ElementoId no motor).
+                var pisos = new FilteredElementCollector(doc, vista.Id)
+                    .OfClass(typeof(Floor))
+                    .Cast<Floor>();
+                foreach (var p in pisos)
                 {
-                    var pisos = new FilteredElementCollector(doc, vista.Id)
-                        .OfClass(typeof(Floor))
-                        .Cast<Floor>()
-                        .Where(f => nivelId == null || f.LevelId == nivelId);
-                    foreach (var p in pisos)
+                    var nomeTipo = doc.GetElement(p.GetTypeId())?.Name ?? "";
+                    if (!tiposPisoPerm.Contains(nomeTipo)) continue;
+                    var paramArea = p.get_Parameter(BuiltInParameter.HOST_AREA_COMPUTED);
+                    if (paramArea == null || !paramArea.HasValue)
+                        throw new InvalidOperationException($"Não foi possível ler a área do piso {p.Id}.");
+                    lista.Add(new AreaPermeavelElementoLido
                     {
-                        var nomeTipo = doc.GetElement(p.GetTypeId())?.Name ?? "";
-                        if (!tiposPisoPerm.Contains(nomeTipo)) continue;
-                        var paramArea = p.get_Parameter(BuiltInParameter.HOST_AREA_COMPUTED);
-                        if (paramArea != null && paramArea.HasValue)
-                        {
-                            somaPes2 += paramArea.AsDouble();
-                            encontrou = true;
-                        }
-                    }
-                }
-                if (tiposRegiaoPerm.Count > 0)
-                {
-                    var regioes = new FilteredElementCollector(doc, vista.Id)
-                        .OfClass(typeof(FilledRegion))
-                        .Cast<FilledRegion>();
-                    foreach (var reg in regioes)
-                    {
-                        var nomeTipo = doc.GetElement(reg.GetTypeId())?.Name ?? "";
-                        if (!tiposRegiaoPerm.Contains(nomeTipo)) continue;
-                        var paramArea = reg.get_Parameter(BuiltInParameter.HOST_AREA_COMPUTED);
-                        if (paramArea != null && paramArea.HasValue)
-                        {
-                            somaPes2 += paramArea.AsDouble();
-                            encontrou = true;
-                        }
-                    }
+                        ElementoId = p.Id.ToString(),
+                        AreaM2 = MetrosQuadrados(paramArea.AsDouble())
+                    });
                 }
             }
-            catch { }
 
-            return encontrou ? MetrosQuadrados(somaPes2) : (double?)null;
+            if (tiposRegiaoPerm.Count > 0)
+            {
+                var regioes = new FilteredElementCollector(doc, vista.Id)
+                    .OfClass(typeof(FilledRegion))
+                    .Cast<FilledRegion>();
+                foreach (var reg in regioes)
+                {
+                    var nomeTipo = doc.GetElement(reg.GetTypeId())?.Name ?? "";
+                    if (!tiposRegiaoPerm.Contains(nomeTipo)) continue;
+                    var paramArea = reg.get_Parameter(BuiltInParameter.HOST_AREA_COMPUTED);
+                    if (paramArea == null || !paramArea.HasValue)
+                        throw new InvalidOperationException($"Não foi possível ler a área da região {reg.Id}.");
+                    lista.Add(new AreaPermeavelElementoLido
+                    {
+                        ElementoId = reg.Id.ToString(),
+                        AreaM2 = MetrosQuadrados(paramArea.AsDouble())
+                    });
+                }
+            }
+
+            return lista;
         }
 
-        private static Dictionary<ElementId, string> LerMapaTagsEsquadrias(Document doc, ElementId vistaId)
+        private static (Dictionary<ElementId, string> Mapa, string Erro) LerMapaTagsEsquadrias(Document doc, ElementId vistaId)
         {
             var mapa = new Dictionary<ElementId, string>();
             try
@@ -403,9 +423,12 @@ namespace Prancheta.Revit
                             mapa[id] = txt;
                     }
                 }
+                return (mapa, null);
             }
-            catch { }
-            return mapa;
+            catch (Exception ex)
+            {
+                return (mapa, $"Falha ao ler identificadores: {ex.Message}");
+            }
         }
 
         private static List<EsquadriaLida> LerEsquadrias(
@@ -453,13 +476,51 @@ namespace Prancheta.Revit
         {
             var lista = LerEsquadrias(doc, vistaId, nivelId, BuiltInCategory.OST_Windows, ehPorta: false, tagsPorElemento);
 
-            // Parede cortina identificada: entra se tiver identificador na vista; sem identificador não gera achado.
+            // Parede cortina identificada (WallKind.Curtain) + painéis identificados, evitando duplicar o mesmo identificador entre parede e painel.
+            var idsPaineisDeParedesIdentificadas = new HashSet<ElementId>();
+            var paredesCortina = new FilteredElementCollector(doc, vistaId)
+                .OfClass(typeof(Wall))
+                .Cast<Wall>()
+                .Where(w => w.WallType?.Kind == WallKind.Curtain)
+                .Where(w => nivelId == null || w.LevelId == ElementId.InvalidElementId || w.LevelId == nivelId)
+                .ToList();
+
+            foreach (var w in paredesCortina)
+            {
+                if (!tagsPorElemento.TryGetValue(w.Id, out var txtTag)) continue;
+                var parsed = AnaliseProjetoLegal.InterpretarTextoIdentificadorEsquadria(txtTag);
+                lista.Add(new EsquadriaLida
+                {
+                    ElementoId = w.Id.ToString(),
+                    EhPorta = false,
+                    TextoIdentificador = txtTag,
+                    TemDimensoes = parsed.TemDimensoes,
+                    LarguraM = parsed.LarguraM,
+                    AlturaM = parsed.AlturaM,
+                    PeitorilM = parsed.PeitorilM,
+                    Codigo = parsed.Codigo
+                });
+
+                if (w.CurtainGrid != null)
+                {
+                    foreach (var pid in w.CurtainGrid.GetPanelIds())
+                    {
+                        if (tagsPorElemento.TryGetValue(pid, out var txtPainel)
+                            && string.Equals(txtPainel.Trim(), txtTag.Trim(), StringComparison.OrdinalIgnoreCase))
+                        {
+                            idsPaineisDeParedesIdentificadas.Add(pid);
+                        }
+                    }
+                }
+            }
+
             var paineis = new FilteredElementCollector(doc, vistaId)
                 .OfCategory(BuiltInCategory.OST_CurtainWallPanels)
                 .WhereElementIsNotElementType()
                 .ToElements();
             foreach (var p in paineis)
             {
+                if (idsPaineisDeParedesIdentificadas.Contains(p.Id)) continue;
                 if (!tagsPorElemento.TryGetValue(p.Id, out var txtTag)) continue;
                 var parsed = AnaliseProjetoLegal.InterpretarTextoIdentificadorEsquadria(txtTag);
                 lista.Add(new EsquadriaLida
@@ -490,7 +551,19 @@ namespace Prancheta.Revit
             var lista = new List<EscadaLida>();
             foreach (var esc in elems)
             {
-                var desnivel = Metros(esc.TopElevation - esc.BaseElevation);
+                var baseNivelId = esc.get_Parameter(BuiltInParameter.STAIRS_BASE_LEVEL_PARAM)?.AsElementId();
+                var topoNivelId = esc.get_Parameter(BuiltInParameter.STAIRS_TOP_LEVEL_PARAM)?.AsElementId();
+                var baseNivel = baseNivelId != null && baseNivelId != ElementId.InvalidElementId ? doc.GetElement(baseNivelId) as Level : null;
+                var topoNivel = topoNivelId != null && topoNivelId != ElementId.InvalidElementId ? doc.GetElement(topoNivelId) as Level : null;
+
+                var desnivel = 0.0;
+                if (baseNivel != null && topoNivel != null)
+                {
+                    var baseOff = esc.get_Parameter(BuiltInParameter.STAIRS_BASE_OFFSET)?.AsDouble() ?? 0.0;
+                    var topoOff = esc.get_Parameter(BuiltInParameter.STAIRS_TOP_OFFSET)?.AsDouble() ?? 0.0;
+                    desnivel = Metros((topoNivel.ProjectElevation + topoOff) - (baseNivel.ProjectElevation + baseOff));
+                }
+
                 var degraus = esc.ActualRisersNumber > 0 ? esc.ActualRisersNumber : esc.DesiredRisersNumber;
                 var hEspelho = esc.ActualRiserHeight > 0 ? Metros(esc.ActualRiserHeight) : 0;
                 var piso = esc.ActualTreadDepth > 0 ? Metros(esc.ActualTreadDepth) : 0;
@@ -517,23 +590,62 @@ namespace Prancheta.Revit
                 var nome = imgType?.Name ?? img.Name ?? "(sem nome)";
                 var ehPdf = caminho.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) || nome.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) || (imgType != null && imgType.PageNumber > 0);
                 var naoEncontrado = imgType != null && imgType.Source == ImageTypeSource.Link && !string.IsNullOrWhiteSpace(caminho) && !File.Exists(caminho);
-                lista.Add(new VinculoLido { ElementoId = img.Id.ToString(), Tipo = ehPdf ? "PDF" : "Imagem", Nome = nome, NaoEncontrado = naoEncontrado });
+                lista.Add(new VinculoLido
+                {
+                    ElementoId = img.Id.ToString(),
+                    Tipo = ehPdf ? "PDF" : "Imagem",
+                    Nome = nome,
+                    NaoEncontrado = naoEncontrado,
+                    Estado = naoEncontrado ? EstadoVinculo.NaoEncontrado : EstadoVinculo.Carregado
+                });
             }
             foreach (var imp in new FilteredElementCollector(doc, vistaId).OfClass(typeof(ImportInstance)).Cast<ImportInstance>())
             {
                 var linkType = doc.GetElement(imp.GetTypeId()) as CADLinkType;
                 var nome = linkType?.Name ?? imp.Name ?? "(sem nome)";
-                var naoEncontrado = false;
+                var estado = EstadoVinculo.Carregado;
+                var detalhe = "";
                 if (imp.IsLinked && linkType != null)
                 {
                     try
                     {
                         if (linkType.IsExternalFileReference())
-                            naoEncontrado = linkType.GetExternalFileReference()?.GetLinkedFileStatus() != LinkedFileStatus.Loaded;
+                        {
+                            var st = linkType.GetExternalFileReference()?.GetLinkedFileStatus();
+                            if (st == LinkedFileStatus.Loaded) estado = EstadoVinculo.Carregado;
+                            else if (st == LinkedFileStatus.NotFound) estado = EstadoVinculo.NaoEncontrado;
+                            else if (st == LinkedFileStatus.Unloaded || st == LinkedFileStatus.LocallyUnloaded)
+                            {
+                                estado = EstadoVinculo.Descarregado;
+                                detalhe = "descarregado";
+                            }
+                            else if (st == LinkedFileStatus.InClosedWorkset)
+                            {
+                                estado = EstadoVinculo.Descarregado;
+                                detalhe = "em workset fechado";
+                            }
+                            else
+                            {
+                                estado = EstadoVinculo.OutroEstado;
+                                detalhe = st?.ToString() ?? "desconhecido";
+                            }
+                        }
                     }
-                    catch { }
+                    catch (Exception ex)
+                    {
+                        estado = EstadoVinculo.NaoLido;
+                        detalhe = ex.Message;
+                    }
                 }
-                lista.Add(new VinculoLido { ElementoId = imp.Id.ToString(), Tipo = imp.IsLinked ? "Vínculo DWG" : "Importação DWG", Nome = nome, NaoEncontrado = naoEncontrado });
+                lista.Add(new VinculoLido
+                {
+                    ElementoId = imp.Id.ToString(),
+                    Tipo = imp.IsLinked ? "Vínculo DWG" : "Importação DWG",
+                    Nome = nome,
+                    NaoEncontrado = estado == EstadoVinculo.NaoEncontrado || estado == EstadoVinculo.Descarregado,
+                    Estado = estado,
+                    DetalheEstado = detalhe
+                });
             }
             return lista;
         }
@@ -565,8 +677,16 @@ namespace Prancheta.Revit
             var vistaPlugin = vistasDesenho.FirstOrDefault(QuadroGravado.EhVistaDoPlugin);
             if (vistaPlugin == null)
             {
-                var temAntigo = vistasDesenho.Any(v => v.Name.Contains("quadro", StringComparison.OrdinalIgnoreCase))
-                    || folhasPl.Any(f => new FilteredElementCollector(doc, f.Id).OfClass(typeof(TextNote)).Cast<TextNote>().Any(t => (t.Text ?? "").Contains("QUADRO DE", StringComparison.OrdinalIgnoreCase)));
+                var textos = new List<string>();
+                foreach (var f in folhasPl)
+                {
+                    textos.AddRange(new FilteredElementCollector(doc, f.Id).OfClass(typeof(TextNote)).Cast<TextNote>().Select(t => t.Text ?? ""));
+                }
+                foreach (var vid in vistasColocadasEmPL)
+                {
+                    textos.AddRange(new FilteredElementCollector(doc, vid).OfClass(typeof(TextNote)).Cast<TextNote>().Select(t => t.Text ?? ""));
+                }
+                var temAntigo = AnaliseProjetoLegal.EhQuadroAntigoPorTextos(textos);
                 return new QuadroLido { FoiLido = true, Presente = temAntigo, EhDoPlugin = false, QuadroAntigoTextosSoltos = temAntigo };
             }
 
@@ -600,18 +720,31 @@ namespace Prancheta.Revit
             return new QuadroLido { FoiLido = true, Presente = true, EhDoPlugin = true, Linhas = linhas };
         }
 
-        private static List<string> LerTextosFixosSelo(Document doc, Family familia, Dictionary<string, List<string>> cache)
+        private static (List<string> Textos, bool Falhou) LerTextosFixosSelo(
+            Document doc,
+            Family familia,
+            Dictionary<string, (List<string> Textos, bool Falhou)> cache)
         {
-            if (familia == null) return new List<string>();
+            if (familia == null) return (new List<string>(), true);
             var chave = familia.Id.ToString();
             if (cache.TryGetValue(chave, out var ex)) return ex;
-            if (familia.IsInPlace || !familia.IsEditable || doc.IsReadOnly || doc.IsModifiable) return new List<string>();
+            if (familia.IsInPlace || !familia.IsEditable || doc.IsReadOnly || doc.IsModifiable)
+            {
+                var res = (new List<string>(), true);
+                cache[chave] = res;
+                return res;
+            }
 
             Document famDoc = null;
             try
             {
                 famDoc = doc.EditFamily(familia);
-                if (famDoc == null) return new List<string>();
+                if (famDoc == null)
+                {
+                    var res = (new List<string>(), true);
+                    cache[chave] = res;
+                    return res;
+                }
                 var textos = new FilteredElementCollector(famDoc)
                     .OfClass(typeof(TextNote))
                     .Cast<TextNote>()
@@ -619,10 +752,16 @@ namespace Prancheta.Revit
                     .Where(t => t.Length > 0)
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
-                cache[chave] = textos;
-                return textos;
+                var resOk = (textos, false);
+                cache[chave] = resOk;
+                return resOk;
             }
-            catch { return new List<string>(); }
+            catch
+            {
+                var res = (new List<string>(), true);
+                cache[chave] = res;
+                return res;
+            }
             finally
             {
                 if (famDoc != null && famDoc.IsValidObject)
@@ -632,7 +771,7 @@ namespace Prancheta.Revit
             }
         }
 
-        private static List<ParametroInventario> LerParametrosSimples(Document doc, Element el)
+        private static (List<ParametroInventario> Lista, bool Falhou) LerParametrosSimples(Element el)
         {
             var lista = new List<ParametroInventario>();
             try
@@ -644,9 +783,12 @@ namespace Prancheta.Revit
                     if (string.IsNullOrWhiteSpace(val)) continue;
                     lista.Add(new ParametroInventario { Nome = p.Definition.Name ?? "", Valor = val, Vazio = false });
                 }
+                return (lista, false);
             }
-            catch { }
-            return lista;
+            catch
+            {
+                return (lista, true);
+            }
         }
 
         private static string LerParametroTexto(Element el, BuiltInParameter bip)

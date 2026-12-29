@@ -119,13 +119,30 @@ namespace Prancheta.Regras
         public PontoMm PosicaoMm { get; set; }
     }
 
+    public enum EstadoVinculo
+    {
+        Carregado,
+        NaoEncontrado,
+        Descarregado,
+        OutroEstado,
+        NaoLido
+    }
+
     public class VinculoLido
     {
         public string ElementoId { get; set; } = "";
         public string Tipo { get; set; } = "";
         public string Nome { get; set; } = "";
         public bool NaoEncontrado { get; set; }
+        public EstadoVinculo? Estado { get; set; }
+        public string DetalheEstado { get; set; } = "";
         public PontoMm PosicaoMm { get; set; }
+    }
+
+    public class AreaPermeavelElementoLido
+    {
+        public string ElementoId { get; set; } = "";
+        public double AreaM2 { get; set; }
     }
 
     public class MarcaVistaLida
@@ -150,6 +167,8 @@ namespace Prancheta.Regras
         public string ElementoId { get; set; } = "";
         public List<ParametroInventario> Parametros { get; set; } = new List<ParametroInventario>();
         public List<string> TextosFixos { get; set; } = new List<string>();
+        public bool ParametrosNaoLidos { get; set; }
+        public bool TextosFixosNaoLidos { get; set; }
     }
 
     public class VistaLida
@@ -160,7 +179,7 @@ namespace Prancheta.Regras
         public TipoVistaLegal Tipo { get; set; } = TipoVistaLegal.Outro;
         public int Escala { get; set; }
         public bool MostrarTituloNaFolha { get; set; } = true;
-        public double? AreaPermeavelRegioesM2 { get; set; }
+        public GrupoLido<AreaPermeavelElementoLido> PermeavelPisosERegioes { get; set; } = new GrupoLido<AreaPermeavelElementoLido>();
         public GrupoLido<TextoLido> Textos { get; set; } = new GrupoLido<TextoLido>();
         public GrupoLido<CotaLida> Cotas { get; set; } = new GrupoLido<CotaLida>();
         public GrupoLido<AmbienteLido> Ambientes { get; set; } = new GrupoLido<AmbienteLido>();
@@ -181,8 +200,10 @@ namespace Prancheta.Regras
         public string DataEmissao { get; set; } = "";
         public string RevisaoAtual { get; set; } = "";
         public List<ParametroInventario> ParametrosFolha { get; set; } = new List<ParametroInventario>();
+        public bool ParametrosNaoLidos { get; set; }
         public GrupoLido<SeloLido> Selos { get; set; } = new GrupoLido<SeloLido>();
         public List<RevisaoLida> Revisoes { get; set; } = new List<RevisaoLida>();
+        public bool RevisoesNaoLidas { get; set; }
         public GrupoLido<VistaLida> Vistas { get; set; } = new GrupoLido<VistaLida>();
         public GrupoLido<TextoLido> TextosNaFolha { get; set; } = new GrupoLido<TextoLido>();
         public GrupoLido<CotaLida> CotasNaFolha { get; set; } = new GrupoLido<CotaLida>();
@@ -220,6 +241,7 @@ namespace Prancheta.Regras
         public string NumeroEndereco { get; set; } = "";
         public List<double> MedidasTerreno { get; set; } = new List<double>();
         public List<ParametroInventario> ParametrosProjeto { get; set; } = new List<ParametroInventario>();
+        public bool ParametrosProjetoNaoLidos { get; set; }
         public QuadroLido Quadro { get; set; }
     }
 

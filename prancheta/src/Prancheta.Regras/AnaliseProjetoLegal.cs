@@ -203,6 +203,9 @@ namespace Prancheta.Regras
             if (datas.All(d => string.IsNullOrEmpty(d.Val)) && revs.All(r => string.IsNullOrEmpty(r.Val)))
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Data de emissão e revisão não preenchidas nas folhas.", "vazio", locais);
 
+            if (ativas.Any(f => f.RevisoesNaoLidas && string.IsNullOrWhiteSpace(f.RevisaoAtual)))
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Não foi possível ler as revisões de todas as folhas.", "não lido", locais);
+
             var datasDistintas = datas.Select(d => d.Val).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var revsDistintas = revs.Select(r => r.Val).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
@@ -485,6 +488,12 @@ namespace Prancheta.Regras
                     }
                 }
 
+                if (f.RevisoesNaoLidas)
+                {
+                    invalidas.Add($"{f.Numero}: revisões não lidas");
+                    locaisInvalidas.Add(Loc(f.Numero));
+                }
+
                 DateTime? anterior = null;
                 foreach (var r in f.Revisoes.OrderBy(x => x.Sequencia))
                 {
@@ -643,11 +652,26 @@ namespace Prancheta.Regras
             foreach (var (folha, vista, v) in vinculos)
             {
                 var loc = new[] { Loc(folha, vista, v.ElementoId, v.PosicaoMm) };
-                if (v.NaoEncontrado)
+                var estado = v.Estado ?? (v.NaoEncontrado ? EstadoVinculo.NaoEncontrado : EstadoVinculo.Carregado);
+                if (estado == EstadoVinculo.NaoEncontrado)
                 {
                     res.Add(CriarAchado(regra, SituacaoAchado.Corrigir,
-                        $"Vínculo não encontrado — a base pode sair em branco na impressão ({v.Tipo} \"{v.Nome}\").",
-                        $"{folha}: {v.Tipo} \"{v.Nome}\"", loc));
+                        $"Vínculo não encontrado — o arquivo pode ter sido movido ou apagado ({v.Tipo} \"{v.Nome}\").",
+                        $"{folha}: {v.Tipo} \"{v.Nome}\" (não encontrado)", loc));
+                }
+                else if (estado == EstadoVinculo.Descarregado)
+                {
+                    var det = string.IsNullOrWhiteSpace(v.DetalheEstado) ? "descarregado" : v.DetalheEstado;
+                    res.Add(CriarAchado(regra, SituacaoAchado.Corrigir,
+                        $"Vínculo {det} — recarregue antes de imprimir ({v.Tipo} \"{v.Nome}\").",
+                        $"{folha}: {v.Tipo} \"{v.Nome}\" ({det})", loc));
+                }
+                else if (estado == EstadoVinculo.OutroEstado || estado == EstadoVinculo.NaoLido)
+                {
+                    var det = string.IsNullOrWhiteSpace(v.DetalheEstado) ? "não lido" : v.DetalheEstado;
+                    res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                        $"Situação do vínculo não pôde ser confirmada ({det}): {v.Tipo} \"{v.Nome}\".",
+                        $"{folha}: {v.Tipo} \"{v.Nome}\" ({det})", loc));
                 }
                 else
                 {
@@ -685,6 +709,7 @@ namespace Prancheta.Regras
 
             var erros = new List<string>();
             var locaisErro = new List<LocalAchado>();
+            var naoLidos = new List<LocalAchado>();
             var locaisOk = new List<LocalAchado>();
 
             foreach (var f in ativas)
@@ -704,6 +729,13 @@ namespace Prancheta.Regras
 
                 if (faltandoNome.Count > 0 || faltandoDoc.Count > 0)
                 {
+                    var falhaLeitura = dados.ParametrosProjetoNaoLidos || f.ParametrosNaoLidos
+                        || f.Selos.Itens.Any(s => s.ParametrosNaoLidos || s.TextosFixosNaoLidos);
+                    if (falhaLeitura)
+                    {
+                        naoLidos.Add(Loc(f.Numero, "", f.Selos.Itens.FirstOrDefault()?.ElementoId));
+                        continue;
+                    }
                     var partes = new List<string>();
                     if (faltandoNome.Count > 0) partes.Add($"proprietário(s): {string.Join(", ", faltandoNome)}");
                     if (faltandoDoc.Count > 0) partes.Add($"CPF/CNPJ: {string.Join(", ", faltandoDoc)}");
@@ -715,6 +747,9 @@ namespace Prancheta.Regras
                     locaisOk.Add(Loc(f.Numero, "", f.Selos.Itens.FirstOrDefault()?.ElementoId));
                 }
             }
+
+            if (naoLidos.Count > 0 && erros.Count == 0)
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Falha ao ler parâmetros ou textos fixos do selo para conferir proprietários.", "não lido", naoLidos);
 
             if (erros.Count > 0)
                 return CriarAchado(regra, SituacaoAchado.Corrigir, $"Divergência nos dados dos proprietários no selo: {string.Join("; ", erros)}.", string.Join("; ", erros), locaisErro);
@@ -743,6 +778,7 @@ namespace Prancheta.Regras
 
             var erros = new List<string>();
             var locaisErro = new List<LocalAchado>();
+            var naoLidos = new List<LocalAchado>();
             var locaisOk = new List<LocalAchado>();
 
             foreach (var f in ativas)
@@ -766,6 +802,13 @@ namespace Prancheta.Regras
 
                 if (!achouNoMesmoCampo)
                 {
+                    var falhaLeitura = dados.ParametrosProjetoNaoLidos || f.ParametrosNaoLidos
+                        || f.Selos.Itens.Any(s => s.ParametrosNaoLidos || s.TextosFixosNaoLidos);
+                    if (falhaLeitura)
+                    {
+                        naoLidos.Add(Loc(f.Numero, "", f.Selos.Itens.FirstOrDefault()?.ElementoId));
+                        continue;
+                    }
                     erros.Add($"{f.Numero}: endereço/número vazio ou diferente no campo de endereço do selo");
                     locaisErro.Add(Loc(f.Numero, "", f.Selos.Itens.FirstOrDefault()?.ElementoId));
                 }
@@ -774,6 +817,9 @@ namespace Prancheta.Regras
                     locaisOk.Add(Loc(f.Numero, "", f.Selos.Itens.FirstOrDefault()?.ElementoId));
                 }
             }
+
+            if (naoLidos.Count > 0 && erros.Count == 0)
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Falha ao ler parâmetros ou textos fixos do selo para conferir endereço.", "não lido", naoLidos);
 
             if (erros.Count > 0)
                 return CriarAchado(regra, SituacaoAchado.Corrigir, $"Divergência no endereço do selo: {string.Join("; ", erros)}.", string.Join("; ", erros), locaisErro);
@@ -986,15 +1032,19 @@ namespace Prancheta.Regras
                 .SelectMany(f => f.Vistas.Itens.Where(v => v.Tipo == TipoVistaLegal.Planta).Select(v => (f.Numero, Vista: v)))
                 .ToList();
 
-            if (plantas.Count == 0 || plantas.Any(p => !p.Vista.Ambientes.FoiLido))
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Plantas ou ambientes não lidos para somar área permeável.", "não lido");
+            if (plantas.Count == 0 || plantas.Any(p => !p.Vista.Ambientes.FoiLido || !p.Vista.PermeavelPisosERegioes.FoiLido))
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Plantas, ambientes ou pisos/regiões permeáveis não lidos.", "não lido");
 
             var ambDedup = DeduplicarPorElementoId(
                 plantas.SelectMany(p => p.Vista.Ambientes.Itens.Where(a => a.EhPermeavel && !a.NaoComputavel).Select(a => (p.Numero, p.Vista.Nome, a))),
                 x => x.a.ElementoId);
 
+            var pisosRegDedup = DeduplicarPorElementoId(
+                plantas.SelectMany(p => p.Vista.PermeavelPisosERegioes.Itens.Select(pr => (p.Numero, p.Vista.Nome, pr))),
+                x => x.pr.ElementoId);
+
             var somaAmbientes = ambDedup.Sum(x => x.a.AreaM2);
-            var somaRegioes = plantas.Sum(p => p.Vista.AreaPermeavelRegioesM2 ?? 0);
+            var somaRegioes = pisosRegDedup.Sum(x => x.pr.AreaM2);
             var tol = config.Tolerancias;
 
             if (somaAmbientes > 0 && somaRegioes > 0 && Math.Abs(somaAmbientes - somaRegioes) > tol.AreaM2 + 1e-9)
@@ -1019,7 +1069,7 @@ namespace Prancheta.Regras
 
             var locais = ambDedup.Count > 0
                 ? ambDedup.Select(x => Loc(x.Numero, x.Nome, x.a.ElementoId, x.a.PosicaoMm))
-                : plantas.Where(p => (p.Vista.AreaPermeavelRegioesM2 ?? 0) > 0).Select(p => Loc(p.Numero, p.Vista.Nome));
+                : pisosRegDedup.Select(x => Loc(x.Numero, x.Nome, x.pr.ElementoId));
 
             if (erros.Count > 0)
                 return CriarAchado(regra, SituacaoAchado.Corrigir, string.Join("; ", erros) + ".",
@@ -1460,6 +1510,34 @@ namespace Prancheta.Regras
                 termos.AddRange(sin);
             var ehPerm = termos.Any(t => !string.IsNullOrWhiteSpace(t) && norm.Contains(NormalizarTexto(t)));
             return (ehPerm, naoComp);
+        }
+
+        private static readonly string[] TermosQuadroAntigo =
+        {
+            "taxa de ocupacao",
+            "indices urbanisticos",
+            "indice de aproveitamento",
+            "quadro de areas"
+        };
+
+        public static bool EhQuadroAntigoPorTextos(IEnumerable<string> textos)
+        {
+            if (textos == null) return false;
+            var encontrados = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var raw in textos)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                var norm = NormalizarTexto(raw);
+                foreach (var termo in TermosQuadroAntigo)
+                {
+                    if (norm.Contains(termo))
+                    {
+                        if (termo == "quadro de areas") return true;
+                        encontrados.Add(termo);
+                    }
+                }
+            }
+            return encontrados.Count >= 2;
         }
     }
 }
