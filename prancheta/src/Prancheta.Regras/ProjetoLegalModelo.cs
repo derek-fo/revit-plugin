@@ -248,6 +248,8 @@ namespace Prancheta.Regras
         public List<double> MedidasTerreno { get; set; } = new List<double>();
         public List<ParametroInventario> ParametrosProjeto { get; set; } = new List<ParametroInventario>();
         public bool ParametrosProjetoNaoLidos { get; set; }
+        public string DataEmissaoProjeto { get; set; } = "";
+        public string StatusProjeto { get; set; } = "";
         public QuadroLido Quadro { get; set; }
     }
 

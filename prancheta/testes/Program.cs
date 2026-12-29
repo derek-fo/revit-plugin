@@ -2336,5 +2336,99 @@ Certo("SEL-1: cita o parâmetro onde o CPF/CNPJ foi achado e não expõe o núme
     && !achCpfParam.Mensagem.Contains("111.222.333-44")
     && !achCpfParam.Mensagem.Contains("11122233344"));
 
+// --- Data do selo (folha vs projeto), Capa PL-000 e Status do projeto ---
+var dadosDataDif = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa,
+    DataHoje = dadosOk.DataHoje,
+    DataProjeto = dadosOk.DataProjeto,
+    DataEmissaoProjeto = "15/12/2026"
+};
+var fDataDif = new List<FolhaLida>
+{
+    new FolhaLida { Numero = "PL-001", DataEmissao = "01/17/19", RevisaoAtual = "R00" }
+};
+var resDataDif = AnaliseProjetoLegal.Executar(fDataDif, dadosDataDif, pelotas, cfgPl).Achados;
+Certo("Data do selo diferente da folha dá ConferirAMao em FOL-2, FOL-10 e FOL-11 citando as datas",
+    new[] { "FOL-2", "FOL-10", "FOL-11" }.All(id =>
+    {
+        var ach = resDataDif.FirstOrDefault(x => x.RegraId == id);
+        return ach != null && ach.Situacao == SituacaoAchado.ConferirAMao
+            && ach.Mensagem.Contains("15/12/2026") && ach.Mensagem.Contains("01/17/19");
+    }));
+
+var fDataIgual = new List<FolhaLida>
+{
+    new FolhaLida { Numero = "PL-001", DataEmissao = "15/12/2026", RevisaoAtual = "R00" }
+};
+var resDataIgual = AnaliseProjetoLegal.Executar(fDataIgual, dadosDataDif, pelotas, cfgPl).Achados;
+Certo("Data do selo igual entre folha e projeto dá Ok em FOL-2, FOL-10 e FOL-11",
+    new[] { "FOL-2", "FOL-10", "FOL-11" }.All(id =>
+        resDataIgual.Any(x => x.RegraId == id && x.Situacao == SituacaoAchado.Ok)));
+
+// Capa PL-000 não entra no total e não precisa de dados de selo
+var seloPadrao = new SeloLido
+{
+    ElementoId = "sCapa1",
+    Parametros = new List<ParametroInventario>
+    {
+        new ParametroInventario { Nome = "Proprietário", Valor = "Fulano Fictício" },
+        new ParametroInventario { Nome = "CPF", Valor = "111.222.333-44" },
+        new ParametroInventario { Nome = "Endereço", Valor = "Rua Modelo, 100" }
+    }
+};
+var fComCapa = new List<FolhaLida>
+{
+    new FolhaLida { Numero = "PL-000" }, // Capa sem selo e sem data
+    new FolhaLida
+    {
+        Numero = "PL-001", DataEmissao = "10/12/2026", RevisaoAtual = "R00",
+        ParametrosFolha = new List<ParametroInventario> { new ParametroInventario { Nome = "Folhas", Valor = "1/2" } },
+        Selos = GrupoLido<SeloLido>.ComItens(seloPadrao)
+    },
+    new FolhaLida
+    {
+        Numero = "PL-002", DataEmissao = "10/12/2026", RevisaoAtual = "R00",
+        ParametrosFolha = new List<ParametroInventario> { new ParametroInventario { Nome = "Folhas", Valor = "2/2" } },
+        Selos = GrupoLido<SeloLido>.ComItens(seloPadrao)
+    }
+};
+var resCapa = AnaliseProjetoLegal.Executar(fComCapa, dadosOk, pelotas, cfgPl).Achados;
+Certo("Capa PL-000: não entra na contagem do total (FOL-1) nem exige selo/data (FOL-2, SEL-1, SEL-2)",
+    new[] { "FOL-1", "FOL-2", "SEL-1", "SEL-2" }.All(id =>
+        resCapa.Any(x => x.RegraId == id && x.Situacao == SituacaoAchado.Ok)));
+
+// Status do projeto diferente de projeto legal dá ConferirAMao mostrando o valor atual
+var dadosExecutivo = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa,
+    DataHoje = dadosOk.DataHoje,
+    DataProjeto = dadosOk.DataProjeto,
+    Endereco = "Rua Modelo",
+    NumeroEndereco = "100",
+    StatusProjeto = "EXECUTIVO"
+};
+var fStatus = new List<FolhaLida>
+{
+    new FolhaLida { Numero = "PL-001", Selos = GrupoLido<SeloLido>.ComItens(seloPadrao) }
+};
+var resExec = AnaliseProjetoLegal.Executar(fStatus, dadosExecutivo, pelotas, cfgPl).Achados;
+Certo("Status: EXECUTIVO no selo dá ConferirAMao (não Corrigir) mostrando o valor atual",
+    resExec.Any(x => x.RegraId == "SEL-2" && x.Situacao == SituacaoAchado.ConferirAMao && x.Mensagem.Contains("EXECUTIVO"))
+    && !resExec.Any(x => x.RegraId == "SEL-2" && x.Situacao == SituacaoAchado.Corrigir));
+
+var dadosLegal = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa,
+    DataHoje = dadosOk.DataHoje,
+    DataProjeto = dadosOk.DataProjeto,
+    Endereco = "Rua Modelo",
+    NumeroEndereco = "100",
+    StatusProjeto = "PROJETO LEGAL"
+};
+var resLegal = AnaliseProjetoLegal.Executar(fStatus, dadosLegal, pelotas, cfgPl).Achados;
+Certo("Status: PROJETO LEGAL não gera ConferirAMao de status",
+    !resLegal.Any(x => x.RegraId == "SEL-2" && x.Situacao == SituacaoAchado.ConferirAMao));
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

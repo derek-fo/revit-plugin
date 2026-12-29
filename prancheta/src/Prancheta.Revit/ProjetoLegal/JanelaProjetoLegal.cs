@@ -243,7 +243,7 @@ namespace Prancheta.Revit
             Closed += (s, e) =>
             {
                 _fechada = true;
-                CancelarNavegacaoNoRevit();
+                _navegacaoPendente = null;
                 _evento.Dispose();
             };
         }
@@ -331,11 +331,13 @@ namespace Prancheta.Revit
                 var pelotas = cidades.FirstOrDefault(c => c.Id == "pelotas") ?? cidades.FirstOrDefault();
                 var config = ConfigProjetoLegal.LerPasta(pastaCidades, "pelotas");
 
-                var (folhas, paramsProj, paramsProjNaoLidos, quadro, modificado) = LeitorProjetoLegalRevit.Ler(doc, config);
+                var (folhas, paramsProj, paramsProjNaoLidos, quadro, modificado, dataEmissaoProj, statusProj) = LeitorProjetoLegalRevit.Ler(doc, config);
                 var dadosMotor = ProjetoLegalGravado.ConverterParaMotor(form, DateTime.Today);
                 dadosMotor.ParametrosProjeto = paramsProj;
                 dadosMotor.ParametrosProjetoNaoLidos = paramsProjNaoLidos;
                 dadosMotor.Quadro = quadro;
+                dadosMotor.DataEmissaoProjeto = dataEmissaoProj;
+                dadosMotor.StatusProjeto = statusProj;
 
                 var resultado = AnaliseProjetoLegal.Executar(folhas, dadosMotor, pelotas, config);
                 return (Folhas: folhas, Resultado: resultado, Modificado: modificado);
@@ -361,13 +363,21 @@ namespace Prancheta.Revit
             });
         }
 
-        private void CancelarNavegacaoNoRevit()
+        private void CancelarNavegacaoNoRevit(UIApplication uiappSender = null)
         {
             _navegacaoPendente = null;
-            if (_uiappIdling != null)
+            var alvo = uiappSender ?? _uiappIdling;
+            if (alvo != null)
             {
-                try { _uiappIdling.Idling -= AoIdlingNavegacao; } catch { }
-                _uiappIdling = null;
+                try
+                {
+                    alvo.Idling -= AoIdlingNavegacao;
+                    _uiappIdling = null;
+                }
+                catch
+                {
+                    // Fora do contexto da API: mantém _uiappIdling para desinscrever dentro do próprio handler.
+                }
             }
         }
 
@@ -415,14 +425,14 @@ namespace Prancheta.Revit
 
         private void AoIdlingNavegacao(object sender, IdlingEventArgs e)
         {
+            var uiapp = sender as UIApplication ?? _uiappIdling;
             var pend = _navegacaoPendente;
             if (_fechada || pend == null)
             {
-                CancelarNavegacaoNoRevit();
+                CancelarNavegacaoNoRevit(uiapp);
                 return;
             }
 
-            var uiapp = sender as UIApplication ?? _uiappIdling;
             pend.Tentativas++;
 
             Document doc;
@@ -432,7 +442,7 @@ namespace Prancheta.Revit
             }
             catch (Exception ex)
             {
-                CancelarNavegacaoNoRevit();
+                CancelarNavegacaoNoRevit(uiapp);
                 Dispatcher.BeginInvoke(new Action(() => MostrarAvisoTopo(ex.Message)));
                 return;
             }
@@ -441,7 +451,7 @@ namespace Prancheta.Revit
             var ativa = uidoc?.ActiveView;
             if (ativa != null && ativa.Id == pend.VistaId)
             {
-                CancelarNavegacaoNoRevit();
+                CancelarNavegacaoNoRevit(uiapp);
                 try
                 {
                     var msg = ConcluirNavegacaoNaVistaAtiva(uidoc, doc, ativa, pend.ElementoId, pend.ElementoIdTexto, pend.Folha, pend.EhFolha);
@@ -461,7 +471,7 @@ namespace Prancheta.Revit
             if (pend.Tentativas >= 30 || (DateTime.UtcNow - pend.InicioUtc).TotalSeconds >= 5.0)
             {
                 var nomeAlvo = pend.EhFolha ? $"a folha {pend.Folha}" : $"a vista \"{pend.VistaNome}\"";
-                CancelarNavegacaoNoRevit();
+                CancelarNavegacaoNoRevit(uiapp);
                 Dispatcher.BeginInvoke(new Action(() =>
                     MostrarAvisoTopo($"Não foi possível concluir a troca para {nomeAlvo} no tempo esperado.")));
             }

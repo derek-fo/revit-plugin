@@ -14,7 +14,7 @@ namespace Prancheta.Revit
     {
         private static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
 
-        public static (List<FolhaLida> Folhas, List<ParametroInventario> ParamsProjeto, bool ParamsProjetoNaoLidos, QuadroLido Quadro, bool ModificadoDuranteLeitura) Ler(
+        public static (List<FolhaLida> Folhas, List<ParametroInventario> ParamsProjeto, bool ParamsProjetoNaoLidos, QuadroLido Quadro, bool ModificadoDuranteLeitura, string DataEmissaoProjeto, string StatusProjeto) Ler(
             Document doc,
             ConfigProjetoLegal config)
         {
@@ -29,6 +29,12 @@ namespace Prancheta.Revit
             var (paramsProjeto, paramsProjFalhou) = doc.ProjectInformation != null
                 ? LerParametrosSimples(doc.ProjectInformation)
                 : (new List<ParametroInventario>(), false);
+            var dataEmissaoProjeto = doc.ProjectInformation != null
+                ? LerParametroTexto(doc.ProjectInformation, BuiltInParameter.PROJECT_ISSUE_DATE)
+                : "";
+            var statusProjeto = doc.ProjectInformation != null
+                ? LerParametroTexto(doc.ProjectInformation, BuiltInParameter.PROJECT_STATUS)
+                : "";
 
             var prefsPerm = PermeavelGravado.Ler(doc);
             var tiposPisoPerm = new HashSet<string>(prefsPerm?.TiposPiso ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
@@ -46,7 +52,7 @@ namespace Prancheta.Revit
             var quadro = LerQuadroAreas(doc, todasFolhas, vistasColocadasEmPL);
             var modificadoDepois = doc.IsModified;
 
-            return (folhasLidas, paramsProjeto, paramsProjFalhou, quadro, !modificadoAntes && modificadoDepois);
+            return (folhasLidas, paramsProjeto, paramsProjFalhou, quadro, !modificadoAntes && modificadoDepois, dataEmissaoProjeto, statusProjeto);
         }
 
         private static FolhaLida LerFolha(
