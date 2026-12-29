@@ -219,7 +219,7 @@ namespace Prancheta.Revit
                 throw new InvalidOperationException($"O projeto \"{_tituloOrigem}\" foi fechado. Feche esta janela e abra de novo no projeto desejado.");
 
             var ativo = app?.ActiveUIDocument?.Document;
-            if (ativo == null || !ReferenceEquals(ativo, _docOrigem))
+            if (ativo == null || !ativo.Equals(_docOrigem))
                 throw new InvalidOperationException($"Esta janela é do projeto \"{_tituloOrigem}\". Volte para ele ou feche e abra de novo.");
 
             return _docOrigem;
