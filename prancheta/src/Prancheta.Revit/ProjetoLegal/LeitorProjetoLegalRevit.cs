@@ -130,7 +130,7 @@ namespace Prancheta.Revit
 
             // Elementos diretamente na folha
             folha.TextosNaFolha = LerGrupo(() => LerTextos(doc, sheet.Id));
-            folha.CotasNaFolha = LerGrupo(() => LerCotas(doc, sheet.Id, TipoVistaLegal.Outro));
+            folha.CotasNaFolha = LerCotas(doc, sheet.Id, TipoVistaLegal.Outro);
             folha.VinculosNaFolha = LerGrupo(() => LerVinculos(doc, sheet.Id));
 
             // Viewports
@@ -178,7 +178,7 @@ namespace Prancheta.Revit
             };
 
             vista.Textos = LerGrupo(() => LerTextos(doc, view.Id));
-            vista.Cotas = LerGrupo(() => LerCotas(doc, view.Id, tipoVista));
+            vista.Cotas = LerCotas(doc, view.Id, tipoVista);
 
             if (ehPlanta)
             {
@@ -243,72 +243,114 @@ namespace Prancheta.Revit
                 })
                 .ToList();
 
-        private static List<CotaLida> LerCotas(Document doc, ElementId vistaId, TipoVistaLegal tipoVista)
+        private static PontoMm TentarPontoMm(Func<XYZ> obterPonto)
         {
-            var dims = new FilteredElementCollector(doc, vistaId)
-                .OfClass(typeof(Dimension))
-                .Cast<Dimension>()
-                .ToList();
+            try
+            {
+                var p = obterPonto();
+                return p == null ? null : PontoMm(p);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static GrupoLido<CotaLida> LerCotas(Document doc, ElementId vistaId, TipoVistaLegal tipoVista)
+        {
+            List<Dimension> dims;
+            try
+            {
+                dims = new FilteredElementCollector(doc, vistaId)
+                    .OfClass(typeof(Dimension))
+                    .Cast<Dimension>()
+                    .ToList();
+            }
+            catch (Exception ex)
+            {
+                return GrupoLido<CotaLida>.NaoLido(ex.Message);
+            }
 
             var lista = new List<CotaLida>();
+            var falhas = 0;
+            var motivos = new HashSet<string>(StringComparer.Ordinal);
+
             foreach (var dim in dims)
             {
-                if (dim is SpotDimension) continue;
-                var ehVerticalCorte = tipoVista == TipoVistaLegal.Corte && EhCotaVertical(dim);
+                try
+                {
+                    if (dim is SpotDimension) continue;
+                    var ehVerticalCorte = tipoVista == TipoVistaLegal.Corte && EhCotaVertical(dim);
 
-                if (dim.NumberOfSegments > 0 && dim.Segments != null)
-                {
-                    var segs = new List<double>();
-                    var sub = 0;
-                    var vaz = 0;
-                    foreach (DimensionSegment seg in dim.Segments)
+                    if (dim.NumberOfSegments > 0 && dim.Segments != null)
                     {
-                        if (seg.Value.HasValue) segs.Add(Metros(seg.Value.Value));
-                        if (seg.ValueOverride != null && seg.ValueOverride.Length > 0)
+                        var segs = new List<double>();
+                        var sub = 0;
+                        var vaz = 0;
+                        DimensionSegment primeiroSeg = null;
+                        foreach (DimensionSegment seg in dim.Segments)
                         {
-                            if (string.IsNullOrWhiteSpace(seg.ValueOverride)) vaz++;
-                            else sub++;
+                            primeiroSeg ??= seg;
+                            if (seg.Value.HasValue) segs.Add(Metros(seg.Value.Value));
+                            if (seg.ValueOverride != null && seg.ValueOverride.Length > 0)
+                            {
+                                if (string.IsNullOrWhiteSpace(seg.ValueOverride)) vaz++;
+                                else sub++;
+                            }
                         }
+                        lista.Add(new CotaLida
+                        {
+                            ElementoId = dim.Id.ToString(),
+                            ValoresSegmentosM = segs,
+                            ValorTotalM = AnaliseProjetoLegal.CalcularTotalCadeia(segs),
+                            ValorM = AnaliseProjetoLegal.CalcularTotalCadeia(segs),
+                            TotalSegmentos = dim.NumberOfSegments,
+                            ComTextoSubstituido = sub,
+                            ComTextoVazio = vaz,
+                            EhCotaAltura = ehVerticalCorte,
+                            Exemplo = string.Join(" | ", segs.Take(4).Select(s => s.ToString("0.00", Br))),
+                            PosicaoMm = primeiroSeg != null ? TentarPontoMm(() => primeiroSeg.Origin) : null
+                        });
                     }
-                    lista.Add(new CotaLida
+                    else
                     {
-                        ElementoId = dim.Id.ToString(),
-                        ValoresSegmentosM = segs,
-                        ValorTotalM = AnaliseProjetoLegal.CalcularTotalCadeia(segs),
-                        ValorM = AnaliseProjetoLegal.CalcularTotalCadeia(segs),
-                        TotalSegmentos = dim.NumberOfSegments,
-                        ComTextoSubstituido = sub,
-                        ComTextoVazio = vaz,
-                        EhCotaAltura = ehVerticalCorte,
-                        Exemplo = string.Join(" | ", segs.Take(4).Select(s => s.ToString("0.00", Br))),
-                        PosicaoMm = PontoMm(dim.Origin)
-                    });
+                        var val = dim.Value.HasValue ? Metros(dim.Value.Value) : (double?)null;
+                        var sub = 0;
+                        var vaz = 0;
+                        if (dim.ValueOverride != null && dim.ValueOverride.Length > 0)
+                        {
+                            if (string.IsNullOrWhiteSpace(dim.ValueOverride)) vaz = 1;
+                            else sub = 1;
+                        }
+                        lista.Add(new CotaLida
+                        {
+                            ElementoId = dim.Id.ToString(),
+                            ValorM = val,
+                            ValorTotalM = val,
+                            TotalSegmentos = 1,
+                            ComTextoSubstituido = sub,
+                            ComTextoVazio = vaz,
+                            EhCotaAltura = ehVerticalCorte,
+                            Exemplo = val.HasValue ? string.Format(Br, "{0:0.00} m", val.Value) : "",
+                            PosicaoMm = TentarPontoMm(() => dim.Origin)
+                        });
+                    }
                 }
-                else
+                catch (Exception ex)
                 {
-                    var val = dim.Value.HasValue ? Metros(dim.Value.Value) : (double?)null;
-                    var sub = 0;
-                    var vaz = 0;
-                    if (dim.ValueOverride != null && dim.ValueOverride.Length > 0)
-                    {
-                        if (string.IsNullOrWhiteSpace(dim.ValueOverride)) vaz = 1;
-                        else sub = 1;
-                    }
-                    lista.Add(new CotaLida
-                    {
-                        ElementoId = dim.Id.ToString(),
-                        ValorM = val,
-                        ValorTotalM = val,
-                        TotalSegmentos = 1,
-                        ComTextoSubstituido = sub,
-                        ComTextoVazio = vaz,
-                        EhCotaAltura = ehVerticalCorte,
-                        Exemplo = val.HasValue ? string.Format(Br, "{0:0.00} m", val.Value) : "",
-                        PosicaoMm = PontoMm(dim.Origin)
-                    });
+                    falhas++;
+                    if (!string.IsNullOrWhiteSpace(ex.Message))
+                        motivos.Add(ex.Message);
                 }
             }
-            return lista;
+
+            return new GrupoLido<CotaLida>
+            {
+                Estado = EstadoLeitura.Lido,
+                Itens = lista,
+                QuantidadeComFalha = falhas,
+                MotivoFalhasParciais = string.Join("; ", motivos)
+            };
         }
 
         private static bool EhCotaVertical(Dimension dim)

@@ -1790,15 +1790,16 @@ Certo("item 9 (SEL-2): número 100 dentro de 1000 ou em outro parâmetro é Corr
 // 10. FOL-10 e FOL-11: data americana "01/17/19" marca Corrigir no FOL-11; FOL-10 não perde ilegível quando há erro
 var fDatasUs = new List<FolhaLida>
 {
-    new FolhaLida { Numero = "PL-001", DataEmissao = "01/17/19" },
-    new FolhaLida { Numero = "PL-002", DataEmissao = "31/12/2027" }
+    new FolhaLida { Numero = "PL-001", DataEmissao = "99/99/2026" },
+    new FolhaLida { Numero = "PL-002", DataEmissao = "31/12/2027" },
+    new FolhaLida { Numero = "PL-003", DataEmissao = "01/17/19" }
 };
 var resDatasUs = AnaliseProjetoLegal.Executar(fDatasUs, dadosOk, pelotas, cfgPl);
 var fol10Achados = resDatasUs.Achados.Where(a => a.RegraId == "FOL-10").ToList();
 Certo("item 10 (FOL-10 e FOL-11): 01/17/19 é Corrigir em FOL-11 e FOL-10 preserva ilegível junto com erro futuro",
     resDatasUs.Achados.Single(a => a.RegraId == "FOL-11").Situacao == SituacaoAchado.Corrigir
     && fol10Achados.Any(a => a.Situacao == SituacaoAchado.Corrigir)
-    && fol10Achados.Any(a => a.Situacao == SituacaoAchado.ConferirAMao && a.Encontrado.Contains("01/17/19")));
+    && fol10Achados.Any(a => a.Situacao == SituacaoAchado.ConferirAMao && a.Encontrado.Contains("99/99/2026")));
 
 // 11. FOL-9: título vazio avalia nome da vista ("Corte AA" OK, "AP - N3 - Cobertura" Corrigir)
 var fFol9 = new List<FolhaLida>
@@ -1997,6 +1998,62 @@ var fEscadaErro = new List<FolhaLida>
 };
 Certo("ESC-1: desnível diferente de degraus × altura dá Corrigir",
     AnaliseProjetoLegal.Executar(fEscadaErro, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "ESC-1").Situacao == SituacaoAchado.Corrigir);
+
+// Correções após teste real: cotas parciais, ordem, 01/17/19, CPF mascarado
+var fCotaParcial = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:100", new[]
+    {
+        new VistaLida
+        {
+            Nome = "Situação", Tipo = TipoVistaLegal.Situacao, Escala = 100,
+            Cotas = new GrupoLido<CotaLida>
+            {
+                Estado = EstadoLeitura.Lido,
+                QuantidadeComFalha = 1,
+                MotivoFalhasParciais = "falha simulada",
+                Itens = new List<CotaLida> { new CotaLida { ElementoId = "c1", ValorM = 15.00, ComTextoSubstituido = 1, Exemplo = "15,00 (override)" } }
+            }
+        }
+    })
+};
+var resCotaParcial = AnaliseProjetoLegal.Executar(fCotaParcial, dadosOk, pelotas, cfgPl);
+var fol8Parcial = resCotaParcial.Achados.Where(a => a.RegraId == "FOL-8").ToList();
+var sit5Parcial = resCotaParcial.Achados.Where(a => a.RegraId == "SIT-5").ToList();
+Certo("cota alterada lida junto com cota com falha: FOL-8 dá Corrigir e também ConferirAMao",
+    fol8Parcial.Any(a => a.Situacao == SituacaoAchado.Corrigir)
+    && fol8Parcial.Any(a => a.Situacao == SituacaoAchado.ConferirAMao && a.Mensagem.Contains("falha simulada")));
+Certo("cota com falha na situação faz SIT-5 dar ConferirAMao (não Corrigir por ausência)",
+    sit5Parcial.Any(a => a.Situacao == SituacaoAchado.ConferirAMao && a.Mensagem.Contains("falha simulada"))
+    && !sit5Parcial.Any(a => a.Situacao == SituacaoAchado.Corrigir));
+
+var fSitNaoLida = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:100", new[]
+    {
+        new VistaLida { Nome = "Situação", Tipo = TipoVistaLegal.Situacao, Escala = 100, Cotas = GrupoLido<CotaLida>.NaoLido("erro de cota") }
+    })
+};
+var sit5NaoLida = AnaliseProjetoLegal.Executar(fSitNaoLida, dadosOk, pelotas, cfgPl).Achados.First(a => a.RegraId == "SIT-5");
+Certo("situação com cotas não lidas não gera 'Nenhuma planta de situação'",
+    sit5NaoLida.Situacao == SituacaoAchado.ConferirAMao && sit5NaoLida.Mensagem.Contains("Planta de situação encontrada, mas as cotas não puderam ser lidas"));
+
+var primeiroConferirIdx = resErros.Achados.FindIndex(a => a.Situacao == SituacaoAchado.ConferirAMao);
+var ultimoCorrigirIdx = resErros.Achados.FindLastIndex(a => a.Situacao == SituacaoAchado.Corrigir);
+Certo("ordem: todos os Corrigir aparecem antes de qualquer ConferirAMao",
+    ultimoCorrigirIdx >= 0 && (primeiroConferirIdx < 0 || ultimoCorrigirIdx < primeiroConferirIdx));
+
+var fSoUs = new List<FolhaLida> { new FolhaLida { Numero = "PL-001", DataEmissao = "01/17/19" } };
+var resSoUs = AnaliseProjetoLegal.Executar(fSoUs, dadosOk, pelotas, cfgPl);
+Certo("data 01/17/19 aparece só em FOL-11 e FOL-10 fica NaoSeAplica com 'ver FOL-11'",
+    resSoUs.Achados.Single(a => a.RegraId == "FOL-11").Situacao == SituacaoAchado.Corrigir
+    && resSoUs.Achados.Single(a => a.RegraId == "FOL-10").Situacao == SituacaoAchado.NaoSeAplica
+    && resSoUs.Achados.Single(a => a.RegraId == "FOL-10").Mensagem.Contains("ver FOL-11"));
+
+Certo("nenhum achado contém o CPF fictício inteiro (nem OK nem Corrigir)",
+    resOk.Achados.All(a => !a.Mensagem.Contains("111.222.333-44") && !a.Encontrado.Contains("111.222.333-44"))
+    && resErros.Achados.All(a => !a.Mensagem.Contains("999.888.777-66") && !a.Encontrado.Contains("999.888.777-66"))
+    && resOk.Achados.Single(a => a.RegraId == "SEL-1").Encontrado.Contains("terminado em 44"));
 
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

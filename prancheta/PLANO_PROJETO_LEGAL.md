@@ -226,7 +226,7 @@ Lido em um projeto de casa. Falta repetir com um edifício, sem travar o Passo 1
 Botão **"Projeto legal"**, no painel "Estudos".
 
 1. Antes de analisar: tipo de projeto, proprietários, CPF/CNPJ, endereço, número e medidas do terreno (sugeridas pelo estudo gravado, se houver). Tudo é opcional; o que faltar deixa a regra em "Conferir à mão". Os dados pessoais ficam só no arquivo do projeto (gravados ao clicar em "Salvar dados") e não vão para log.
-2. Resultado: totais por situação e lista por prioridade ("Corrigir" primeiro), com filtro por folha e situação (`OK` e `Não se aplica` recolhidos). Cada item mostra o que foi encontrado e as folhas.
+2. Resultado: totais por situação e lista ordenada por situação (`Corrigir`, `Conferir à mão`, `OK`, `Não se aplica`), depois prioridade e código, com filtro por folha e situação (`OK` e `Não se aplica` recolhidos). Cada item mostra o que foi encontrado e as folhas (cada folha clicável, além do cartão). Data no padrão americano aparece só em `FOL-11`, e `SEL-1` exibe apenas os dois últimos dígitos do CPF/CNPJ.
 3. Clicar no item abre a folha e seleciona o elemento, via `ExternalEvent`.
 4. (Próxima etapa) "Não se aplica" manual com motivo, gravado no projeto e reversível, e demais regras do 1B.
 5. Texto fixo: "Esta conferência não substitui a análise da prefeitura."

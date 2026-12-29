@@ -41,6 +41,8 @@ namespace Prancheta.Revit
         private readonly TextBox _txtNumero;
         private readonly TextBox _txtMedidas;
 
+        private readonly Border _faixaAviso;
+        private readonly TextBlock _textoAviso;
         private readonly TextBlock _resumoTotais;
         private readonly TextBlock _statusBarra;
         private readonly ComboBox _filtroFolha;
@@ -69,10 +71,32 @@ namespace Prancheta.Revit
             Icon = Icone.Viabilidade(32, escuro: true);
 
             var root = new Grid { Margin = new Thickness(16) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Faixa de aviso
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Dados
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Totais e filtros
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Lista
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Rodapé
+
+            _textoAviso = new TextBlock
+            {
+                Foreground = Cor(0xFF, 0xE2, 0xA8),
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 12.5,
+                TextWrapping = TextWrapping.Wrap
+            };
+            _faixaAviso = new Border
+            {
+                Background = Cor(0x4A, 0x32, 0x10),
+                BorderBrush = Laranja,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(12, 8, 12, 8),
+                Margin = new Thickness(0, 0, 0, 10),
+                Visibility = Visibility.Collapsed,
+                Child = _textoAviso
+            };
+            Grid.SetRow(_faixaAviso, 0);
+            root.Children.Add(_faixaAviso);
 
             // 1. Formulário de dados opcionais
             var cardDados = new Border
@@ -118,7 +142,7 @@ namespace Prancheta.Revit
             gridDados.Children.Add(barraBotoes);
 
             cardDados.Child = gridDados;
-            Grid.SetRow(cardDados, 0);
+            Grid.SetRow(cardDados, 1);
             root.Children.Add(cardDados);
 
             // 2. Resumo e filtros
@@ -144,7 +168,7 @@ namespace Prancheta.Revit
             Grid.SetColumn(_filtroSituacao, 2);
             barraResumo.Children.Add(_filtroSituacao);
 
-            Grid.SetRow(barraResumo, 1);
+            Grid.SetRow(barraResumo, 2);
             root.Children.Add(barraResumo);
 
             // 3. Lista de achados
@@ -172,7 +196,7 @@ namespace Prancheta.Revit
             containerListas.Children.Add(_expanderResolvidos);
             scroll.Content = containerListas;
 
-            Grid.SetRow(scroll, 2);
+            Grid.SetRow(scroll, 3);
             root.Children.Add(scroll);
 
             // 4. Rodapé
@@ -195,7 +219,7 @@ namespace Prancheta.Revit
             Grid.SetColumn(avisoFixo, 1);
             rodape.Children.Add(avisoFixo);
 
-            Grid.SetRow(rodape, 3);
+            Grid.SetRow(rodape, 4);
             root.Children.Add(rodape);
 
             Content = root;
@@ -225,17 +249,25 @@ namespace Prancheta.Revit
             return _docOrigem;
         }
 
+        private void MostrarAvisoTopo(string mensagem)
+        {
+            _textoAviso.Text = mensagem ?? "";
+            _faixaAviso.Visibility = string.IsNullOrWhiteSpace(mensagem) ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void LimparAvisoTopo() => MostrarAvisoTopo("");
+
         private void EnviarParaRevit(Func<UIApplication, object> acao, Action<object, string> aoTerminar)
         {
             if (!_tarefa.Preparar(acao, aoTerminar))
             {
-                _statusBarra.Text = "O Revit está ocupado. Tente de novo.";
+                MostrarAvisoTopo("O Revit está ocupado. Tente de novo.");
                 return;
             }
             if (_evento.Raise() != ExternalEventRequest.Accepted)
             {
                 _tarefa.Cancelar();
-                _statusBarra.Text = "O Revit está ocupado. Tente de novo.";
+                MostrarAvisoTopo("O Revit está ocupado. Tente de novo.");
             }
         }
 
@@ -255,9 +287,13 @@ namespace Prancheta.Revit
             {
                 Dispatcher.Invoke(() =>
                 {
-                    _statusBarra.Text = string.IsNullOrWhiteSpace(erro)
-                        ? "Dados salvos no projeto."
-                        : erro;
+                    if (!string.IsNullOrWhiteSpace(erro))
+                    {
+                        MostrarAvisoTopo(erro);
+                        return;
+                    }
+                    LimparAvisoTopo();
+                    _statusBarra.Text = "Dados salvos no projeto.";
                 });
             });
         }
@@ -288,25 +324,27 @@ namespace Prancheta.Revit
                 {
                     if (!string.IsNullOrWhiteSpace(erro))
                     {
-                        _statusBarra.Text = erro;
+                        MostrarAvisoTopo(erro);
                         return;
                     }
+                    LimparAvisoTopo();
                     var (folhas, resultado, modificado) = ((List<FolhaLida>, ResultadoProjetoLegal, bool))resObj;
                     _resultado = resultado;
                     PreencherFiltroFolhas(folhas);
                     AtualizarLista();
-                    _statusBarra.Text = modificado
-                        ? "Atenção: o documento foi marcado como modificado durante a leitura."
-                        : $"Análise concluída em {folhas.Count} folha(s) PL- (sem alterar o modelo).";
+                    if (modificado)
+                        MostrarAvisoTopo("Atenção: o documento foi marcado como modificado durante a leitura.");
+                    else
+                        _statusBarra.Text = $"Análise concluída em {folhas.Count} folha(s) PL- (sem alterar o modelo).";
                 });
             });
         }
 
-        private void NavegarParaAchado(AchadoProjetoLegal achado)
+        private void NavegarParaAchado(AchadoProjetoLegal achado, LocalAchado localEspecifico = null)
         {
-            var local = achado.Locais?.FirstOrDefault();
+            var local = localEspecifico ?? achado.Locais?.FirstOrDefault();
             var folhaNum = local?.Folha ?? achado.Folhas?.FirstOrDefault() ?? "";
-            var elemIdTexto = !string.IsNullOrWhiteSpace(local?.ElementoId) ? local.ElementoId : achado.ElementoId;
+            var elemIdTexto = !string.IsNullOrWhiteSpace(local?.ElementoId) ? local.ElementoId : (localEspecifico == null ? achado.ElementoId : "");
 
             if (string.IsNullOrWhiteSpace(folhaNum) && string.IsNullOrWhiteSpace(elemIdTexto))
             {
@@ -346,7 +384,13 @@ namespace Prancheta.Revit
             {
                 Dispatcher.Invoke(() =>
                 {
-                    _statusBarra.Text = string.IsNullOrWhiteSpace(erro) ? (msgObj as string ?? "") : erro;
+                    if (!string.IsNullOrWhiteSpace(erro))
+                    {
+                        MostrarAvisoTopo(erro);
+                        return;
+                    }
+                    LimparAvisoTopo();
+                    _statusBarra.Text = msgObj as string ?? "";
                 });
             });
         }
@@ -467,16 +511,46 @@ namespace Prancheta.Revit
                 Margin = new Thickness(0, 3, 0, 0)
             });
 
-            var folhasTxt = a.Folhas != null && a.Folhas.Count > 0 ? string.Join(", ", a.Folhas) : "—";
             var encontradoTxt = string.IsNullOrWhiteSpace(a.Encontrado) ? "—" : a.Encontrado;
-            sp.Children.Add(new TextBlock
+            var rodapeCard = new WrapPanel { Margin = new Thickness(0, 2, 0, 0) };
+            rodapeCard.Children.Add(new TextBlock
             {
-                Text = $"Encontrado: {encontradoTxt}   |   Folhas: {folhasTxt}",
+                Text = $"Encontrado: {encontradoTxt}   |   Folhas: ",
                 Foreground = TextoSuave,
-                TextWrapping = TextWrapping.Wrap,
-                FontSize = 11,
-                Margin = new Thickness(0, 2, 0, 0)
+                FontSize = 11
             });
+
+            var folhasCard = a.Folhas ?? new List<string>();
+            if (folhasCard.Count == 0)
+            {
+                rodapeCard.Children.Add(new TextBlock { Text = "—", Foreground = TextoSuave, FontSize = 11 });
+            }
+            else
+            {
+                for (var i = 0; i < folhasCard.Count; i++)
+                {
+                    var folhaNum = folhasCard[i];
+                    var localDaFolha = a.Locais?.FirstOrDefault(l => string.Equals(l.Folha, folhaNum, StringComparison.OrdinalIgnoreCase))
+                        ?? new LocalAchado { Folha = folhaNum };
+                    var link = new TextBlock
+                    {
+                        Text = folhaNum,
+                        Foreground = Azul,
+                        FontSize = 11,
+                        TextDecorations = TextDecorations.Underline,
+                        Cursor = Cursors.Hand
+                    };
+                    link.MouseLeftButtonUp += (s, e) =>
+                    {
+                        e.Handled = true;
+                        NavegarParaAchado(a, localDaFolha);
+                    };
+                    rodapeCard.Children.Add(link);
+                    if (i < folhasCard.Count - 1)
+                        rodapeCard.Children.Add(new TextBlock { Text = ", ", Foreground = TextoSuave, FontSize = 11 });
+                }
+            }
+            sp.Children.Add(rodapeCard);
 
             card.Child = sp;
             return card;

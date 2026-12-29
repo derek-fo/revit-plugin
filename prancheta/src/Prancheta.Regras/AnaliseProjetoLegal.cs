@@ -63,8 +63,8 @@ namespace Prancheta.Regras
             }
 
             resultado.Achados = resultado.Achados
-                .OrderBy(a => a.Prioridade)
-                .ThenBy(a => a.Situacao == SituacaoAchado.Corrigir ? 0 : (a.Situacao == SituacaoAchado.ConferirAMao ? 1 : (a.Situacao == SituacaoAchado.Ok ? 2 : 3)))
+                .OrderBy(a => a.Situacao == SituacaoAchado.Corrigir ? 0 : (a.Situacao == SituacaoAchado.ConferirAMao ? 1 : (a.Situacao == SituacaoAchado.Ok ? 2 : 3)))
+                .ThenBy(a => a.Prioridade)
                 .ThenBy(a => a.RegraId, StringComparer.Ordinal)
                 .ToList();
 
@@ -86,7 +86,7 @@ namespace Prancheta.Regras
                 "FOL-4" => AvaliarFol4(regra, folhas),
                 "FOL-5" => Lista(AvaliarFol5(regra, folhas)),
                 "FOL-7" => Lista(AvaliarFol7(regra, folhas)),
-                "FOL-8" => Lista(AvaliarFol8(regra, folhas)),
+                "FOL-8" => AvaliarFol8(regra, folhas),
                 "FOL-9" => Lista(AvaliarFol9(regra, folhas)),
                 "FOL-10" => AvaliarFol10(regra, folhas, dados),
                 "FOL-11" => Lista(AvaliarFol11(regra, folhas, dados, config)),
@@ -376,48 +376,82 @@ namespace Prancheta.Regras
             return CriarAchado(regra, SituacaoAchado.Ok, "Todos os ambientes nas plantas possuem nome e área.", $"{todosAmb.Count} ambiente(s)", todosAmb.Select(a => Loc(a.Folha, a.Nome, a.Amb.ElementoId, a.Amb.PosicaoMm)));
         }
 
-        // FOL-8: Cota com valor digitado por cima ou texto vazio
-        private static AchadoProjetoLegal AvaliarFol8(RegraProjetoLegal regra, List<FolhaLida> folhas)
+        // FOL-8: Cota com valor digitado por cima ou texto vazio (sem perder cotas lidas quando outra falha)
+        private static List<AchadoProjetoLegal> AvaliarFol8(RegraProjetoLegal regra, List<FolhaLida> folhas)
         {
             var naoLidas = new List<LocalAchado>();
+            var motivosFalha = new List<string>();
             var cotas = new List<(string Folha, string Vista, CotaLida Cota)>();
 
             foreach (var f in folhas.Where(x => !x.Placeholder))
             {
-                if (!f.CotasNaFolha.FoiLido) naoLidas.Add(Loc(f.Numero));
-                else cotas.AddRange(f.CotasNaFolha.Itens.Select(c => (f.Numero, "", c)));
+                if (!f.CotasNaFolha.FoiLido)
+                {
+                    naoLidas.Add(Loc(f.Numero));
+                    if (!string.IsNullOrWhiteSpace(f.CotasNaFolha.MotivoNaoLido)) motivosFalha.Add(f.CotasNaFolha.MotivoNaoLido);
+                }
+                else
+                {
+                    cotas.AddRange(f.CotasNaFolha.Itens.Select(c => (f.Numero, "", c)));
+                    if (f.CotasNaFolha.QuantidadeComFalha > 0)
+                    {
+                        naoLidas.Add(Loc(f.Numero));
+                        motivosFalha.Add($"{f.CotasNaFolha.QuantidadeComFalha} cota(s) em {f.Numero}: {f.CotasNaFolha.MotivoFalhasParciais}");
+                    }
+                }
 
                 if (f.Vistas.FoiLido)
                 {
                     foreach (var v in f.Vistas.Itens)
                     {
-                        if (!v.Cotas.FoiLido) naoLidas.Add(Loc(f.Numero, v.Nome));
-                        else cotas.AddRange(v.Cotas.Itens.Select(c => (f.Numero, v.Nome, c)));
+                        if (!v.Cotas.FoiLido)
+                        {
+                            naoLidas.Add(Loc(f.Numero, v.Nome));
+                            if (!string.IsNullOrWhiteSpace(v.Cotas.MotivoNaoLido)) motivosFalha.Add($"{f.Numero}/{v.Nome}: {v.Cotas.MotivoNaoLido}");
+                        }
+                        else
+                        {
+                            cotas.AddRange(v.Cotas.Itens.Select(c => (f.Numero, v.Nome, c)));
+                            if (v.Cotas.QuantidadeComFalha > 0)
+                            {
+                                naoLidas.Add(Loc(f.Numero, v.Nome));
+                                motivosFalha.Add($"{v.Cotas.QuantidadeComFalha} cota(s) em {f.Numero}/{v.Nome}: {v.Cotas.MotivoFalhasParciais}");
+                            }
+                        }
                     }
                 }
             }
 
-            if (naoLidas.Count > 0 && cotas.Count == 0)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, $"Cotas não puderam ser lidas em: {string.Join(", ", naoLidas.Select(l => l.Folha))}.", "não lido", naoLidas);
+            string FormatarLocais(IEnumerable<LocalAchado> locs) =>
+                string.Join(", ", locs.Select(l => string.IsNullOrWhiteSpace(l.Vista) ? l.Folha : $"{l.Folha}/{l.Vista}").Distinct(StringComparer.OrdinalIgnoreCase));
 
-            if (cotas.Count == 0)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma cota encontrada nas folhas e vistas.", "0 cotas");
-
+            var res = new List<AchadoProjetoLegal>();
             var alteradas = cotas.Where(x => x.Cota.ComTextoSubstituido > 0 || x.Cota.ComTextoVazio > 0).ToList();
             if (alteradas.Count > 0)
             {
                 var sub = alteradas.Sum(x => x.Cota.ComTextoSubstituido);
                 var vaz = alteradas.Sum(x => x.Cota.ComTextoVazio);
-                return CriarAchado(regra, SituacaoAchado.Corrigir,
+                res.Add(CriarAchado(regra, SituacaoAchado.Corrigir,
                     $"Há cotas com texto substituído ({sub}) ou vazio ({vaz}).",
                     string.Join("; ", alteradas.Take(5).Select(a => $"{a.Folha}: {a.Cota.Exemplo}")),
-                    alteradas.Select(a => Loc(a.Folha, a.Vista, a.Cota.ElementoId, a.Cota.PosicaoMm)));
+                    alteradas.Select(a => Loc(a.Folha, a.Vista, a.Cota.ElementoId, a.Cota.PosicaoMm))));
             }
 
             if (naoLidas.Count > 0)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, $"Cotas lidas estão sem alteração, mas não foi possível ler: {string.Join(", ", naoLidas.Select(l => l.Folha))}.", $"{cotas.Count} cota(s)", naoLidas);
+            {
+                var listaLocs = FormatarLocais(naoLidas);
+                var detMotivo = motivosFalha.Count > 0 ? $" Motivo: {string.Join("; ", motivosFalha.Distinct())}." : "";
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                    $"Cotas não puderam ser lidas em: {listaLocs}.{detMotivo}",
+                    listaLocs, naoLidas));
+            }
 
-            return CriarAchado(regra, SituacaoAchado.Ok, "Nenhuma cota com texto digitado por cima ou vazio.", $"{cotas.Count} cota(s) conferida(s)", cotas.Select(c => Loc(c.Folha, c.Vista, c.Cota.ElementoId, c.Cota.PosicaoMm)));
+            if (res.Count == 0 && cotas.Count == 0)
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma cota encontrada nas folhas e vistas.", "0 cotas"));
+            else if (res.Count == 0)
+                res.Add(CriarAchado(regra, SituacaoAchado.Ok, "Nenhuma cota com texto digitado por cima ou vazio.", $"{cotas.Count} cota(s) conferida(s)", cotas.Select(c => Loc(c.Folha, c.Vista, c.Cota.ElementoId, c.Cota.PosicaoMm))));
+
+            return res;
         }
 
         // FOL-9: Título de vista (ou nome da vista se título vazio) com nome interno do Revit (ex.: PL - N1 - Térreo, AP - N3 - Cobertura)
@@ -467,12 +501,17 @@ namespace Prancheta.Regras
             var invalidas = new List<string>();
             var locaisInvalidas = new List<LocalAchado>();
             var qtdDatasValidas = 0;
+            var teveDataAmericana = false;
 
             foreach (var f in ativas)
             {
                 if (!string.IsNullOrWhiteSpace(f.DataEmissao))
                 {
-                    if (TentarLerDataPtBr(f.DataEmissao, out var dtEmissao))
+                    if (EhDataPadraoAmericano(f.DataEmissao))
+                    {
+                        teveDataAmericana = true;
+                    }
+                    else if (TentarLerDataPtBr(f.DataEmissao, out var dtEmissao))
                     {
                         qtdDatasValidas++;
                         if (dtEmissao > hoje)
@@ -498,6 +537,11 @@ namespace Prancheta.Regras
                 foreach (var r in f.Revisoes.OrderBy(x => x.Sequencia))
                 {
                     if (string.IsNullOrWhiteSpace(r.Data)) continue;
+                    if (EhDataPadraoAmericano(r.Data))
+                    {
+                        teveDataAmericana = true;
+                        continue;
+                    }
                     if (!TentarLerDataPtBr(r.Data, out var dtRev))
                     {
                         invalidas.Add($"{f.Numero} rev.{r.Numero}: \"{r.Data}\"");
@@ -525,7 +569,12 @@ namespace Prancheta.Regras
             if (invalidas.Count > 0)
                 res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, $"Data ilegível ou fora do padrão dd/MM/aaaa: {string.Join("; ", invalidas)}.", string.Join("; ", invalidas), locaisInvalidas));
             if (res.Count == 0 && qtdDatasValidas == 0)
-                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma data de emissão ou revisão encontrada para conferir.", "0 datas"));
+            {
+                if (teveDataAmericana)
+                    res.Add(CriarAchado(regra, SituacaoAchado.NaoSeAplica, "Datas apenas no padrão americano do modelo (ver FOL-11).", "ver FOL-11"));
+                else
+                    res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma data de emissão ou revisão encontrada para conferir.", "0 datas"));
+            }
             else if (res.Count == 0)
                 res.Add(CriarAchado(regra, SituacaoAchado.Ok, "Datas de emissão e revisão consistentes e não futuras.", $"{qtdDatasValidas} data(s) conferida(s)", ativas.Select(f => Loc(f.Numero))));
             return res;
@@ -738,7 +787,7 @@ namespace Prancheta.Regras
                     }
                     var partes = new List<string>();
                     if (faltandoNome.Count > 0) partes.Add($"proprietário(s): {string.Join(", ", faltandoNome)}");
-                    if (faltandoDoc.Count > 0) partes.Add($"CPF/CNPJ: {string.Join(", ", faltandoDoc)}");
+                    if (faltandoDoc.Count > 0) partes.Add($"CPF/CNPJ: {string.Join(", ", faltandoDoc.Select(MascararDocumento))}");
                     erros.Add($"{f.Numero}: vazio ou diferente para {string.Join(" e ", partes)}");
                     locaisErro.Add(Loc(f.Numero, "", f.Selos.Itens.FirstOrDefault()?.ElementoId));
                 }
@@ -754,9 +803,10 @@ namespace Prancheta.Regras
             if (erros.Count > 0)
                 return CriarAchado(regra, SituacaoAchado.Corrigir, $"Divergência nos dados dos proprietários no selo: {string.Join("; ", erros)}.", string.Join("; ", erros), locaisErro);
 
+            var docsResumo = docsInf.Count > 0 ? $" | {string.Join(", ", docsInf.Select(MascararDocumento))}" : "";
             return CriarAchado(regra, SituacaoAchado.Ok,
                 "Proprietários e CPF/CNPJ preenchidos e iguais aos informados (confirme se aparece no selo).",
-                $"{string.Join(", ", propsInf)} | {string.Join(", ", docsInf)}",
+                $"{string.Join(", ", propsInf)}{docsResumo}",
                 locaisOk);
         }
 
@@ -838,21 +888,36 @@ namespace Prancheta.Regras
                 return Lista(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Medidas do terreno (matrícula) não informadas na análise.", "sem medidas informadas"));
 
             var situacoes = new List<(string Folha, VistaLida Vista, List<double> Valores)>();
+            var situacoesComFalha = new List<(LocalAchado Local, string Motivo)>();
+            var existeSituacao = false;
             var locEPlantas = new List<(string Folha, VistaLida Vista, List<double> Valores)>();
-            var naoLidas = new List<LocalAchado>();
+            var locEPlantasComFalha = new List<(LocalAchado Local, string Motivo)>();
 
             foreach (var f in folhas.Where(x => !x.Placeholder && x.Vistas.FoiLido))
             {
                 foreach (var v in f.Vistas.Itens.Where(v => v.Tipo == TipoVistaLegal.Situacao || v.Tipo == TipoVistaLegal.Localizacao || v.Tipo == TipoVistaLegal.Planta))
                 {
+                    if (v.Tipo == TipoVistaLegal.Situacao) existeSituacao = true;
                     if (!v.Cotas.FoiLido)
                     {
-                        naoLidas.Add(Loc(f.Numero, v.Nome));
+                        var motivo = string.IsNullOrWhiteSpace(v.Cotas.MotivoNaoLido) ? "cotas não lidas" : v.Cotas.MotivoNaoLido;
+                        if (v.Tipo == TipoVistaLegal.Situacao) situacoesComFalha.Add((Loc(f.Numero, v.Nome), motivo));
+                        else locEPlantasComFalha.Add((Loc(f.Numero, v.Nome), motivo));
                         continue;
                     }
                     var vals = ExtrairTodosValoresCotas(v.Cotas.Itens);
-                    if (v.Tipo == TipoVistaLegal.Situacao) situacoes.Add((f.Numero, v, vals));
-                    else locEPlantas.Add((f.Numero, v, vals));
+                    if (v.Tipo == TipoVistaLegal.Situacao)
+                    {
+                        situacoes.Add((f.Numero, v, vals));
+                        if (v.Cotas.QuantidadeComFalha > 0)
+                            situacoesComFalha.Add((Loc(f.Numero, v.Nome), $"{v.Cotas.QuantidadeComFalha} cota(s): {v.Cotas.MotivoFalhasParciais}"));
+                    }
+                    else
+                    {
+                        locEPlantas.Add((f.Numero, v, vals));
+                        if (v.Cotas.QuantidadeComFalha > 0)
+                            locEPlantasComFalha.Add((Loc(f.Numero, v.Nome), $"{v.Cotas.QuantidadeComFalha} cota(s): {v.Cotas.MotivoFalhasParciais}"));
+                    }
                 }
             }
 
@@ -861,9 +926,16 @@ namespace Prancheta.Regras
 
             var res = new List<AchadoProjetoLegal>();
 
-            if (situacoes.Count == 0)
+            if (!existeSituacao)
             {
-                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma planta de situação encontrada para conferir as medidas do terreno.", "sem situação", naoLidas));
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma planta de situação encontrada para conferir as medidas do terreno.", "sem situação"));
+            }
+            else if (situacoes.Count == 0 && situacoesComFalha.Count > 0)
+            {
+                var motivos = string.Join("; ", situacoesComFalha.Select(s => $"{s.Local.Folha}/{s.Local.Vista}: {s.Motivo}"));
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                    $"Planta de situação encontrada, mas as cotas não puderam ser lidas ({motivos}).",
+                    "não lido", situacoesComFalha.Select(s => s.Local)));
             }
             else
             {
@@ -871,38 +943,55 @@ namespace Prancheta.Regras
                 if (faltouSit.Count > 0)
                 {
                     var txt = string.Join("; ", faltouSit.Select(m => string.Format(Br, "{0:0.00} m", m)));
-                    res.Add(CriarAchado(regra, SituacaoAchado.Corrigir,
-                        $"Medida(s) do terreno não encontrada(s) nas cotas da situação: {txt}.",
-                        txt, situacoes.Select(s => Loc(s.Folha, s.Vista.Nome))));
+                    if (situacoesComFalha.Count > 0)
+                    {
+                        var motivos = string.Join("; ", situacoesComFalha.Select(s => $"{s.Local.Folha}/{s.Local.Vista}: {s.Motivo}"));
+                        res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                            $"Algumas cotas da situação falharam na leitura ({motivos}); não foi possível confirmar: {txt}.",
+                            txt, situacoesComFalha.Select(s => s.Local)));
+                    }
+                    else
+                    {
+                        res.Add(CriarAchado(regra, SituacaoAchado.Corrigir,
+                            $"Medida(s) do terreno não encontrada(s) nas cotas da situação: {txt}.",
+                            txt, situacoes.Select(s => Loc(s.Folha, s.Vista.Nome))));
+                    }
                 }
             }
 
-            if (locEPlantas.Count > 0)
+            if (locEPlantas.Count > 0 || locEPlantasComFalha.Count > 0)
             {
                 var todasValsLocPlanta = locEPlantas.SelectMany(x => x.Valores).ToList();
                 var faltouOutras = medidas.Where(m => !ContemMedida(todasValsLocPlanta, m)).ToList();
                 if (faltouOutras.Count > 0)
                 {
                     var txt = string.Join("; ", faltouOutras.Select(m => string.Format(Br, "{0:0.00} m", m)));
+                    var extraFalha = locEPlantasComFalha.Count > 0
+                        ? $" (falha ao ler cotas: {string.Join("; ", locEPlantasComFalha.Select(x => x.Motivo))})"
+                        : "";
                     res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
-                        $"Medida(s) do terreno não encontrada(s) na localização ou plantas: {txt}.",
-                        txt, locEPlantas.Select(s => Loc(s.Folha, s.Vista.Nome))));
+                        $"Medida(s) do terreno não encontrada(s) na localização ou plantas: {txt}{extraFalha}.",
+                        txt, locEPlantas.Select(s => Loc(s.Folha, s.Vista.Nome)).Concat(locEPlantasComFalha.Select(x => x.Local))));
+                }
+                else if (locEPlantasComFalha.Count > 0 && res.Count == 0)
+                {
+                    var motivos = string.Join("; ", locEPlantasComFalha.Select(x => x.Motivo));
+                    res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                        $"Algumas cotas de localização/plantas falharam na leitura ({motivos}).",
+                        "falha parcial", locEPlantasComFalha.Select(x => x.Local)));
                 }
             }
-            else if (situacoes.Count > 0)
+            else if (existeSituacao)
             {
                 res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Sem localização ou planta baixa para conferir as medidas do terreno.", "sem localização/planta"));
             }
-
-            if (naoLidas.Count > 0 && res.Count == 0)
-                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Cotas não lidas em vistas de situação, localização ou planta.", "não lido", naoLidas));
 
             if (res.Count == 0)
             {
                 var locs = situacoes.Select(s => Loc(s.Folha, s.Vista.Nome)).Concat(locEPlantas.Select(o => Loc(o.Folha, o.Vista.Nome)));
                 res.Add(CriarAchado(regra, SituacaoAchado.Ok,
                     "Todas as medidas informadas do terreno constam nas cotas da situação e das plantas/localização.",
-                    string.Join("; ", medidas.Select(m => string.Format(Br, "{0:0.00} m", m))), locs));
+                    string.Format(Br, "{0}", string.Join("; ", medidas.Select(m => string.Format(Br, "{0:0.00} m", m)))), locs));
             }
 
             return res;
@@ -1252,18 +1341,32 @@ namespace Prancheta.Regras
                 .SelectMany(f => f.Vistas.Itens.Where(v => v.Tipo == TipoVistaLegal.Corte).Select(v => (f.Numero, Vista: v)))
                 .ToList();
 
-            if (cortes.Count == 0 || cortes.Any(c => !c.Vista.Cotas.FoiLido))
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Cortes ou cotas de altura não lidos.", "não lido");
+            if (cortes.Count == 0)
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhum corte encontrado para conferir a altura.", "sem cortes");
 
-            var cotasAltura = cortes.SelectMany(c => c.Vista.Cotas.Itens.Where(ct => ct.EhCotaAltura && ct.ValorM.HasValue).Select(ct => (c.Numero, c.Vista.Nome, Cota: ct))).ToList();
-            if (cotasAltura.Count == 0)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma cota de altura identificada nos cortes.", "sem cota de altura", cortes.Select(c => Loc(c.Numero, c.Vista.Nome)));
+            var falhasCota = cortes
+                .Where(c => !c.Vista.Cotas.FoiLido || c.Vista.Cotas.QuantidadeComFalha > 0)
+                .Select(c => $"{c.Numero}/{c.Vista.Nome}: {(!c.Vista.Cotas.FoiLido ? c.Vista.Cotas.MotivoNaoLido : c.Vista.Cotas.MotivoFalhasParciais)}")
+                .ToList();
+
+            var cotasAltura = cortes
+                .Where(c => c.Vista.Cotas.FoiLido)
+                .SelectMany(c => c.Vista.Cotas.Itens.Where(ct => ct.EhCotaAltura && ct.ValorM.HasValue).Select(ct => (c.Numero, c.Vista.Nome, Cota: ct)))
+                .ToList();
 
             var iguais = cotasAltura.Where(c => Math.Abs(c.Cota.ValorM.Value - altQuadro.Value) <= tol.DistanciaM + 1e-9).ToList();
             if (iguais.Count > 0)
                 return CriarAchado(regra, SituacaoAchado.Ok, "Altura do quadro coincide com cota de altura nos cortes.",
                     string.Format(Br, "{0:0.00} m", altQuadro.Value),
                     iguais.Select(i => Loc(i.Numero, i.Nome, i.Cota.ElementoId, i.Cota.PosicaoMm)));
+
+            if (falhasCota.Count > 0)
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                    $"Cotas de corte com falha na leitura ({string.Join("; ", falhasCota)}); altura do quadro: {string.Format(Br, "{0:0.00} m", altQuadro.Value)}.",
+                    "falha parcial", cortes.Select(c => Loc(c.Numero, c.Vista.Nome)));
+
+            if (cotasAltura.Count == 0)
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma cota de altura identificada nos cortes.", "sem cota de altura", cortes.Select(c => Loc(c.Numero, c.Vista.Nome)));
 
             var valoresCortes = string.Join("; ", cotasAltura.Select(c => string.Format(Br, "{0:0.00} m", c.Cota.ValorM.Value)).Distinct());
             return CriarAchado(regra, SituacaoAchado.ConferirAMao,
@@ -1425,6 +1528,14 @@ namespace Prancheta.Regras
 
         private static string SomenteDigitos(string s) =>
             string.IsNullOrEmpty(s) ? "" : new string(s.Where(char.IsDigit).ToArray());
+
+        private static string MascararDocumento(string doc)
+        {
+            var dig = SomenteDigitos(doc);
+            if (dig.Length >= 2)
+                return $"CPF/CNPJ terminado em {dig.Substring(dig.Length - 2)}";
+            return "CPF/CNPJ";
+        }
 
         public static string NormalizarTexto(string s)
         {

@@ -51,6 +51,8 @@ namespace Prancheta.Regras
     {
         public EstadoLeitura Estado { get; set; } = EstadoLeitura.Lido;
         public string MotivoNaoLido { get; set; } = "";
+        public int QuantidadeComFalha { get; set; }
+        public string MotivoFalhasParciais { get; set; } = "";
         public List<T> Itens { get; set; } = new List<T>();
 
         public bool FoiLido => Estado == EstadoLeitura.Lido;
