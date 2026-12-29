@@ -510,6 +510,124 @@ var jsonInv = InventarioFolhas.FormatarJson(relFicticio);
 var lido = System.Text.Json.JsonSerializer.Deserialize<RelatorioInventario>(jsonInv, Json.Opcoes);
 Certo("JSON do inventário serializa e desserializa corretamente", lido != null && lido.TituloProjeto == "Projeto Fictício 01" && lido.Folhas.Count == 2 && lido.Folhas.Any(x => x.Numero == "PL-001" && x.Vistas.Count == 1 && x.Vistas[0].Conteudo.Portas.Total == 2 && x.Vistas[0].Conteudo.Escadas.Total == 1 && x.Vistas[0].Conteudo.VinculosRvt.Total == 2 && x.Selos[0].TextosFixosFamilia.Count == 2));
 
+var relFalhaGrupo = new RelatorioInventario
+{
+    TituloProjeto = "Teste Falha Grupo",
+    TotalFolhasPL = 1,
+    Folhas = new List<FolhaInventario>
+    {
+        new FolhaInventario
+        {
+            Numero = "PL-001",
+            Nome = "Planta",
+            Tabelas = new List<TabelaInventario>
+            {
+                new TabelaInventario { Id = "10", Nome = "Revisões do Selo", EhTabelaRevisaoSelo = true },
+                new TabelaInventario { Id = "11", Nome = "Tabela com Erro", Aviso = "Erro ao ler conteúdo da tabela: falha simulada" }
+            },
+            Vistas = new List<VistaInventario>
+            {
+                new VistaInventario
+                {
+                    Nome = "Vista Teste",
+                    Tipo = "FloorPlan",
+                    Conteudo = new ConteudoElementosInventario
+                    {
+                        Portas = new GrupoContagemInventario { Total = 3, Exemplos = new List<string> { "Porta 80x210" } },
+                        SimbolosAnotacao = new GrupoContagemInventario
+                        {
+                            Total = null,
+                            PorTipo = null,
+                            Exemplos = null,
+                            NaoLido = "não lido: exceção simulada"
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+var mdFalha = InventarioFolhas.FormatarMarkdown(relFalhaGrupo);
+var jsonFalha = InventarioFolhas.FormatarJson(relFalhaGrupo);
+Certo("grupo com falha aparece como não lido no Markdown e os outros mantêm a contagem",
+    mdFalha.Contains("**Símbolos de anotação (`AnnotationSymbol`):** não lido: exceção simulada")
+    && mdFalha.Contains("**Portas (`OST_Doors`):** 3"));
+Certo("grupo com falha aparece como não lido no JSON sem total 0",
+    jsonFalha.Contains("\"naoLido\": \"não lido: exceção simulada\"")
+    && !jsonFalha.Contains("\"simbolosAnotacao\": {\n      \"total\": 0")
+    && InventarioFolhas.ContarGruposNaoLidos(relFalhaGrupo) == 1);
+Certo("tabela de revisões 0x0 mostra conteúdo na seção Revisões e aviso de tabela aparece",
+    mdFalha.Contains("conteúdo na seção Revisões")
+    && mdFalha.Contains("Erro ao ler conteúdo da tabela: falha simulada"));
+
+var relPessoal = new RelatorioInventario
+{
+    TituloProjeto = "Edifício Exemplo Real",
+    TotalFolhasPL = 1,
+    ParametrosProjeto = new List<ParametroInventario>
+    {
+        new ParametroInventario { Nome = "Proprietário", Valor = "Fulano de Tal" },
+        new ParametroInventario { Nome = "Autor", Valor = "Arquiteta Modelo" },
+        new ParametroInventario { Nome = "Número do projeto", Valor = "2026-099" },
+        new ParametroInventario { Nome = "Área de referência", Valor = "A= 12,50 m²" }
+    },
+    Folhas = new List<FolhaInventario>
+    {
+        new FolhaInventario
+        {
+            Numero = "PL-001",
+            Nome = "Planta",
+            Selos = new List<SeloInventario>
+            {
+                new SeloInventario
+                {
+                    Familia = "Selo_Padrao",
+                    Tipo = "A1",
+                    TextosFixosFamilia = new List<string> { "Responsável: Arquiteta Modelo | CPF 123.456.789-00", "A= 12,50 m²" }
+                }
+            },
+            Tabelas = new List<TabelaInventario>
+            {
+                new TabelaInventario
+                {
+                    Nome = "Quadro",
+                    AmostraCorpo = new List<List<string>> { new List<string> { "Cliente: Fulano de Tal", "80x210" } }
+                }
+            },
+            Vistas = new List<VistaInventario>
+            {
+                new VistaInventario
+                {
+                    Nome = "Planta Baixa",
+                    Conteudo = new ConteudoElementosInventario
+                    {
+                        Textos = new GrupoContagemInventario
+                        {
+                            Total = 2,
+                            Exemplos = new List<string> { "Obra de Fulano de Tal - CPF 123.456.789-00", "A= 12,50 m² | 80x210" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+var relMascarado = InventarioFolhas.OcultarDadosPessoais(relPessoal);
+var mdMascarado = InventarioFolhas.FormatarMarkdown(relMascarado);
+Certo("máscara oculta parâmetros pessoais mantendo nomes dos parâmetros",
+    relMascarado.ParametrosProjeto.First(p => p.Nome == "Proprietário").Valor == "[OCULTO]"
+    && relMascarado.ParametrosProjeto.First(p => p.Nome == "Autor").Valor == "[OCULTO]"
+    && relMascarado.ParametrosProjeto.First(p => p.Nome == "Número do projeto").Valor == "[OCULTO]");
+Certo("máscara oculta texto repetido e CPF solto sem alterar A= 12,50 m² nem 80x210",
+    !mdMascarado.Contains("Fulano de Tal")
+    && !mdMascarado.Contains("Arquiteta Modelo")
+    && !mdMascarado.Contains("123.456.789-00")
+    && mdMascarado.Contains("[OCULTO]")
+    && mdMascarado.Contains("A= 12,50 m²")
+    && mdMascarado.Contains("80x210"));
+Certo("nome sugerido sem título não vaza o título do projeto",
+    InventarioFolhas.NomeArquivoSugerido(null, ".md") == "inventario-pl-projeto.md");
+
 Console.WriteLine("\nQuadro Passo 3A: contorno das paredes com Clipper2");
 ParedeEixo Pw(double x1, double y1, double x2, double y2, double esp = 0.20) =>
     new ParedeEixo(new Ponto(x1, y1), new Ponto(x2, y2), esp);

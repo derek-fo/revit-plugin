@@ -4,6 +4,10 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
@@ -17,7 +21,7 @@ namespace Prancheta.Revit
     /// Comando temporário do Passo 0: lê as folhas PL- do projeto aberto (sem alterar o modelo)
     /// e grava um relatório em local escolhido pelo usuário, fora do repositório.
     /// </summary>
-    [Transaction(TransactionMode.ReadOnly)]
+    [Transaction(TransactionMode.Manual)]
     public class ComandoInventarioFolhas : IExternalCommand
     {
         private const string TituloDialogo = Identidade.Nome + " — Inventário das folhas PL-";
@@ -48,6 +52,16 @@ namespace Prancheta.Revit
                     return Result.Succeeded;
                 }
 
+                var janelaOpcoes = new JanelaSalvarInventario();
+                new WindowInteropHelper(janelaOpcoes).Owner = uiapp.MainWindowHandle;
+                if (janelaOpcoes.ShowDialog() != true)
+                    return Result.Cancelled;
+
+                var ocultarDadosPessoais = janelaOpcoes.OcultarDadosPessoais;
+                var relatorioSalvar = ocultarDadosPessoais
+                    ? InventarioFolhas.OcultarDadosPessoais(relatorio)
+                    : relatorio;
+
                 var dialogo = new SaveFileDialog
                 {
                     Title = "Salvar inventário das folhas PL- (escolha uma pasta fora do repositório)",
@@ -55,7 +69,7 @@ namespace Prancheta.Revit
                     DefaultExt = ".md",
                     AddExtension = true,
                     InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                    FileName = InventarioFolhas.NomeArquivoSugerido(relatorio.TituloProjeto, ".md")
+                    FileName = InventarioFolhas.NomeArquivoSugerido(ocultarDadosPessoais ? null : relatorio.TituloProjeto, ".md")
                 };
 
                 if (dialogo.ShowDialog() != true)
@@ -64,19 +78,32 @@ namespace Prancheta.Revit
                 var caminho = dialogo.FileName;
                 var ehJson = string.Equals(Path.GetExtension(caminho), ".json", StringComparison.OrdinalIgnoreCase);
                 var conteudo = ehJson
-                    ? InventarioFolhas.FormatarJson(relatorio)
-                    : InventarioFolhas.FormatarMarkdown(relatorio);
+                    ? InventarioFolhas.FormatarJson(relatorioSalvar)
+                    : InventarioFolhas.FormatarMarkdown(relatorioSalvar);
 
                 File.WriteAllText(caminho, conteudo, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
 
-                var totalVistas = relatorio.Folhas.Sum(f => f.Vistas.Count);
-                var totalTabelas = relatorio.Folhas.Sum(f => f.Tabelas.Count);
+                var totalVistas = relatorioSalvar.Folhas.Sum(f => f.Vistas.Count);
+                var totalTabelas = relatorioSalvar.Folhas.Sum(f => f.Tabelas.Count);
+                var gruposNaoLidos = InventarioFolhas.ContarGruposNaoLidos(relatorioSalvar);
+                var avisoModificado = relatorioSalvar.Avisos.FirstOrDefault(a => a.Contains("IsModified", StringComparison.OrdinalIgnoreCase));
+                var extras = new StringBuilder();
+                if (gruposNaoLidos > 0)
+                    extras.AppendLine($"Grupos não lidos: {gruposNaoLidos} (veja detalhes no relatório)");
+                else
+                    extras.AppendLine("Grupos não lidos: 0");
+                if (ocultarDadosPessoais)
+                    extras.AppendLine("Dados pessoais ocultados com [OCULTO] (textos soltos ainda podem conter nomes).");
+                if (!string.IsNullOrWhiteSpace(avisoModificado))
+                    extras.AppendLine($"ATENÇÃO: {avisoModificado}");
+
                 TaskDialog.Show(
                     TituloDialogo,
-                    $"Inventário gravado com sucesso (somente leitura; o modelo não foi alterado).\n\n" +
-                    $"Folhas PL-: {relatorio.TotalFolhasPL} (de {relatorio.TotalFolhasNoProjeto} no projeto)\n" +
+                    $"Inventário gravado com sucesso (sem transações no projeto).\n\n" +
+                    $"Folhas PL-: {relatorioSalvar.TotalFolhasPL} (de {relatorioSalvar.TotalFolhasNoProjeto} no projeto)\n" +
                     $"Vistas colocadas: {totalVistas}\n" +
-                    $"Tabelas colocadas: {totalTabelas}\n\n" +
+                    $"Tabelas colocadas: {totalTabelas}\n" +
+                    $"{extras}\n" +
                     $"Arquivo salvo em:\n{caminho}");
 
                 return Result.Succeeded;
@@ -90,6 +117,86 @@ namespace Prancheta.Revit
         }
     }
 
+    internal class JanelaSalvarInventario : Window
+    {
+        private readonly CheckBox _chkOcultar;
+        public bool OcultarDadosPessoais => _chkOcultar.IsChecked == true;
+
+        public JanelaSalvarInventario()
+        {
+            Title = "Salvar inventário — " + Identidade.Nome;
+            Width = 480;
+            SizeToContent = SizeToContent.Height;
+            ResizeMode = ResizeMode.NoResize;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            var fundo = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x22, 0x29, 0x33));
+            var texto = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xE6, 0xEC, 0xF2));
+            var suave = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x9A, 0xA7, 0xB8));
+            var azul = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x06, 0x96, 0xD7));
+            var borda = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x3F, 0x4B, 0x5C));
+            Background = fundo;
+            Foreground = texto;
+
+            var root = new StackPanel { Margin = new Thickness(18) };
+            root.Children.Add(new TextBlock
+            {
+                Text = "Opções ao salvar o inventário",
+                FontSize = 15,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = texto
+            });
+
+            _chkOcultar = new CheckBox
+            {
+                Content = "Ocultar dados pessoais",
+                IsChecked = true,
+                Foreground = texto,
+                FontSize = 13,
+                Margin = new Thickness(0, 14, 0, 6)
+            };
+            root.Children.Add(_chkOcultar);
+
+            root.Children.Add(new TextBlock
+            {
+                Text = "Substitui por [OCULTO] dados de proprietário, cliente, CPF/CNPJ, endereço, autor, responsáveis, CREA/CAU, nome/número/título do projeto e caminhos de arquivo, inclusive quando repetidos em textos, tabelas e selo. Textos soltos ainda podem conter nomes.",
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = suave,
+                FontSize = 12,
+                Margin = new Thickness(22, 0, 0, 16)
+            });
+
+            var botoes = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var btnCancelar = new Button
+            {
+                Content = "Cancelar",
+                Width = 96,
+                Height = 30,
+                Margin = new Thickness(0, 0, 8, 0),
+                Background = fundo,
+                Foreground = texto,
+                BorderBrush = borda,
+                IsCancel = true
+            };
+            var btnContinuar = new Button
+            {
+                Content = "Escolher arquivo…",
+                Width = 140,
+                Height = 30,
+                Background = azul,
+                Foreground = Brushes.White,
+                BorderThickness = new Thickness(0),
+                FontWeight = FontWeights.SemiBold,
+                IsDefault = true
+            };
+            btnContinuar.Click += (s, e) => { DialogResult = true; Close(); };
+            botoes.Children.Add(btnCancelar);
+            botoes.Children.Add(btnContinuar);
+            root.Children.Add(botoes);
+
+            Content = root;
+        }
+    }
+
     /// <summary>Leitor somente leitura da API do Revit para o inventário do Passo 0.</summary>
     internal static class LeitorInventarioFolhas
     {
@@ -100,6 +207,7 @@ namespace Prancheta.Revit
 
         public static RelatorioInventario Ler(UIApplication uiapp, Document doc)
         {
+            var modificadoAntes = doc.IsModified;
             var todasFolhas = new FilteredElementCollector(doc)
                 .OfClass(typeof(ViewSheet))
                 .Cast<ViewSheet>()
@@ -132,6 +240,9 @@ namespace Prancheta.Revit
             }
 
             relatorio.Folhas = InventarioFolhas.OrdenarFolhas(relatorio.Folhas);
+            var modificadoDepois = doc.IsModified;
+            if (!modificadoAntes && modificadoDepois)
+                relatorio.Avisos.Add("O documento foi marcado como modificado (doc.IsModified mudou de false para true) durante a leitura; feche sem salvar se não desejar manter alterações.");
             return relatorio;
         }
 
@@ -180,6 +291,7 @@ namespace Prancheta.Revit
                         var (textosFixos, avisoFixos) = LerTextosFixosFamiliaSelo(doc, fi.Symbol.Family, cacheTextosSelo);
                         selo.TextosFixosFamilia = textosFixos;
                         selo.AvisoTextosFixos = avisoFixos;
+                        selo.AvisoRotulos = "a API do Revit não expõe os parâmetros vinculados aos rótulos (labels) internos da família do selo.";
                     }
                     else
                     {
@@ -300,9 +412,9 @@ namespace Prancheta.Revit
                         tab.AmostraCorpo = LerAmostraSecao(vs, SectionType.Body, corpo, maxLinhas: MaxLinhasAmostraTabela, maxColunas: MaxColunasAmostraTabela);
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // Se alguma tabela interna não expuser células, mantém o nome e contagens já lidas.
+                tab.Aviso = $"Erro ao ler conteúdo da tabela: {ex.Message}";
             }
 
             return tab;
@@ -381,254 +493,330 @@ namespace Prancheta.Revit
             return vista;
         }
 
+        private static void LerGrupoIsolado(GrupoContagemInventario grupo, Action acao)
+        {
+            try
+            {
+                acao();
+            }
+            catch (Exception ex)
+            {
+                grupo.Total = null;
+                grupo.PorTipo = null;
+                grupo.Exemplos = null;
+                grupo.NaoLido = $"não lido: {ex.Message}";
+            }
+        }
+
+        private static void LerCotasIsolado(CotasInventario cotas, Action acao)
+        {
+            try
+            {
+                acao();
+            }
+            catch (Exception ex)
+            {
+                cotas.TotalLinearesOuAngulares = null;
+                cotas.TotalSegmentos = null;
+                cotas.ComTextoSubstituido = null;
+                cotas.ComTextoVazio = null;
+                cotas.TotalCotasPonto = null;
+                cotas.Exemplos = null;
+                cotas.ExemplosCotasPonto = null;
+                cotas.NaoLido = $"não lido: {ex.Message}";
+            }
+        }
+
         private static ConteudoElementosInventario LerConteudoVista(Document doc, View view, bool incluirEspaciaisENiveis)
         {
             var c = new ConteudoElementosInventario();
 
             // 1. Textos (TextNote): todos os textos distintos, completos, sem limite de 15 nem corte de tamanho.
-            var textos = new FilteredElementCollector(doc, view.Id)
-                .OfClass(typeof(TextNote))
-                .Cast<TextNote>()
-                .ToList();
-            PreencherGrupo(
-                c.Textos,
-                textos,
-                t => t.TextNoteType?.Name ?? NomeTipoElemento(doc, t),
-                t => $"[{t.TextNoteType?.Name ?? "Texto"}] {InventarioFolhas.ResumirTexto(t.Text, 0)}",
-                limiteExemplos: null,
-                limiteCaracteres: 0);
+            LerGrupoIsolado(c.Textos, () =>
+            {
+                var textos = new FilteredElementCollector(doc, view.Id)
+                    .OfClass(typeof(TextNote))
+                    .Cast<TextNote>()
+                    .ToList();
+                PreencherGrupo(
+                    c.Textos,
+                    textos,
+                    t => t.TextNoteType?.Name ?? NomeTipoElemento(doc, t),
+                    t => $"[{t.TextNoteType?.Name ?? "Texto"}] {InventarioFolhas.ResumirTexto(t.Text, 0)}",
+                    limiteExemplos: null,
+                    limiteCaracteres: 0);
+            });
 
             // 2. Identificadores (IndependentTag + SpatialElementTag)
-            var tagsIndep = new FilteredElementCollector(doc, view.Id)
-                .OfClass(typeof(IndependentTag))
-                .Cast<IndependentTag>()
-                .ToList();
-            var tagsEspaciais = new FilteredElementCollector(doc, view.Id)
-                .OfClass(typeof(SpatialElementTag))
-                .Cast<SpatialElementTag>()
-                .ToList();
+            LerGrupoIsolado(c.Identificadores, () =>
+            {
+                var tagsIndep = new FilteredElementCollector(doc, view.Id)
+                    .OfClass(typeof(IndependentTag))
+                    .Cast<IndependentTag>()
+                    .ToList();
+                var tagsEspaciais = new FilteredElementCollector(doc, view.Id)
+                    .OfClass(typeof(SpatialElementTag))
+                    .Cast<SpatialElementTag>()
+                    .ToList();
 
-            var todosTags = new List<(string Tipo, string Exemplo)>();
-            foreach (var tag in tagsIndep)
-            {
-                var cat = tag.Category?.Name ?? "Identificador";
-                var tipo = NomeTipoElemento(doc, tag);
-                var chave = string.IsNullOrWhiteSpace(tipo) ? cat : $"{cat} ({tipo})";
-                var textoTag = LerTextoTagIndependente(tag);
-                todosTags.Add((chave, $"[{chave}] {textoTag}"));
-            }
-            foreach (var tag in tagsEspaciais)
-            {
-                var cat = tag.Category?.Name ?? tag.GetType().Name;
-                var tipo = NomeTipoElemento(doc, tag);
-                var chave = string.IsNullOrWhiteSpace(tipo) ? cat : $"{cat} ({tipo})";
-                var textoTag = LerTextoTagEspacial(tag);
-                todosTags.Add((chave, $"[{chave}] {textoTag}"));
-            }
-            PreencherGrupoTuplas(c.Identificadores, todosTags);
+                var todosTags = new List<(string Tipo, string Exemplo)>();
+                foreach (var tag in tagsIndep)
+                {
+                    var cat = tag.Category?.Name ?? "Identificador";
+                    var tipo = NomeTipoElemento(doc, tag);
+                    var chave = string.IsNullOrWhiteSpace(tipo) ? cat : $"{cat} ({tipo})";
+                    var textoTag = LerTextoTagIndependente(tag);
+                    todosTags.Add((chave, $"[{chave}] {textoTag}"));
+                }
+                foreach (var tag in tagsEspaciais)
+                {
+                    var cat = tag.Category?.Name ?? tag.GetType().Name;
+                    var tipo = NomeTipoElemento(doc, tag);
+                    var chave = string.IsNullOrWhiteSpace(tipo) ? cat : $"{cat} ({tipo})";
+                    var textoTag = LerTextoTagEspacial(tag);
+                    todosTags.Add((chave, $"[{chave}] {textoTag}"));
+                }
+                PreencherGrupoTuplas(c.Identificadores, todosTags);
+            });
 
             // 3. Cotas (Dimension e SpotDimension)
-            var dimensoes = new FilteredElementCollector(doc, view.Id)
-                .OfClass(typeof(Dimension))
-                .Cast<Dimension>()
-                .ToList();
-            LerCotas(doc, dimensoes, c.Cotas);
+            LerCotasIsolado(c.Cotas, () =>
+            {
+                var dimensoes = new FilteredElementCollector(doc, view.Id)
+                    .OfClass(typeof(Dimension))
+                    .Cast<Dimension>()
+                    .ToList();
+                LerCotas(doc, dimensoes, c.Cotas);
+            });
 
             // 4. Portas, Janelas, Escadas, Ambientes, Áreas e Níveis (em vistas colocadas)
             if (incluirEspaciaisENiveis)
             {
-                var portas = new FilteredElementCollector(doc, view.Id)
-                    .OfCategory(BuiltInCategory.OST_Doors)
-                    .WhereElementIsNotElementType()
-                    .ToElements();
-                PreencherGrupo(
-                    c.Portas,
-                    portas,
-                    p => NomeTipoElemento(doc, p),
-                    p => DescreverEsquadria(doc, p, ehPorta: true));
+                LerGrupoIsolado(c.Portas, () =>
+                {
+                    var portas = new FilteredElementCollector(doc, view.Id)
+                        .OfCategory(BuiltInCategory.OST_Doors)
+                        .WhereElementIsNotElementType()
+                        .ToElements();
+                    PreencherGrupo(
+                        c.Portas,
+                        portas,
+                        p => NomeTipoElemento(doc, p),
+                        p => DescreverEsquadria(doc, p, ehPorta: true));
+                });
 
-                var janelas = new FilteredElementCollector(doc, view.Id)
-                    .OfCategory(BuiltInCategory.OST_Windows)
-                    .WhereElementIsNotElementType()
-                    .ToElements();
-                PreencherGrupo(
-                    c.Janelas,
-                    janelas,
-                    j => NomeTipoElemento(doc, j),
-                    j => DescreverEsquadria(doc, j, ehPorta: false));
+                LerGrupoIsolado(c.Janelas, () =>
+                {
+                    var janelas = new FilteredElementCollector(doc, view.Id)
+                        .OfCategory(BuiltInCategory.OST_Windows)
+                        .WhereElementIsNotElementType()
+                        .ToElements();
+                    PreencherGrupo(
+                        c.Janelas,
+                        janelas,
+                        j => NomeTipoElemento(doc, j),
+                        j => DescreverEsquadria(doc, j, ehPorta: false));
+                });
 
-                var escadas = new FilteredElementCollector(doc, view.Id)
-                    .OfCategory(BuiltInCategory.OST_Stairs)
-                    .WhereElementIsNotElementType()
-                    .ToElements();
-                PreencherGrupo(
-                    c.Escadas,
-                    escadas,
-                    e => NomeTipoElemento(doc, e),
-                    e => DescreverEscada(doc, e));
+                LerGrupoIsolado(c.Escadas, () =>
+                {
+                    var escadas = new FilteredElementCollector(doc, view.Id)
+                        .OfCategory(BuiltInCategory.OST_Stairs)
+                        .WhereElementIsNotElementType()
+                        .ToElements();
+                    PreencherGrupo(
+                        c.Escadas,
+                        escadas,
+                        e => NomeTipoElemento(doc, e),
+                        e => DescreverEscada(doc, e));
+                });
 
-                var ambientes = new FilteredElementCollector(doc, view.Id)
-                    .OfCategory(BuiltInCategory.OST_Rooms)
-                    .WhereElementIsNotElementType()
-                    .OfType<Room>()
-                    .ToList();
-                PreencherGrupo(
-                    c.Ambientes,
-                    ambientes,
-                    r => r.Level?.Name ?? "(sem nível)",
-                    r =>
-                    {
-                        var nome = LerParametroTexto(r, BuiltInParameter.ROOM_NAME);
-                        if (string.IsNullOrWhiteSpace(nome)) nome = r.Name ?? "";
-                        var area = MetrosQuadrados(r.Area);
-                        var nivel = r.Level?.Name ?? "—";
-                        return string.Format(Br, "{0} — {1} | A={2:0.00} m² | Nível: {3}", r.Number ?? "", nome, area, nivel);
-                    });
+                LerGrupoIsolado(c.Ambientes, () =>
+                {
+                    var ambientes = new FilteredElementCollector(doc, view.Id)
+                        .OfCategory(BuiltInCategory.OST_Rooms)
+                        .WhereElementIsNotElementType()
+                        .OfType<Room>()
+                        .ToList();
+                    PreencherGrupo(
+                        c.Ambientes,
+                        ambientes,
+                        r => r.Level?.Name ?? "(sem nível)",
+                        r =>
+                        {
+                            var nome = LerParametroTexto(r, BuiltInParameter.ROOM_NAME);
+                            if (string.IsNullOrWhiteSpace(nome)) nome = r.Name ?? "";
+                            var area = MetrosQuadrados(r.Area);
+                            var nivel = r.Level?.Name ?? "—";
+                            return string.Format(Br, "{0} — {1} | A={2:0.00} m² | Nível: {3}", r.Number ?? "", nome, area, nivel);
+                        });
+                });
 
-                var areas = new FilteredElementCollector(doc, view.Id)
-                    .OfCategory(BuiltInCategory.OST_Areas)
-                    .WhereElementIsNotElementType()
-                    .OfType<Area>()
-                    .ToList();
-                PreencherGrupo(
-                    c.Areas,
-                    areas,
-                    a => a.AreaScheme?.Name ?? "(sem esquema)",
-                    a =>
-                    {
-                        var nome = LerParametroTexto(a, BuiltInParameter.ROOM_NAME);
-                        if (string.IsNullOrWhiteSpace(nome)) nome = a.Name ?? "";
-                        var area = MetrosQuadrados(a.Area);
-                        var esquema = a.AreaScheme?.Name ?? "—";
-                        return string.Format(Br, "{0} — {1} | A={2:0.00} m² | Esquema: {3}", a.Number ?? "", nome, area, esquema);
-                    });
+                LerGrupoIsolado(c.Areas, () =>
+                {
+                    var areas = new FilteredElementCollector(doc, view.Id)
+                        .OfCategory(BuiltInCategory.OST_Areas)
+                        .WhereElementIsNotElementType()
+                        .OfType<Area>()
+                        .ToList();
+                    PreencherGrupo(
+                        c.Areas,
+                        areas,
+                        a => a.AreaScheme?.Name ?? "(sem esquema)",
+                        a =>
+                        {
+                            var nome = LerParametroTexto(a, BuiltInParameter.ROOM_NAME);
+                            if (string.IsNullOrWhiteSpace(nome)) nome = a.Name ?? "";
+                            var area = MetrosQuadrados(a.Area);
+                            var esquema = a.AreaScheme?.Name ?? "—";
+                            return string.Format(Br, "{0} — {1} | A={2:0.00} m² | Esquema: {3}", a.Number ?? "", nome, area, esquema);
+                        });
+                });
 
-                var niveis = new FilteredElementCollector(doc, view.Id)
-                    .OfClass(typeof(Level))
-                    .Cast<Level>()
-                    .OrderBy(n => n.ProjectElevation)
-                    .ToList();
-                PreencherGrupo(
-                    c.Niveis,
-                    niveis,
-                    n => NomeTipoElemento(doc, n),
-                    n => string.Format(Br, "{0} ({1:0.###} m)", n.Name ?? "", Metros(n.ProjectElevation)));
+                LerGrupoIsolado(c.Niveis, () =>
+                {
+                    var niveis = new FilteredElementCollector(doc, view.Id)
+                        .OfClass(typeof(Level))
+                        .Cast<Level>()
+                        .OrderBy(n => n.ProjectElevation)
+                        .ToList();
+                    PreencherGrupo(
+                        c.Niveis,
+                        niveis,
+                        n => NomeTipoElemento(doc, n),
+                        n => string.Format(Br, "{0} ({1:0.###} m)", n.Name ?? "", Metros(n.ProjectElevation)));
+                });
             }
 
             // 5. Imagens e PDFs (ImageInstance)
-            var imagens = new FilteredElementCollector(doc, view.Id)
-                .OfClass(typeof(ImageInstance))
-                .Cast<ImageInstance>()
-                .ToList();
-            var listaImagens = new List<(string Tipo, string Exemplo)>();
-            foreach (var img in imagens)
+            LerGrupoIsolado(c.ImagensEPdfs, () =>
             {
-                var imgType = doc.GetElement(img.GetTypeId()) as ImageType;
-                var caminho = imgType?.Path ?? "";
-                var nome = imgType?.Name ?? img.Name ?? "(sem nome)";
-                var ehPdf = caminho.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)
-                            || nome.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)
-                            || (imgType != null && imgType.PageNumber > 0);
-                var origem = imgType != null ? imgType.Source.ToString() : "Desconhecida";
-                var categoria = $"{(ehPdf ? "PDF" : "Imagem")} ({origem})";
-                var arquivo = string.IsNullOrWhiteSpace(caminho) ? "(sem caminho)" : Path.GetFileName(caminho);
-                var pagina = ehPdf && imgType != null && imgType.PageNumber > 0 ? $" | pág. {imgType.PageNumber}" : "";
-                listaImagens.Add((categoria, $"[{categoria}] {nome} | arquivo: {arquivo}{pagina}"));
-            }
-            PreencherGrupoTuplas(c.ImagensEPdfs, listaImagens);
+                var imagens = new FilteredElementCollector(doc, view.Id)
+                    .OfClass(typeof(ImageInstance))
+                    .Cast<ImageInstance>()
+                    .ToList();
+                var listaImagens = new List<(string Tipo, string Exemplo)>();
+                foreach (var img in imagens)
+                {
+                    var imgType = doc.GetElement(img.GetTypeId()) as ImageType;
+                    var caminho = imgType?.Path ?? "";
+                    var nome = imgType?.Name ?? img.Name ?? "(sem nome)";
+                    var ehPdf = caminho.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)
+                                || nome.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)
+                                || (imgType != null && imgType.PageNumber > 0);
+                    var origem = imgType != null ? imgType.Source.ToString() : "Desconhecida";
+                    var categoria = $"{(ehPdf ? "PDF" : "Imagem")} ({origem})";
+                    var arquivo = string.IsNullOrWhiteSpace(caminho) ? "(sem caminho)" : Path.GetFileName(caminho);
+                    var pagina = ehPdf && imgType != null && imgType.PageNumber > 0 ? $" | pág. {imgType.PageNumber}" : "";
+                    listaImagens.Add((categoria, $"[{categoria}] {nome} | arquivo: {arquivo}{pagina}"));
+                }
+                PreencherGrupoTuplas(c.ImagensEPdfs, listaImagens);
+            });
 
             // 6. Vínculos / Importações DWG (ImportInstance)
-            var dwgs = new FilteredElementCollector(doc, view.Id)
-                .OfClass(typeof(ImportInstance))
-                .Cast<ImportInstance>()
-                .ToList();
-            var listaDwgs = new List<(string Tipo, string Exemplo)>();
-            foreach (var imp in dwgs)
+            LerGrupoIsolado(c.VinculosDwg, () =>
             {
-                var modo = imp.IsLinked ? "Vínculo DWG/CAD" : "Importação DWG/CAD";
-                var linkType = doc.GetElement(imp.GetTypeId()) as CADLinkType;
-                var nome = linkType?.Name ?? imp.Category?.Name ?? imp.Name ?? "(sem nome)";
-                var infoExterno = "";
-                if (linkType != null)
+                var dwgs = new FilteredElementCollector(doc, view.Id)
+                    .OfClass(typeof(ImportInstance))
+                    .Cast<ImportInstance>()
+                    .ToList();
+                var listaDwgs = new List<(string Tipo, string Exemplo)>();
+                foreach (var imp in dwgs)
                 {
-                    try
+                    var modo = imp.IsLinked ? "Vínculo DWG/CAD" : "Importação DWG/CAD";
+                    var linkType = doc.GetElement(imp.GetTypeId()) as CADLinkType;
+                    var nome = linkType?.Name ?? imp.Category?.Name ?? imp.Name ?? "(sem nome)";
+                    var infoExterno = "";
+                    if (linkType != null)
                     {
-                        if (linkType.IsExternalFileReference())
+                        try
                         {
-                            var extRef = linkType.GetExternalFileReference();
-                            if (extRef != null)
+                            if (linkType.IsExternalFileReference())
                             {
-                                var visivel = ModelPathUtils.ConvertModelPathToUserVisiblePath(extRef.GetPath());
-                                var arquivo = string.IsNullOrWhiteSpace(visivel) ? "" : Path.GetFileName(visivel);
-                                infoExterno = $" | arquivo: {arquivo} ({extRef.GetLinkedFileStatus()})";
+                                var extRef = linkType.GetExternalFileReference();
+                                if (extRef != null)
+                                {
+                                    var visivel = ModelPathUtils.ConvertModelPathToUserVisiblePath(extRef.GetPath());
+                                    var arquivo = string.IsNullOrWhiteSpace(visivel) ? "" : Path.GetFileName(visivel);
+                                    infoExterno = $" | arquivo: {arquivo} ({extRef.GetLinkedFileStatus()})";
+                                }
                             }
                         }
+                        catch { }
                     }
-                    catch { }
+                    listaDwgs.Add((modo, $"[{modo}] {nome}{infoExterno}"));
                 }
-                listaDwgs.Add((modo, $"[{modo}] {nome}{infoExterno}"));
-            }
-            PreencherGrupoTuplas(c.VinculosDwg, listaDwgs);
+                PreencherGrupoTuplas(c.VinculosDwg, listaDwgs);
+            });
 
             // 6b. Vínculos do Revit (RVT) visíveis
-            var rvts = new FilteredElementCollector(doc, view.Id)
-                .OfClass(typeof(RevitLinkInstance))
-                .Cast<RevitLinkInstance>()
-                .ToList();
-            var listaRvts = new List<(string Tipo, string Exemplo)>();
-            foreach (var rvt in rvts)
+            LerGrupoIsolado(c.VinculosRvt, () =>
             {
-                var linkTypeId = rvt.GetTypeId();
-                var linkType = linkTypeId != null && linkTypeId != ElementId.InvalidElementId
-                    ? doc.GetElement(linkTypeId) as RevitLinkType
-                    : null;
-                var nome = linkType?.Name ?? rvt.Name ?? "(sem nome)";
-                var carregado = (linkTypeId != null && linkTypeId != ElementId.InvalidElementId && RevitLinkType.IsLoaded(doc, linkTypeId))
-                                || rvt.GetLinkDocument() != null;
-                var status = linkType != null ? linkType.GetLinkedFileStatus().ToString() : (carregado ? "Loaded" : "Unloaded");
-                var chaveTipo = carregado ? "Carregado" : $"Não carregado ({status})";
-                listaRvts.Add((chaveTipo, $"{nome} | carregado: {(carregado ? "Sim" : "Não")} ({status})"));
-            }
-            PreencherGrupoTuplas(c.VinculosRvt, listaRvts);
-
-            // 7. Símbolos de anotação (ex.: norte, setas, quadros feitos como símbolo genérico)
-            var simbolos = new FilteredElementCollector(doc, view.Id)
-                .OfClass(typeof(AnnotationSymbol))
-                .Cast<AnnotationSymbol>()
-                .ToList();
-            PreencherGrupo(
-                c.SimbolosAnotacao,
-                simbolos,
-                s => NomeTipoElemento(doc, s),
-                s =>
+                var rvts = new FilteredElementCollector(doc, view.Id)
+                    .OfClass(typeof(RevitLinkInstance))
+                    .Cast<RevitLinkInstance>()
+                    .ToList();
+                var listaRvts = new List<(string Tipo, string Exemplo)>();
+                foreach (var rvt in rvts)
                 {
-                    var nomeTipo = NomeTipoElemento(doc, s);
-                    var textosParam = LerParametros(doc, s, incluirVaziosPersonalizados: false)
-                        .Where(p => !p.Vazio && p.TipoArmazenamento == nameof(StorageType.String))
-                        .Take(3)
-                        .Select(p => $"{p.Nome}={InventarioFolhas.ResumirTexto(p.Valor, 40)}")
-                        .ToList();
-                    return textosParam.Count > 0 ? $"{nomeTipo} ({string.Join("; ", textosParam)})" : nomeTipo;
-                });
+                    var linkTypeId = rvt.GetTypeId();
+                    var linkType = linkTypeId != null && linkTypeId != ElementId.InvalidElementId
+                        ? doc.GetElement(linkTypeId) as RevitLinkType
+                        : null;
+                    var nome = linkType?.Name ?? rvt.Name ?? "(sem nome)";
+                    var carregado = (linkTypeId != null && linkTypeId != ElementId.InvalidElementId && RevitLinkType.IsLoaded(doc, linkTypeId))
+                                    || rvt.GetLinkDocument() != null;
+                    var status = linkType != null ? linkType.GetLinkedFileStatus().ToString() : (carregado ? "Loaded" : "Unloaded");
+                    var chaveTipo = carregado ? "Carregado" : $"Não carregado ({status})";
+                    listaRvts.Add((chaveTipo, $"{nome} | carregado: {(carregado ? "Sim" : "Não")} ({status})"));
+                }
+                PreencherGrupoTuplas(c.VinculosRvt, listaRvts);
+            });
+
+            // 7. Símbolos de anotação (AnnotationSymbol é subclasse de FamilyInstance no modelo nativo)
+            LerGrupoIsolado(c.SimbolosAnotacao, () =>
+            {
+                var simbolos = new FilteredElementCollector(doc, view.Id)
+                    .OfClass(typeof(FamilyInstance))
+                    .OfType<AnnotationSymbol>()
+                    .ToList();
+                PreencherGrupo(
+                    c.SimbolosAnotacao,
+                    simbolos,
+                    s => NomeTipoElemento(doc, s),
+                    s =>
+                    {
+                        var nomeTipo = NomeTipoElemento(doc, s);
+                        var textosParam = LerParametros(doc, s, incluirVaziosPersonalizados: false)
+                            .Where(p => !p.Vazio && p.TipoArmazenamento == nameof(StorageType.String))
+                            .Take(3)
+                            .Select(p => $"{p.Nome}={InventarioFolhas.ResumirTexto(p.Valor, 40)}")
+                            .ToList();
+                        return textosParam.Count > 0 ? $"{nomeTipo} ({string.Join("; ", textosParam)})" : nomeTipo;
+                    });
+            });
 
             // 8. Marcas de corte / elevação / chamada visíveis na vista
             if (incluirEspaciaisENiveis)
             {
-                var viewers = new FilteredElementCollector(doc, view.Id)
-                    .OfCategory(BuiltInCategory.OST_Viewers)
-                    .WhereElementIsNotElementType()
-                    .ToElements();
-                PreencherGrupo(
-                    c.MarcasVista,
-                    viewers,
-                    v => LerParametroTexto(v, BuiltInParameter.ELEM_FAMILY_AND_TYPE_PARAM) is string ft && !string.IsNullOrWhiteSpace(ft) ? ft : (v.Category?.Name ?? "Marca"),
-                    v =>
-                    {
-                        var folhaDest = LerParametroTexto(v, BuiltInParameter.VIEWER_SHEET_NUMBER);
-                        var detDest = LerParametroTexto(v, BuiltInParameter.VIEWER_DETAIL_NUMBER);
-                        var destino = string.IsNullOrWhiteSpace(folhaDest) ? "sem folha" : $"folha {folhaDest}, det. {detDest}";
-                        return $"{v.Name} ({destino})";
-                    });
+                LerGrupoIsolado(c.MarcasVista, () =>
+                {
+                    var viewers = new FilteredElementCollector(doc, view.Id)
+                        .OfCategory(BuiltInCategory.OST_Viewers)
+                        .WhereElementIsNotElementType()
+                        .ToElements();
+                    PreencherGrupo(
+                        c.MarcasVista,
+                        viewers,
+                        v => LerParametroTexto(v, BuiltInParameter.ELEM_FAMILY_AND_TYPE_PARAM) is string ft && !string.IsNullOrWhiteSpace(ft) ? ft : (v.Category?.Name ?? "Marca"),
+                        v =>
+                        {
+                            var folhaDest = LerParametroTexto(v, BuiltInParameter.VIEWER_SHEET_NUMBER);
+                            var detDest = LerParametroTexto(v, BuiltInParameter.VIEWER_DETAIL_NUMBER);
+                            var destino = string.IsNullOrWhiteSpace(folhaDest) ? "sem folha" : $"folha {folhaDest}, det. {detDest}";
+                            return $"{v.Name} ({destino})";
+                        });
+                });
             }
 
             return c;
