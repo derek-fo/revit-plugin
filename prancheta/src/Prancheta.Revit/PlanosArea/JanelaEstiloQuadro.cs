@@ -207,7 +207,7 @@ namespace Prancheta.Revit
                 var textoLarg = (_caixaLargura.Text ?? "").Trim().Replace(",", ".");
                 if (!double.TryParse(textoLarg, NumberStyles.Any, CultureInfo.InvariantCulture, out var larg) || larg < 60.0 || larg > 1000.0)
                 {
-                    MessageBox.Show("Informe uma largura válida entre 60 mm e 1000 mm.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(this, "Informe uma largura válida entre 60 mm e 1000 mm.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
                 LarguraTotalMm = larg;

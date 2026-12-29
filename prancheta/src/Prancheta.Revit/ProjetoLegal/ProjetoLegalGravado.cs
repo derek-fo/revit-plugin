@@ -9,15 +9,8 @@ using Prancheta.Regras;
 
 namespace Prancheta.Revit
 {
-    internal class DadosProjetoLegalSalvos
+    internal class DadosProjetoLegalSalvos : DadosFormularioProjetoLegal
     {
-        public TipoProjetoLegal TipoProjeto { get; set; } = TipoProjetoLegal.Casa;
-        public string Proprietarios { get; set; } = "";
-        public string DocumentosProprietarios { get; set; } = "";
-        public string Endereco { get; set; } = "";
-        public string NumeroEndereco { get; set; } = "";
-        public string MedidasTerreno { get; set; } = "";
-        public OrigemDataSelo DataImpressaNoSelo { get; set; } = OrigemDataSelo.DoProjeto;
     }
 
     /// <summary>Guarda no ProjectInformation os dados informados na janela do Projeto Legal (somente ao salvar).</summary>

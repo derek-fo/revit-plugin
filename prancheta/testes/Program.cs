@@ -1511,7 +1511,6 @@ var dadosOk = new DadosProjetoLegal
     TipoProjeto = TipoProjetoLegal.Casa,
     DataImpressaNoSelo = OrigemDataSelo.DaFolha,
     DataHoje = new DateTime(2026, 12, 29),
-    DataProjeto = new DateTime(2026, 12, 01),
     Proprietarios = new List<string> { "Fulano Fictício" },
     DocumentosProprietarios = new List<string> { "111.222.333-44" },
     Endereco = "Rua Modelo",
@@ -1624,7 +1623,6 @@ var folhasErro = new List<FolhaLida>
     }
 };
 
-dadosErroQuadro.DataProjeto = new DateTime(2026, 12, 01);
 var resErros = AnaliseProjetoLegal.Executar(folhasErro, dadosErroQuadro, pelotas, cfgPl);
 Certo("regras de erro detectam Corrigir (e ALT-2 modo P vira ConferirAMao)",
     new[] { "FOL-1", "FOL-2", "FOL-4", "FOL-5", "FOL-7", "FOL-8", "FOL-9", "FOL-10", "FOL-11", "FOL-12", "SEL-1", "SEL-2", "SIT-5", "QUA-1", "QUA-5", "PER-2", "ESQ-1", "ESQ-3", "ESC-1" }
@@ -2223,7 +2221,6 @@ var dadosAltOk = new DadosProjetoLegal
 {
     TipoProjeto = TipoProjetoLegal.Casa,
     DataHoje = dadosOk.DataHoje,
-    DataProjeto = dadosOk.DataProjeto,
     MedidasTerreno = new List<double> { 15.00, 30.00 },
     Quadro = new QuadroLido
     {
@@ -2307,7 +2304,6 @@ var dadosCpfParam = new DadosProjetoLegal
 {
     TipoProjeto = TipoProjetoLegal.Casa,
     DataHoje = dadosOk.DataHoje,
-    DataProjeto = dadosOk.DataProjeto,
     Proprietarios = new List<string> { "Fulano Fictício" },
     DocumentosProprietarios = new List<string> { "111.222.333-44" },
     ParametrosProjeto = new List<ParametroInventario>
@@ -2342,7 +2338,6 @@ var dadosDoProjetoOk = new DadosProjetoLegal
 {
     TipoProjeto = TipoProjetoLegal.Casa,
     DataHoje = dadosOk.DataHoje,
-    DataProjeto = dadosOk.DataProjeto,
     DataEmissaoProjeto = "15/12/2026"
 };
 var fDoProjeto = new List<FolhaLida>
@@ -2358,7 +2353,6 @@ var dadosDoProjetoVazio = new DadosProjetoLegal
 {
     TipoProjeto = TipoProjetoLegal.Casa,
     DataHoje = dadosOk.DataHoje,
-    DataProjeto = dadosOk.DataProjeto,
     DataEmissaoProjeto = ""
 };
 var achFol2ProjVazio = AnaliseProjetoLegal.Executar(fDoProjeto, dadosDoProjetoVazio, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-2");
@@ -2370,7 +2364,6 @@ var dadosDoProjetoPadrao = new DadosProjetoLegal
 {
     TipoProjeto = TipoProjetoLegal.Casa,
     DataHoje = dadosOk.DataHoje,
-    DataProjeto = dadosOk.DataProjeto,
     DataEmissaoProjeto = "insira aqui"
 };
 Certo("Data do selo (Do projeto): texto padrão do modelo dá Corrigir em FOL-2",
@@ -2380,7 +2373,6 @@ var dadosDoProjetoUs = new DadosProjetoLegal
 {
     TipoProjeto = TipoProjetoLegal.Casa,
     DataHoje = dadosOk.DataHoje,
-    DataProjeto = dadosOk.DataProjeto,
     DataEmissaoProjeto = "01/17/19"
 };
 Certo("Data do selo (Do projeto): data americana em DataEmissaoProjeto dá Corrigir em FOL-11",
@@ -2390,11 +2382,10 @@ var dadosDoProjetoAntiga = new DadosProjetoLegal
 {
     TipoProjeto = TipoProjetoLegal.Casa,
     DataHoje = dadosOk.DataHoje,
-    DataProjeto = dadosOk.DataProjeto,
     DataEmissaoProjeto = "01/01/2020"
 };
-Certo("Data do selo (Do projeto): data antiga em DataEmissaoProjeto dá Corrigir em FOL-11",
-    AnaliseProjetoLegal.Executar(fDoProjeto, dadosDoProjetoAntiga, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-11").Situacao == SituacaoAchado.Corrigir);
+Certo("Data do selo (Do projeto): data antiga em DataEmissaoProjeto dá ConferirAMao em FOL-11",
+    AnaliseProjetoLegal.Executar(fDoProjeto, dadosDoProjetoAntiga, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-11").Situacao == SituacaoAchado.ConferirAMao);
 
 var fRevDif = new List<FolhaLida>
 {
@@ -2412,7 +2403,6 @@ var dadosDaFolha = new DadosProjetoLegal
     TipoProjeto = TipoProjetoLegal.Casa,
     DataImpressaNoSelo = OrigemDataSelo.DaFolha,
     DataHoje = dadosOk.DataHoje,
-    DataProjeto = dadosOk.DataProjeto,
     DataEmissaoProjeto = "01/17/19"
 };
 var fFolhasDif = new List<FolhaLida>
@@ -2437,7 +2427,6 @@ var dadosNaoSei = new DadosProjetoLegal
     TipoProjeto = TipoProjetoLegal.Casa,
     DataImpressaNoSelo = OrigemDataSelo.NaoSei,
     DataHoje = dadosOk.DataHoje,
-    DataProjeto = dadosOk.DataProjeto,
     DataEmissaoProjeto = "15/12/2026"
 };
 var resNaoSei = AnaliseProjetoLegal.Executar(fDoProjeto, dadosNaoSei, pelotas, cfgPl).Achados;
@@ -2504,7 +2493,6 @@ var dadosExecutivo = new DadosProjetoLegal
 {
     TipoProjeto = TipoProjetoLegal.Casa,
     DataHoje = dadosOk.DataHoje,
-    DataProjeto = dadosOk.DataProjeto,
     Endereco = "Rua Modelo",
     NumeroEndereco = "100",
     StatusProjeto = "EXECUTIVO"
@@ -2522,7 +2510,6 @@ var dadosLegal = new DadosProjetoLegal
 {
     TipoProjeto = TipoProjetoLegal.Casa,
     DataHoje = dadosOk.DataHoje,
-    DataProjeto = dadosOk.DataProjeto,
     Endereco = "Rua Modelo",
     NumeroEndereco = "100",
     StatusProjeto = "PROJETO LEGAL"
@@ -2530,6 +2517,77 @@ var dadosLegal = new DadosProjetoLegal
 var resLegal = AnaliseProjetoLegal.Executar(fStatus, dadosLegal, pelotas, cfgPl).Achados;
 Certo("Status: PROJETO LEGAL não gera ConferirAMao de status",
     !resLegal.Any(x => x.RegraId == "SEL-2" && x.Situacao == SituacaoAchado.ConferirAMao));
+
+// --- Detecção de mudança no formulário (parte 3) e regras de data (parte 4) ---
+var formSugerido = new DadosFormularioProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa,
+    Proprietarios = "Fulano Fictício",
+    DocumentosProprietarios = "",
+    Endereco = "Rua Modelo",
+    NumeroEndereco = "",
+    MedidasTerreno = "15,00; 30,00",
+    DataImpressaNoSelo = OrigemDataSelo.DoProjeto
+};
+var formSemMudanca = new DadosFormularioProjetoLegal
+{
+    TipoProjeto = formSugerido.TipoProjeto,
+    Proprietarios = formSugerido.Proprietarios,
+    DocumentosProprietarios = formSugerido.DocumentosProprietarios,
+    Endereco = formSugerido.Endereco,
+    NumeroEndereco = formSugerido.NumeroEndereco,
+    MedidasTerreno = formSugerido.MedidasTerreno,
+    DataImpressaNoSelo = formSugerido.DataImpressaNoSelo
+};
+Certo("Formulário: dados sugeridos na abertura não contam como mudança",
+    !formSemMudanca.TemAlteracaoEmRelacaoA(formSugerido));
+
+formSemMudanca.NumeroEndereco = "100";
+Certo("Formulário: alteração em campo é detectada",
+    formSemMudanca.TemAlteracaoEmRelacaoA(formSugerido));
+
+formSemMudanca.NumeroEndereco = "";
+Certo("Formulário: voltar ao valor inicial limpa a mudança",
+    !formSemMudanca.TemAlteracaoEmRelacaoA(formSugerido));
+
+// FOL-2 em Não sei: revisões e datas divergentes geram Corrigir (revisão) e ConferirAMao (data)
+var fFol2NaoSeiAmbos = new List<FolhaLida>
+{
+    new FolhaLida { Numero = "PL-001", DataEmissao = "10/12/2026", RevisaoAtual = "R00" },
+    new FolhaLida { Numero = "PL-002", DataEmissao = "10/12/2026", RevisaoAtual = "R01" }
+};
+var achFol2NaoSeiAmbos = AnaliseProjetoLegal.Executar(fFol2NaoSeiAmbos, dadosNaoSei, pelotas, cfgPl).Achados
+    .Where(a => a.RegraId == "FOL-2").ToList();
+Certo("FOL-2 (Não sei): revisão e data divergentes geram Corrigir e ConferirAMao",
+    achFol2NaoSeiAmbos.Any(a => a.Situacao == SituacaoAchado.Corrigir)
+    && achFol2NaoSeiAmbos.Any(a => a.Situacao == SituacaoAchado.ConferirAMao && a.Mensagem.Contains("15/12/2026")));
+
+// FOL-11: revisão antiga (> 365 dias) não dispara ConferirAMao; emissão antiga + "insira aqui" gera os dois
+var fFol11RevAntiga = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", DataEmissao = "15/12/2026",
+        Revisoes = new List<RevisaoLida> { new RevisaoLida { Sequencia = 1, Numero = "R00", Data = "01/01/2020" } }
+    }
+};
+Certo("FOL-11: data antiga de revisão não gera aviso",
+    AnaliseProjetoLegal.Executar(fFol11RevAntiga, dadosDoProjetoOk, pelotas, cfgPl).Achados
+        .Single(a => a.RegraId == "FOL-11").Situacao == SituacaoAchado.Ok);
+
+var fFol11Misto = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        TextosNaFolha = GrupoLido<TextoLido>.ComItens(new TextoLido { ElementoId = "tPad", Texto = "insira aqui o título" })
+    }
+};
+var achFol11Misto = AnaliseProjetoLegal.Executar(fFol11Misto, dadosDoProjetoAntiga, pelotas, cfgPl).Achados
+    .Where(a => a.RegraId == "FOL-11").ToList();
+Certo("FOL-11: emissão antiga + texto padrão geram ConferirAMao e Corrigir juntos",
+    achFol11Misto.Any(a => a.Situacao == SituacaoAchado.Corrigir)
+    && achFol11Misto.Any(a => a.Situacao == SituacaoAchado.ConferirAMao));
 
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

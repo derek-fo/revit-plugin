@@ -13,7 +13,7 @@ namespace Prancheta.Revit
 
         public Result Execute(ExternalCommandData dados, ref string mensagem, ElementSet elementos)
         {
-            if (_janela != null) { _janela.Activate(); return Result.Succeeded; }
+            if (_janela != null) { AuxiliarJanelaRevit.Reativar(_janela); return Result.Succeeded; }
             try
             {
                 var doc = dados.Application.ActiveUIDocument?.Document
@@ -24,7 +24,7 @@ namespace Prancheta.Revit
                 var tarefa = new TarefaRevit();
                 var iniciais = ProjetoLegalGravado.SugerirIniciais(doc);
                 var janela = new JanelaProjetoLegal(doc, doc.Title ?? "", tarefa, ExternalEvent.Create(tarefa), iniciais);
-                new WindowInteropHelper(janela).Owner = dados.Application.MainWindowHandle;
+                AuxiliarJanelaRevit.ConfigurarJanelaNaoModal(janela, dados.Application.MainWindowHandle, () => janela.PermitirFecharAoEncerrar());
                 janela.Closed += (s, e) => _janela = null;
                 _janela = janela;
                 janela.Show();

@@ -243,11 +243,34 @@ namespace Prancheta.Regras
             Linhas?.FirstOrDefault(l => string.Equals(l.Chave, chave, StringComparison.OrdinalIgnoreCase))?.Valor ?? "";
     }
 
+    public class DadosFormularioProjetoLegal
+    {
+        public TipoProjetoLegal TipoProjeto { get; set; } = TipoProjetoLegal.Casa;
+        public string Proprietarios { get; set; } = "";
+        public string DocumentosProprietarios { get; set; } = "";
+        public string Endereco { get; set; } = "";
+        public string NumeroEndereco { get; set; } = "";
+        public string MedidasTerreno { get; set; } = "";
+        public OrigemDataSelo DataImpressaNoSelo { get; set; } = OrigemDataSelo.DoProjeto;
+
+        public bool TemAlteracaoEmRelacaoA(DadosFormularioProjetoLegal referencia)
+        {
+            if (referencia == null) return true;
+            static string Norm(string s) => s ?? "";
+            return TipoProjeto != referencia.TipoProjeto
+                || DataImpressaNoSelo != referencia.DataImpressaNoSelo
+                || !string.Equals(Norm(Proprietarios), Norm(referencia.Proprietarios), StringComparison.Ordinal)
+                || !string.Equals(Norm(DocumentosProprietarios), Norm(referencia.DocumentosProprietarios), StringComparison.Ordinal)
+                || !string.Equals(Norm(Endereco), Norm(referencia.Endereco), StringComparison.Ordinal)
+                || !string.Equals(Norm(NumeroEndereco), Norm(referencia.NumeroEndereco), StringComparison.Ordinal)
+                || !string.Equals(Norm(MedidasTerreno), Norm(referencia.MedidasTerreno), StringComparison.Ordinal);
+        }
+    }
+
     public class DadosProjetoLegal
     {
         public TipoProjetoLegal TipoProjeto { get; set; } = TipoProjetoLegal.Casa;
         public DateTime DataHoje { get; set; } = new DateTime(2026, 1, 1);
-        public DateTime? DataProjeto { get; set; }
         public List<string> Proprietarios { get; set; } = new List<string>();
         public List<string> DocumentosProprietarios { get; set; } = new List<string>();
         public string Endereco { get; set; } = "";

@@ -57,6 +57,10 @@ namespace Prancheta.Revit
         private readonly TextBox _txtNumero;
         private readonly TextBox _txtMedidas;
         private readonly ComboBox _comboDataSelo;
+        private readonly TextBlock _txtNaoSalvos;
+        private DadosFormularioProjetoLegal _dadosBase;
+        private bool _salvandoParaFechar;
+        private bool _forcarFechar;
 
         private readonly Border _faixaAviso;
         private readonly TextBlock _textoAviso;
@@ -149,6 +153,17 @@ namespace Prancheta.Revit
             AdicionarCampo(gridDados, 2, 0, 2, "Data impressa no selo", _comboDataSelo);
 
             var barraBotoes = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 8, 0, 0) };
+            _txtNaoSalvos = new TextBlock
+            {
+                Text = "Dados não salvos",
+                Foreground = Laranja,
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 10, 0),
+                Visibility = Visibility.Collapsed
+            };
+            barraBotoes.Children.Add(_txtNaoSalvos);
             var btnSalvar = CriarBotao("Salvar dados", secundario: true);
             btnSalvar.Margin = new Thickness(0, 0, 8, 0);
             btnSalvar.Click += (s, e) => SalvarDados();
@@ -160,6 +175,15 @@ namespace Prancheta.Revit
             Grid.SetColumn(barraBotoes, 2);
             Grid.SetColumnSpan(barraBotoes, 4);
             gridDados.Children.Add(barraBotoes);
+
+            _dadosBase = LerFormulario();
+            _comboTipo.SelectionChanged += (s, e) => AtualizarIndicadorNaoSalvos();
+            _comboDataSelo.SelectionChanged += (s, e) => AtualizarIndicadorNaoSalvos();
+            _txtProprietarios.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
+            _txtDocumentos.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
+            _txtEndereco.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
+            _txtNumero.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
+            _txtMedidas.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
 
             cardDados.Child = gridDados;
             Grid.SetRow(cardDados, 1);
@@ -244,12 +268,86 @@ namespace Prancheta.Revit
 
             Content = root;
             Loaded += (s, e) => ExecutarAnalise();
+            Closing += (s, e) =>
+            {
+                if (_forcarFechar || Aplicativo.Encerrando) return;
+                if (_salvandoParaFechar)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+                if (!LerFormulario().TemAlteracaoEmRelacaoA(_dadosBase)) return;
+
+                var resp = PerguntarSalvarAntesDeFechar();
+                if (resp == null)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+                if (resp == true)
+                {
+                    e.Cancel = true;
+                    _salvandoParaFechar = true;
+                    SalvarDados(fecharAoConcluir: true);
+                }
+            };
             Closed += (s, e) =>
             {
                 _fechada = true;
                 _navegacaoPendente = null;
                 _evento.Dispose();
             };
+        }
+
+        public void PermitirFecharAoEncerrar() => _forcarFechar = true;
+
+        private void AtualizarIndicadorNaoSalvos()
+        {
+            if (_txtNaoSalvos == null || _dadosBase == null) return;
+            _txtNaoSalvos.Visibility = LerFormulario().TemAlteracaoEmRelacaoA(_dadosBase)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
+        private bool? PerguntarSalvarAntesDeFechar()
+        {
+            bool? escolha = null;
+            var dlg = new Window
+            {
+                Owner = this,
+                Title = Title,
+                Width = 420,
+                SizeToContent = SizeToContent.Height,
+                ResizeMode = ResizeMode.NoResize,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Background = Fundo,
+                Foreground = Texto
+            };
+            var sp = new StackPanel { Margin = new Thickness(18) };
+            sp.Children.Add(new TextBlock
+            {
+                Text = "Há dados alterados que ainda não foram salvos no projeto. Deseja salvar antes de fechar?",
+                Foreground = Texto,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 13,
+                Margin = new Thickness(0, 0, 0, 16)
+            });
+            var botoes = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var btnCancelar = CriarBotao("Cancelar", secundario: true);
+            btnCancelar.Margin = new Thickness(0, 0, 8, 0);
+            btnCancelar.Click += (s, e) => { escolha = null; dlg.Close(); };
+            var btnNaoSalvar = CriarBotao("Não salvar", secundario: true);
+            btnNaoSalvar.Margin = new Thickness(0, 0, 8, 0);
+            btnNaoSalvar.Click += (s, e) => { escolha = false; dlg.Close(); };
+            var btnSalvar = CriarBotao("Salvar", secundario: false);
+            btnSalvar.Click += (s, e) => { escolha = true; dlg.Close(); };
+            botoes.Children.Add(btnSalvar);
+            botoes.Children.Add(btnNaoSalvar);
+            botoes.Children.Add(btnCancelar);
+            sp.Children.Add(botoes);
+            dlg.Content = sp;
+            dlg.ShowDialog();
+            return escolha;
         }
 
         private DadosProjetoLegalSalvos LerFormulario() => new DadosProjetoLegalSalvos
@@ -283,25 +381,27 @@ namespace Prancheta.Revit
 
         private void LimparAvisoTopo() => MostrarAvisoTopo("");
 
-        private void EnviarParaRevit(Func<UIApplication, object> acao, Action<object, string> aoTerminar)
+        private bool EnviarParaRevit(Func<UIApplication, object> acao, Action<object, string> aoTerminar)
         {
             if (!_tarefa.Preparar(acao, aoTerminar))
             {
                 MostrarAvisoTopo("O Revit está ocupado. Tente de novo.");
-                return;
+                return false;
             }
             if (_evento.Raise() != ExternalEventRequest.Accepted)
             {
                 _tarefa.Cancelar();
                 MostrarAvisoTopo("O Revit está ocupado. Tente de novo.");
+                return false;
             }
+            return true;
         }
 
-        private void SalvarDados()
+        private void SalvarDados(bool fecharAoConcluir = false)
         {
             var form = LerFormulario();
             _statusBarra.Text = "Salvando dados no projeto…";
-            EnviarParaRevit(app =>
+            var enviado = EnviarParaRevit(app =>
             {
                 var doc = GarantirDocumentoOrigem(app);
                 using var t = new Transaction(doc, "Salvar dados do Projeto Legal");
@@ -315,13 +415,24 @@ namespace Prancheta.Revit
                 {
                     if (!string.IsNullOrWhiteSpace(erro))
                     {
+                        _salvandoParaFechar = false;
                         MostrarAvisoTopo(erro);
                         return;
                     }
+                    _dadosBase = form;
+                    AtualizarIndicadorNaoSalvos();
                     LimparAvisoTopo();
                     _statusBarra.Text = "Dados salvos no projeto.";
+                    if (fecharAoConcluir)
+                    {
+                        _forcarFechar = true;
+                        _salvandoParaFechar = false;
+                        Close();
+                    }
                 });
             });
+            if (!enviado)
+                _salvandoParaFechar = false;
         }
 
         private void ExecutarAnalise()

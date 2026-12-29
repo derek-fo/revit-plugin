@@ -117,7 +117,7 @@ namespace Prancheta.Revit
                 }).ToList();
 
                 var janela = new JanelaPlanosArea(itens, esquema.Name);
-                new WindowInteropHelper(janela).Owner = dados.Application.MainWindowHandle;
+                AuxiliarJanelaRevit.ConfigurarJanelaModal(janela, dados.Application.MainWindowHandle);
                 if (janela.ShowDialog() != true)
                 {
                     grupo.RollBack();

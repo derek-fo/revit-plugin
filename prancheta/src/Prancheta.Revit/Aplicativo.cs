@@ -16,6 +16,8 @@ namespace Prancheta.Revit
     {
         public const string Aba = Prancheta.Regras.Identidade.Nome;
         public static string Pasta => Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+        public static bool Encerrando { get; private set; }
+        public static event Action AoEncerrarRevit;
         private PushButton _viabilidade;
         private PushButton _planosArea;
         private PushButton _atualizarQuadro;
@@ -66,6 +68,8 @@ namespace Prancheta.Revit
 
         public Result OnShutdown(UIControlledApplication app)
         {
+            Encerrando = true;
+            try { AoEncerrarRevit?.Invoke(); } catch { }
 #if NET8_0_OR_GREATER
             app.ThemeChanged -= AoMudarTema;
 #endif
@@ -114,14 +118,14 @@ namespace Prancheta.Revit
 
         public Result Execute(ExternalCommandData dados, ref string mensagem, ElementSet elementos)
         {
-            if (_janela != null) { _janela.Activate(); return Result.Succeeded; }
+            if (_janela != null) { AuxiliarJanelaRevit.Reativar(_janela); return Result.Succeeded; }
             try
             {
                 // O evento externo precisa ser criado aqui, dentro de um comando do Revit.
                 var tarefa = new TarefaRevit();
                 var consulta = new TarefaRevit();
                 var janela = new Janela(tarefa, ExternalEvent.Create(tarefa), consulta, ExternalEvent.Create(consulta));
-                new WindowInteropHelper(janela).Owner = dados.Application.MainWindowHandle;
+                AuxiliarJanelaRevit.ConfigurarJanelaNaoModal(janela, dados.Application.MainWindowHandle);
                 janela.Closed += (s, e) => _janela = null;
                 _janela = janela;
                 janela.Show();

@@ -53,7 +53,7 @@ namespace Prancheta.Revit
                 }
 
                 var janelaOpcoes = new JanelaSalvarInventario();
-                new WindowInteropHelper(janelaOpcoes).Owner = uiapp.MainWindowHandle;
+                AuxiliarJanelaRevit.ConfigurarJanelaModal(janelaOpcoes, uiapp.MainWindowHandle);
                 if (janelaOpcoes.ShowDialog() != true)
                     return Result.Cancelled;
 

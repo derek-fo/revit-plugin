@@ -226,8 +226,7 @@ namespace Prancheta.Revit
                 return prefs;
 
             var janela = new JanelaEstiloQuadro(tiposTexto, estilosLinha, prefs);
-            if (revitHandle != IntPtr.Zero)
-                new WindowInteropHelper(janela) { Owner = revitHandle };
+            AuxiliarJanelaRevit.ConfigurarJanelaModal(janela, revitHandle);
 
             if (janela.ShowDialog() != true) return null;
 
@@ -266,8 +265,7 @@ namespace Prancheta.Revit
                 .ToList();
 
             var janela = new JanelaSepararPavimentos(itens);
-            if (revitHandle != IntPtr.Zero)
-                new WindowInteropHelper(janela) { Owner = revitHandle };
+            AuxiliarJanelaRevit.ConfigurarJanelaModal(janela, revitHandle);
 
             if (janela.ShowDialog() != true) return;
 
@@ -349,8 +347,7 @@ namespace Prancheta.Revit
             }
 
             var janela = new JanelaTiposPermeaveis(itens);
-            if (revitHandle != IntPtr.Zero)
-                new WindowInteropHelper(janela) { Owner = revitHandle };
+            AuxiliarJanelaRevit.ConfigurarJanelaModal(janela, revitHandle);
 
             if (janela.ShowDialog() != true) return null;
 
