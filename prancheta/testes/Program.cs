@@ -2589,5 +2589,78 @@ Certo("FOL-11: emissão antiga + texto padrão geram ConferirAMao e Corrigir jun
     achFol11Misto.Any(a => a.Situacao == SituacaoAchado.Corrigir)
     && achFol11Misto.Any(a => a.Situacao == SituacaoAchado.ConferirAMao));
 
+// --- FOL-12 agrupado por arquivo e estado; ESQ-3 um cartão por código ---
+var fFol12Agrup = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vF12_1", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Vinculos = GrupoLido<VinculoLido>.ComItens(
+                    new VinculoLido { ElementoId = "d1", Tipo = "Vínculo DWG", Nome = "base.dwg", Caminho = @"C:\ficticio\a\base.dwg", Estado = EstadoVinculo.NaoEncontrado },
+                    new VinculoLido { ElementoId = "d4", Tipo = "Vínculo DWG", Nome = "base.dwg", Caminho = @"C:\ficticio\b\base.dwg", Estado = EstadoVinculo.NaoEncontrado })
+            },
+            new VistaLida
+            {
+                VistaId = "vF12_2", Nome = "Superior", Tipo = TipoVistaLegal.Planta,
+                Vinculos = GrupoLido<VinculoLido>.ComItens(
+                    new VinculoLido { ElementoId = "d2", Tipo = "Vínculo DWG", Nome = "base.dwg", Caminho = @"C:\ficticio\a\base.dwg", Estado = EstadoVinculo.NaoEncontrado })
+            })
+    },
+    new FolhaLida
+    {
+        Numero = "PL-002",
+        VinculosNaFolha = GrupoLido<VinculoLido>.ComItens(
+            new VinculoLido { ElementoId = "d3", Tipo = "Vínculo DWG", Nome = "base.dwg", Caminho = @"C:\ficticio\a\base.dwg", Estado = EstadoVinculo.NaoEncontrado },
+            new VinculoLido { ElementoId = "p1", Tipo = "PDF", Nome = "base.dwg", Caminho = @"C:\ficticio\a\base.dwg", Estado = EstadoVinculo.Carregado })
+    }
+};
+var achFol12Agrup = AnaliseProjetoLegal.Executar(fFol12Agrup, dadosDoProjetoOk, pelotas, cfgPl).Achados
+    .Where(a => a.RegraId == "FOL-12").ToList();
+Certo("FOL-12: um cartão por arquivo e estado com todos os locais, sem juntar caminhos ou tipos distintos e sem mostrar caminho",
+    achFol12Agrup.Count == 3
+    && achFol12Agrup.Count(a => a.Situacao == SituacaoAchado.Corrigir) == 2
+    && achFol12Agrup.Any(a => a.Situacao == SituacaoAchado.Corrigir && a.Locais.Count == 3 && a.Mensagem.Contains("base.dwg") && !a.Mensagem.Contains(@"C:\ficticio"))
+    && achFol12Agrup.Any(a => a.Situacao == SituacaoAchado.Corrigir && a.Locais.Count == 1)
+    && achFol12Agrup.Any(a => a.Situacao == SituacaoAchado.Ok && a.Locais.Count == 1));
+
+var j01Lista = new List<EsquadriaLida>();
+for (var i = 0; i < 6; i++)
+    j01Lista.Add(new EsquadriaLida { ElementoId = $"j6_{i}", Codigo = "J01", LarguraM = i == 0 ? 1.504 : 1.50, AlturaM = 1.20, PeitorilM = 0.90, TemDimensoes = true });
+for (var i = 0; i < 2; i++)
+    j01Lista.Add(new EsquadriaLida { ElementoId = $"j2_{i}", Codigo = "J01", LarguraM = 2.00, AlturaM = 1.20, PeitorilM = 0.90, TemDimensoes = true });
+
+var fEsq3Agrup = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vE3", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Janelas = GrupoLido<EsquadriaLida>.ComItens(j01Lista.ToArray()),
+            Portas = GrupoLido<EsquadriaLida>.ComItens(
+                new EsquadriaLida { ElementoId = "p1", EhPorta = true, Codigo = "P01", LarguraM = 0.80, AlturaM = 2.10, TemDimensoes = true },
+                new EsquadriaLida { ElementoId = "p2", EhPorta = true, Codigo = "P01", LarguraM = 0.80, AlturaM = 2.10, TemDimensoes = true },
+                new EsquadriaLida { ElementoId = "p3", EhPorta = true, Codigo = "P01", LarguraM = 0.80, AlturaM = 2.10, TemDimensoes = true },
+                new EsquadriaLida { ElementoId = "p4", EhPorta = true, Codigo = "P01", LarguraM = 0.90, AlturaM = 2.10, TemDimensoes = true })
+        })
+    }
+};
+var achEsq3Agrup = AnaliseProjetoLegal.Executar(fEsq3Agrup, dadosDoProjetoOk, pelotas, cfgPl).Achados
+    .Where(a => a.RegraId == "ESQ-3").ToList();
+var cardJ01 = achEsq3Agrup.FirstOrDefault(a => a.Mensagem.Contains("J01:"));
+Certo("ESQ-3: um cartão por código, medidas da mais usada para a menos usada, locais com menos usadas primeiro",
+    achEsq3Agrup.Count == 2
+    && achEsq3Agrup.All(a => a.Situacao == SituacaoAchado.Corrigir)
+    && cardJ01 != null
+    && cardJ01.Mensagem.Contains("J01: 1,50x1,20/0,90 (6) · 2,00x1,20/0,90 (2)")
+    && cardJ01.Locais.Count == 8
+    && cardJ01.Locais[0].ElementoId.StartsWith("j2_")
+    && cardJ01.Locais[1].ElementoId.StartsWith("j2_"));
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

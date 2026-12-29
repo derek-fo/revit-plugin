@@ -145,6 +145,7 @@ namespace Prancheta.Regras
         public string ElementoId { get; set; } = "";
         public string Tipo { get; set; } = "";
         public string Nome { get; set; } = "";
+        public string Caminho { get; set; } = "";
         public bool NaoEncontrado { get; set; }
         public EstadoVinculo? Estado { get; set; }
         public string DetalheEstado { get; set; } = "";

@@ -98,7 +98,7 @@ namespace Prancheta.Regras
                 "QUA-5" => Lista(AvaliarQua5(regra, dados, config.Tolerancias)),
                 "PER-2" => Lista(AvaliarPer2(regra, folhas, dados, cidade, config)),
                 "ESQ-1" => Lista(AvaliarEsq1(regra, folhas)),
-                "ESQ-3" => Lista(AvaliarEsq3(regra, folhas, config.Tolerancias)),
+                "ESQ-3" => AvaliarEsq3(regra, folhas, config.Tolerancias),
                 "ESC-1" => Lista(AvaliarEsc1(regra, folhas, dados, config)),
                 "ALT-2" => Lista(AvaliarAlt2(regra, folhas, dados, config.Tolerancias)),
                 _ => new List<AchadoProjetoLegal>()
@@ -789,35 +789,55 @@ namespace Prancheta.Regras
             }
 
             var res = new List<AchadoProjetoLegal>();
-            foreach (var (folha, vista, vistaId, v) in vinculos)
+            static EstadoVinculo ObterEstadoVinculo(VinculoLido v) =>
+                v.Estado ?? (v.NaoEncontrado ? EstadoVinculo.NaoEncontrado : EstadoVinculo.Carregado);
+            static string ObterChaveArquivoVinculo(VinculoLido v) =>
+                !string.IsNullOrWhiteSpace(v.Caminho)
+                    ? $"{v.Tipo}|{v.Caminho.Trim()}"
+                    : $"{v.Tipo}|{v.Nome}";
+            static string ObterNomeExibicaoVinculo(VinculoLido v)
             {
-                var loc = new[] { Loc(folha, vista, v.ElementoId, v.PosicaoMm, vistaId: vistaId) };
-                var estado = v.Estado ?? (v.NaoEncontrado ? EstadoVinculo.NaoEncontrado : EstadoVinculo.Carregado);
+                var n = (v.Nome ?? "").Trim();
+                if (string.IsNullOrEmpty(n)) return "(sem nome)";
+                var sep = n.LastIndexOfAny(new[] { '\\', '/' });
+                return sep >= 0 && sep + 1 < n.Length ? n.Substring(sep + 1) : n;
+            }
+
+            foreach (var grupo in vinculos.GroupBy(x => (
+                Chave: ObterChaveArquivoVinculo(x.V),
+                Estado: ObterEstadoVinculo(x.V),
+                Detalhe: x.V.DetalheEstado ?? "")))
+            {
+                var v = grupo.First().V;
+                var nomeExibicao = ObterNomeExibicaoVinculo(v);
+                var estado = grupo.Key.Estado;
+                var locaisGrupo = grupo.Select(x => Loc(x.Folha, x.Vista, x.V.ElementoId, x.V.PosicaoMm, vistaId: x.VistaId)).ToList();
+
                 if (estado == EstadoVinculo.NaoEncontrado)
                 {
                     res.Add(CriarAchado(regra, SituacaoAchado.Corrigir,
-                        $"Vínculo não encontrado — o arquivo pode ter sido movido ou apagado ({v.Tipo} \"{v.Nome}\").",
-                        $"{folha}: {v.Tipo} \"{v.Nome}\" (não encontrado)", loc));
+                        $"Vínculo não encontrado — o arquivo pode ter sido movido ou apagado ({v.Tipo} \"{nomeExibicao}\").",
+                        $"{v.Tipo} \"{nomeExibicao}\" (não encontrado)", locaisGrupo));
                 }
                 else if (estado == EstadoVinculo.Descarregado)
                 {
                     var det = string.IsNullOrWhiteSpace(v.DetalheEstado) ? "descarregado" : v.DetalheEstado;
                     res.Add(CriarAchado(regra, SituacaoAchado.Corrigir,
-                        $"Vínculo {det} — recarregue antes de imprimir ({v.Tipo} \"{v.Nome}\").",
-                        $"{folha}: {v.Tipo} \"{v.Nome}\" ({det})", loc));
+                        $"Vínculo {det} — recarregue antes de imprimir ({v.Tipo} \"{nomeExibicao}\").",
+                        $"{v.Tipo} \"{nomeExibicao}\" ({det})", locaisGrupo));
                 }
                 else if (estado == EstadoVinculo.OutroEstado || estado == EstadoVinculo.NaoLido)
                 {
                     var det = string.IsNullOrWhiteSpace(v.DetalheEstado) ? "não lido" : v.DetalheEstado;
                     res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
-                        $"Situação do vínculo não pôde ser confirmada ({det}): {v.Tipo} \"{v.Nome}\".",
-                        $"{folha}: {v.Tipo} \"{v.Nome}\" ({det})", loc));
+                        $"Situação do vínculo não pôde ser confirmada ({det}): {v.Tipo} \"{nomeExibicao}\".",
+                        $"{v.Tipo} \"{nomeExibicao}\" ({det})", locaisGrupo));
                 }
                 else
                 {
                     res.Add(CriarAchado(regra, SituacaoAchado.Ok,
-                        $"Vínculo carregado ({v.Tipo} \"{v.Nome}\").",
-                        $"{folha}: {v.Tipo} \"{v.Nome}\"", loc));
+                        $"Vínculo carregado ({v.Tipo} \"{nomeExibicao}\").",
+                        $"{v.Tipo} \"{nomeExibicao}\"", locaisGrupo));
                 }
             }
 
@@ -1441,14 +1461,14 @@ namespace Prancheta.Regras
         }
 
         // ESQ-3: Mesmo código em esquadrias de medidas diferentes; deduplica por ElementoId preferindo planta do nível
-        private static AchadoProjetoLegal AvaliarEsq3(RegraProjetoLegal regra, List<FolhaLida> folhas, ToleranciasProjetoLegal tol)
+        private static List<AchadoProjetoLegal> AvaliarEsq3(RegraProjetoLegal regra, List<FolhaLida> folhas, ToleranciasProjetoLegal tol)
         {
             var plantas = folhas.Where(f => !f.Placeholder && f.Vistas.FoiLido)
                 .SelectMany(f => f.Vistas.Itens.Where(v => v.Tipo == TipoVistaLegal.Planta || v.Tipo == TipoVistaLegal.Cobertura).Select(v => (f.Numero, Vista: v)))
                 .ToList();
 
             if (plantas.Count == 0 || plantas.Any(p => !p.Vista.Portas.FoiLido || !p.Vista.Janelas.FoiLido))
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Esquadrias não lidas para comparar códigos.", "não lido");
+                return Lista(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Esquadrias não lidas para comparar códigos.", "não lido"));
 
             var comCodigo = DeduplicarMelhorPorElementoId(
                 plantas.SelectMany(p => p.Vista.Portas.Itens.Concat(p.Vista.Janelas.Itens)
@@ -1459,39 +1479,55 @@ namespace Prancheta.Regras
                 x => x.Esq.MesmoNivelVista);
 
             if (comCodigo.Count < 2)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Códigos de esquadria insuficientes para comparar.", $"{comCodigo.Count} com código");
+                return Lista(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Códigos de esquadria insuficientes para comparar.", $"{comCodigo.Count} com código"));
 
-            var conflitos = new List<string>();
-            var locaisConflito = new List<LocalAchado>();
+            static string FormatarMedidaEsq(EsquadriaLida e) =>
+                string.Format(Br, "{0:0.00}x{1:0.00}", e.LarguraM, e.AlturaM)
+                + (e.PeitorilM.HasValue ? string.Format(Br, "/{0:0.00}", e.PeitorilM) : "");
+
+            var achadosConflito = new List<AchadoProjetoLegal>();
 
             foreach (var grupo in comCodigo.GroupBy(x => x.Esq.Codigo.Trim(), StringComparer.OrdinalIgnoreCase))
             {
-                var itens = grupo.ToList();
-                var baseItem = itens[0].Esq;
-                var diferente = itens.Any(x =>
-                    Math.Abs(x.Esq.LarguraM.Value - baseItem.LarguraM.Value) > tol.DistanciaM + 1e-9
-                    || Math.Abs(x.Esq.AlturaM.Value - baseItem.AlturaM.Value) > tol.DistanciaM + 1e-9
-                    || Math.Abs((x.Esq.PeitorilM ?? 0) - (baseItem.PeitorilM ?? 0)) > tol.DistanciaM + 1e-9);
-
-                if (diferente)
+                var clusters = new List<List<(string Numero, VistaLida Vista, EsquadriaLida Esq)>>();
+                foreach (var item in grupo)
                 {
-                    var medidas = itens.Select(x => string.Format(Br, "{0:0.00}x{1:0.00}", x.Esq.LarguraM, x.Esq.AlturaM)
-                        + (x.Esq.PeitorilM.HasValue ? string.Format(Br, "/{0:0.00}", x.Esq.PeitorilM) : ""))
-                        .Distinct().ToList();
-                    conflitos.Add($"{grupo.Key} ({string.Join(" vs ", medidas)})");
-                    locaisConflito.AddRange(itens.Select(x => Loc(x.Numero, x.Vista.Nome, x.Esq.ElementoId, x.Esq.PosicaoMm, x.Vista.VistaId, DescreverEsquadriaCurta(x.Esq))));
+                    var destino = clusters.FirstOrDefault(c =>
+                        Math.Abs(item.Esq.LarguraM.Value - c[0].Esq.LarguraM.Value) <= tol.DistanciaM + 1e-9
+                        && Math.Abs(item.Esq.AlturaM.Value - c[0].Esq.AlturaM.Value) <= tol.DistanciaM + 1e-9
+                        && Math.Abs((item.Esq.PeitorilM ?? 0) - (c[0].Esq.PeitorilM ?? 0)) <= tol.DistanciaM + 1e-9);
+                    if (destino == null)
+                    {
+                        destino = new List<(string, VistaLida, EsquadriaLida)>();
+                        clusters.Add(destino);
+                    }
+                    destino.Add(item);
+                }
+
+                if (clusters.Count > 1)
+                {
+                    var maisParaMenos = clusters.OrderByDescending(c => c.Count).ToList();
+                    var menosParaMais = clusters.OrderBy(c => c.Count).ToList();
+                    var resumoMedidas = string.Join(" · ", maisParaMenos.Select(c => $"{FormatarMedidaEsq(c[0].Esq)} ({c.Count})"));
+                    var textoCodigo = $"{grupo.Key}: {resumoMedidas}";
+                    var locaisOrdenados = menosParaMais
+                        .SelectMany(c => c)
+                        .Select(x => Loc(x.Numero, x.Vista.Nome, x.Esq.ElementoId, x.Esq.PosicaoMm, x.Vista.VistaId, DescreverEsquadriaCurta(x.Esq)))
+                        .ToList();
+
+                    achadosConflito.Add(CriarAchado(regra, SituacaoAchado.Corrigir,
+                        $"Mesmo código usado para esquadrias com medidas diferentes — {textoCodigo}.",
+                        textoCodigo,
+                        locaisOrdenados));
                 }
             }
 
-            if (conflitos.Count > 0)
-                return CriarAchado(regra, SituacaoAchado.Corrigir,
-                    $"Mesmo código usado para esquadrias com medidas diferentes: {string.Join("; ", conflitos)}.",
-                    string.Join("; ", conflitos),
-                    locaisConflito);
+            if (achadosConflito.Count > 0)
+                return achadosConflito;
 
-            return CriarAchado(regra, SituacaoAchado.Ok, "Cada código de esquadria corresponde a uma única medida.",
+            return Lista(CriarAchado(regra, SituacaoAchado.Ok, "Cada código de esquadria corresponde a uma única medida.",
                 $"{comCodigo.Select(c => c.Esq.Codigo).Distinct(StringComparer.OrdinalIgnoreCase).Count()} código(s)",
-                comCodigo.Select(c => Loc(c.Numero, c.Vista.Nome, c.Esq.ElementoId, c.Esq.PosicaoMm, c.Vista.VistaId, DescreverEsquadriaCurta(c.Esq))));
+                comCodigo.Select(c => Loc(c.Numero, c.Vista.Nome, c.Esq.ElementoId, c.Esq.PosicaoMm, c.Vista.VistaId, DescreverEsquadriaCurta(c.Esq)))));
         }
 
         // ESC-1: Deduplica por ElementoId; casa sem escada -> NaoSeAplica; limites do JSON com conferidoNaLei

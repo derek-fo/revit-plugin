@@ -644,6 +644,7 @@ namespace Prancheta.Revit
                     ElementoId = img.Id.ToString(),
                     Tipo = ehPdf ? "PDF" : "Imagem",
                     Nome = nome,
+                    Caminho = caminho,
                     NaoEncontrado = naoEncontrado,
                     Estado = naoEncontrado ? EstadoVinculo.NaoEncontrado : EstadoVinculo.Carregado
                 });
@@ -654,13 +655,19 @@ namespace Prancheta.Revit
                 var nome = linkType?.Name ?? imp.Name ?? "(sem nome)";
                 var estado = EstadoVinculo.Carregado;
                 var detalhe = "";
+                var caminho = "";
                 if (imp.IsLinked && linkType != null)
                 {
                     try
                     {
                         if (linkType.IsExternalFileReference())
                         {
-                            var st = linkType.GetExternalFileReference()?.GetLinkedFileStatus();
+                            var extRef = linkType.GetExternalFileReference();
+                            var mp = extRef?.GetAbsolutePath();
+                            if (mp != null)
+                                caminho = ModelPathUtils.ConvertModelPathToUserVisiblePath(mp) ?? "";
+
+                            var st = extRef?.GetLinkedFileStatus();
                             if (st == LinkedFileStatus.Loaded) estado = EstadoVinculo.Carregado;
                             else if (st == LinkedFileStatus.NotFound) estado = EstadoVinculo.NaoEncontrado;
                             else if (st == LinkedFileStatus.Unloaded || st == LinkedFileStatus.LocallyUnloaded)
@@ -691,6 +698,7 @@ namespace Prancheta.Revit
                     ElementoId = imp.Id.ToString(),
                     Tipo = imp.IsLinked ? "Vínculo DWG" : "Importação DWG",
                     Nome = nome,
+                    Caminho = caminho,
                     NaoEncontrado = estado == EstadoVinculo.NaoEncontrado || estado == EstadoVinculo.Descarregado,
                     Estado = estado,
                     DetalheEstado = detalhe
