@@ -91,7 +91,7 @@ namespace Prancheta.Regras
                 "FOL-10" => AvaliarFol10(regra, folhas, dados),
                 "FOL-11" => Lista(AvaliarFol11(regra, folhas, dados, config)),
                 "FOL-12" => AvaliarFol12(regra, folhas),
-                "SEL-1" => Lista(AvaliarSel1(regra, folhas, dados)),
+                "SEL-1" => AvaliarSel1(regra, folhas, dados),
                 "SEL-2" => Lista(AvaliarSel2(regra, folhas, dados)),
                 "SIT-5" => AvaliarSit5(regra, folhas, dados, config.Tolerancias),
                 "QUA-1" => Lista(AvaliarQua1(regra, dados, config.Tolerancias)),
@@ -145,8 +145,8 @@ namespace Prancheta.Regras
         }
 
         private static List<AchadoProjetoLegal> Lista(AchadoProjetoLegal a) => new List<AchadoProjetoLegal> { a };
-        private static LocalAchado Loc(string folha, string vista = "", string elemId = "", PontoMm pos = null) =>
-            new LocalAchado { Folha = folha ?? "", Vista = vista ?? "", ElementoId = elemId ?? "", PosicaoMm = pos };
+        private static LocalAchado Loc(string folha, string vista = "", string elemId = "", PontoMm pos = null, string vistaId = "", string descricao = "") =>
+            new LocalAchado { Folha = folha ?? "", Vista = vista ?? "", VistaId = vistaId ?? "", ElementoId = elemId ?? "", Descricao = descricao ?? "", PosicaoMm = pos };
 
         // FOL-1: Numeração sem falha ou repetição e total correto, se o selo tiver total
         private static AchadoProjetoLegal AvaliarFol1(RegraProjetoLegal regra, List<FolhaLida> folhas)
@@ -744,27 +744,30 @@ namespace Prancheta.Regras
             return res;
         }
 
-        // SEL-1: Selo de todas as pranchas com nome e CPF/CNPJ (lê parâmetros de proprietário/CPF e textos fixos do selo)
-        private static AchadoProjetoLegal AvaliarSel1(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados)
+        // SEL-1: Selo de todas as pranchas com nome e CPF/CNPJ dos proprietários
+        private static List<AchadoProjetoLegal> AvaliarSel1(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados)
         {
             var ativas = folhas.Where(f => !f.Placeholder).ToList();
             if (ativas.Count == 0)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma folha para conferir selo.", "0 folhas");
+                return Lista(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma folha para conferir selo.", "0 folhas"));
 
             var propsInf = dados.Proprietarios?.Where(p => !string.IsNullOrWhiteSpace(p)).ToList() ?? new List<string>();
             var docsInf = dados.DocumentosProprietarios?.Where(d => !string.IsNullOrWhiteSpace(d)).ToList() ?? new List<string>();
             if (propsInf.Count == 0 && docsInf.Count == 0)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Proprietários e CPF/CNPJ não informados para conferir o selo.", "sem dados informados");
+                return Lista(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Proprietários e CPF/CNPJ não informados para conferir o selo.", "sem dados informados"));
 
             var erros = new List<string>();
             var locaisErro = new List<LocalAchado>();
-            var naoLidos = new List<LocalAchado>();
+            var naoLocais = new List<LocalAchado>();
+            var motivosConferir = new List<string>();
             var locaisOk = new List<LocalAchado>();
+            var fontesDocEncontradas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var achouDocSoEmParametro = false;
 
             foreach (var f in ativas)
             {
                 if (!f.Selos.FoiLido)
-                    return CriarAchado(regra, SituacaoAchado.ConferirAMao, $"Selo não lido na folha {f.Numero}.", "não lido", new[] { Loc(f.Numero) });
+                    return Lista(CriarAchado(regra, SituacaoAchado.ConferirAMao, $"Selo não lido na folha {f.Numero}.", "não lido", new[] { Loc(f.Numero) }));
                 if (f.Selos.EstaVazio)
                 {
                     erros.Add($"{f.Numero}: folha sem selo");
@@ -772,42 +775,89 @@ namespace Prancheta.Regras
                     continue;
                 }
 
-                var textosSelo = ColetarTextosSelo(f, dados, ehEndereco: false);
-                var faltandoNome = propsInf.Where(p => !textosSelo.Any(t => NormalizarTexto(t).Contains(NormalizarTexto(p)))).ToList();
-                var faltandoDoc = docsInf.Where(d => !textosSelo.Any(t => SomenteDigitos(t).Contains(SomenteDigitos(d)))).ToList();
+                var seloId = f.Selos.Itens.FirstOrDefault()?.ElementoId ?? "";
+                var falhaLeitura = dados.ParametrosProjetoNaoLidos || f.ParametrosNaoLidos
+                    || f.Selos.Itens.Any(s => s.ParametrosNaoLidos || s.TextosFixosNaoLidos);
 
-                if (faltandoNome.Count > 0 || faltandoDoc.Count > 0)
+                // 1. Nomes dos proprietários
+                var textosProprietario = ColetarTextosSelo(f, dados, ehEndereco: false);
+                var faltandoNome = propsInf.Where(p => !textosProprietario.Any(t => NormalizarTexto(t).Contains(NormalizarTexto(p)))).ToList();
+                if (faltandoNome.Count > 0)
                 {
-                    var falhaLeitura = dados.ParametrosProjetoNaoLidos || f.ParametrosNaoLidos
-                        || f.Selos.Itens.Any(s => s.ParametrosNaoLidos || s.TextosFixosNaoLidos);
                     if (falhaLeitura)
                     {
-                        naoLidos.Add(Loc(f.Numero, "", f.Selos.Itens.FirstOrDefault()?.ElementoId));
+                        naoLocais.Add(Loc(f.Numero, "", seloId));
+                        motivosConferir.Add($"{f.Numero}: falha ao ler parâmetros/textos do selo");
+                    }
+                    else
+                    {
+                        erros.Add($"{f.Numero}: proprietário(s) ausente(s) ou diferente(s) ({string.Join(", ", faltandoNome)})");
+                        locaisErro.Add(Loc(f.Numero, "", seloId));
+                    }
+                }
+
+                // 2. CPF/CNPJ em todos os parâmetros (exceto Id, caminho e data), textos fixos do selo e textos da folha
+                var (textosDoc, paramsDoc) = ColetarFontesCpfCnpj(f, dados);
+                foreach (var docInf in docsInf)
+                {
+                    var digInf = SomenteDigitos(docInf);
+                    if (string.IsNullOrEmpty(digInf)) continue;
+
+                    var emTexto = textosDoc.FirstOrDefault(t => SomenteDigitos(t.Valor).Contains(digInf));
+                    if (!string.IsNullOrEmpty(emTexto.Origem))
+                    {
+                        fontesDocEncontradas.Add(emTexto.Origem);
                         continue;
                     }
-                    var partes = new List<string>();
-                    if (faltandoNome.Count > 0) partes.Add($"proprietário(s): {string.Join(", ", faltandoNome)}");
-                    if (faltandoDoc.Count > 0) partes.Add($"CPF/CNPJ: {string.Join(", ", faltandoDoc.Select(MascararDocumento))}");
-                    erros.Add($"{f.Numero}: vazio ou diferente para {string.Join(" e ", partes)}");
-                    locaisErro.Add(Loc(f.Numero, "", f.Selos.Itens.FirstOrDefault()?.ElementoId));
+
+                    var emParam = paramsDoc.FirstOrDefault(p => SomenteDigitos(p.Valor).Contains(digInf));
+                    if (!string.IsNullOrEmpty(emParam.Origem))
+                    {
+                        achouDocSoEmParametro = true;
+                        fontesDocEncontradas.Add(emParam.Origem);
+                        continue;
+                    }
+
+                    // Não achou o informado: procura outro CPF/CNPJ válido apenas em campos/textos de proprietário (ignora RT/empresa)
+                    var outroDoc = ProcurarOutroDocumentoProprietario(f, dados, digInf);
+                    if (!string.IsNullOrEmpty(outroDoc))
+                    {
+                        erros.Add($"{f.Numero}: {MascararDocumento(outroDoc)} no selo, o informado termina em {UltimosDoisDigitos(digInf)}");
+                        locaisErro.Add(Loc(f.Numero, "", seloId));
+                    }
+                    else
+                    {
+                        naoLocais.Add(Loc(f.Numero, "", seloId));
+                        motivosConferir.Add($"{f.Numero}: CPF/CNPJ não localizado pelo plugin; confira no selo");
+                    }
                 }
-                else
-                {
-                    locaisOk.Add(Loc(f.Numero, "", f.Selos.Itens.FirstOrDefault()?.ElementoId));
-                }
+
+                if (!locaisErro.Any(l => l.Folha == f.Numero) && !naoLocais.Any(l => l.Folha == f.Numero))
+                    locaisOk.Add(Loc(f.Numero, "", seloId));
             }
 
-            if (naoLidos.Count > 0 && erros.Count == 0)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Falha ao ler parâmetros ou textos fixos do selo para conferir proprietários.", "não lido", naoLidos);
-
+            var res = new List<AchadoProjetoLegal>();
             if (erros.Count > 0)
-                return CriarAchado(regra, SituacaoAchado.Corrigir, $"Divergência nos dados dos proprietários no selo: {string.Join("; ", erros)}.", string.Join("; ", erros), locaisErro);
+                res.Add(CriarAchado(regra, SituacaoAchado.Corrigir, string.Join("; ", erros) + ".", string.Join("; ", erros), locaisErro));
 
-            var docsResumo = docsInf.Count > 0 ? $" | {string.Join(", ", docsInf.Select(MascararDocumento))}" : "";
-            return CriarAchado(regra, SituacaoAchado.Ok,
-                "Proprietários e CPF/CNPJ preenchidos e iguais aos informados (confirme se aparece no selo).",
-                $"{string.Join(", ", propsInf)}{docsResumo}",
-                locaisOk);
+            if (naoLocais.Count > 0)
+            {
+                var msgConf = string.Join("; ", motivosConferir.Distinct());
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, msgConf + ".", msgConf, naoLocais));
+            }
+
+            if (res.Count == 0)
+            {
+                var docsResumo = docsInf.Count > 0 ? $" | {string.Join(", ", docsInf.Select(MascararDocumento))}" : "";
+                var onde = fontesDocEncontradas.Count > 0 ? $" ({string.Join(", ", fontesDocEncontradas)})" : "";
+                var obsParam = (propsInf.Count > 0 || achouDocSoEmParametro) ? " — confirme se aparece no selo" : "";
+                res.Add(CriarAchado(regra, SituacaoAchado.Ok,
+                    $"Proprietários e CPF/CNPJ conferidos{onde}{obsParam}.",
+                    $"{string.Join(", ", propsInf)}{docsResumo}".Trim(' ', '|'),
+                    locaisOk));
+            }
+
+            return res;
         }
 
         // SEL-2: Endereço e número no MESMO campo de endereço (com número como palavra inteira), lendo também textos fixos do selo
@@ -1124,13 +1174,17 @@ namespace Prancheta.Regras
             if (plantas.Count == 0 || plantas.Any(p => !p.Vista.Ambientes.FoiLido || !p.Vista.PermeavelPisosERegioes.FoiLido))
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Plantas, ambientes ou pisos/regiões permeáveis não lidos.", "não lido");
 
-            var ambDedup = DeduplicarPorElementoId(
-                plantas.SelectMany(p => p.Vista.Ambientes.Itens.Where(a => a.EhPermeavel && !a.NaoComputavel).Select(a => (p.Numero, p.Vista.Nome, a))),
-                x => x.a.ElementoId);
+            var ambDedup = DeduplicarMelhorPorElementoId(
+                plantas.SelectMany(p => p.Vista.Ambientes.Itens.Where(a => a.EhPermeavel && !a.NaoComputavel).Select(a => (p.Numero, p.Vista, a))),
+                x => x.a.ElementoId,
+                x => x.Vista,
+                x => x.a.MesmoNivelVista);
 
-            var pisosRegDedup = DeduplicarPorElementoId(
-                plantas.SelectMany(p => p.Vista.PermeavelPisosERegioes.Itens.Select(pr => (p.Numero, p.Vista.Nome, pr))),
-                x => x.pr.ElementoId);
+            var pisosRegDedup = DeduplicarMelhorPorElementoId(
+                plantas.SelectMany(p => p.Vista.PermeavelPisosERegioes.Itens.Select(pr => (p.Numero, p.Vista, pr))),
+                x => x.pr.ElementoId,
+                x => x.Vista,
+                x => x.pr.MesmoNivelVista);
 
             var somaAmbientes = ambDedup.Sum(x => x.a.AreaM2);
             var somaRegioes = pisosRegDedup.Sum(x => x.pr.AreaM2);
@@ -1140,7 +1194,7 @@ namespace Prancheta.Regras
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao,
                     string.Format(Br, "Áreas permeáveis em ambientes ({0:0.00} m²) e em regiões/pisos ({1:0.00} m²) diferem entre si.", somaAmbientes, somaRegioes),
                     string.Format(Br, "Ambientes {0:0.00} m² | Regiões {1:0.00} m²", somaAmbientes, somaRegioes),
-                    ambDedup.Select(x => Loc(x.Numero, x.Nome, x.a.ElementoId, x.a.PosicaoMm)));
+                    ambDedup.Select(x => Loc(x.Numero, x.Vista.Nome, x.a.ElementoId, x.a.PosicaoMm, x.Vista.VistaId)));
 
             var somaPlantas = somaAmbientes > 0 ? somaAmbientes : somaRegioes;
             if (somaPlantas <= 0)
@@ -1157,8 +1211,8 @@ namespace Prancheta.Regras
                 erros.Add(string.Format(Br, "permeabilidade ({0:0.00} %) abaixo do mínimo ({1:0.00} %)", pctPlantas, minPct));
 
             var locais = ambDedup.Count > 0
-                ? ambDedup.Select(x => Loc(x.Numero, x.Nome, x.a.ElementoId, x.a.PosicaoMm))
-                : pisosRegDedup.Select(x => Loc(x.Numero, x.Nome, x.pr.ElementoId));
+                ? ambDedup.Select(x => Loc(x.Numero, x.Vista.Nome, x.a.ElementoId, x.a.PosicaoMm, x.Vista.VistaId))
+                : pisosRegDedup.Select(x => Loc(x.Numero, x.Vista.Nome, x.pr.ElementoId, null, x.Vista.VistaId));
 
             if (erros.Count > 0)
                 return CriarAchado(regra, SituacaoAchado.Corrigir, string.Join("; ", erros) + ".",
@@ -1181,9 +1235,11 @@ namespace Prancheta.Regras
             if (plantas.Any(p => !p.Vista.Portas.FoiLido || !p.Vista.Janelas.FoiLido))
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Portas ou janelas não puderam ser lidas em todas as plantas.", "não lido");
 
-            var esquadrias = DeduplicarPorElementoId(
-                plantas.SelectMany(p => p.Vista.Portas.Itens.Concat(p.Vista.Janelas.Itens).Select(e => (p.Numero, p.Vista.Nome, Esq: e))),
-                x => x.Esq.ElementoId);
+            var esquadrias = DeduplicarMelhorPorElementoId(
+                plantas.SelectMany(p => p.Vista.Portas.Itens.Concat(p.Vista.Janelas.Itens).Select(e => (p.Numero, p.Vista, Esq: e))),
+                x => x.Esq.ElementoId,
+                x => x.Vista,
+                x => x.Esq.MesmoNivelVista);
 
             if (esquadrias.Count == 0)
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma porta ou janela encontrada nas plantas.", "0 esquadrias");
@@ -1193,27 +1249,29 @@ namespace Prancheta.Regras
                 return CriarAchado(regra, SituacaoAchado.Corrigir,
                     $"{semDim.Count} esquadria(s) sem dimensões escritas no identificador na planta.",
                     string.Join("; ", semDim.Take(5).Select(s => $"{s.Numero}: {(string.IsNullOrWhiteSpace(s.Esq.Codigo) ? s.Esq.ElementoId : s.Esq.Codigo)}")),
-                    semDim.Select(s => Loc(s.Numero, s.Nome, s.Esq.ElementoId, s.Esq.PosicaoMm)));
+                    semDim.Select(s => Loc(s.Numero, s.Vista.Nome, s.Esq.ElementoId, s.Esq.PosicaoMm, s.Vista.VistaId, DescreverEsquadriaCurta(s.Esq))));
 
             return CriarAchado(regra, SituacaoAchado.Ok, "Todas as portas e janelas possuem dimensões escritas na planta.", $"{esquadrias.Count} esquadria(s)",
-                esquadrias.Select(e => Loc(e.Numero, e.Nome, e.Esq.ElementoId, e.Esq.PosicaoMm)));
+                esquadrias.Select(e => Loc(e.Numero, e.Vista.Nome, e.Esq.ElementoId, e.Esq.PosicaoMm, e.Vista.VistaId, DescreverEsquadriaCurta(e.Esq))));
         }
 
-        // ESQ-3: Mesmo código em esquadrias de medidas diferentes; deduplica por ElementoId
+        // ESQ-3: Mesmo código em esquadrias de medidas diferentes; deduplica por ElementoId preferindo planta do nível
         private static AchadoProjetoLegal AvaliarEsq3(RegraProjetoLegal regra, List<FolhaLida> folhas, ToleranciasProjetoLegal tol)
         {
             var plantas = folhas.Where(f => !f.Placeholder && f.Vistas.FoiLido)
-                .SelectMany(f => f.Vistas.Itens.Where(v => v.Tipo == TipoVistaLegal.Planta).Select(v => (f.Numero, Vista: v)))
+                .SelectMany(f => f.Vistas.Itens.Where(v => v.Tipo == TipoVistaLegal.Planta || v.Tipo == TipoVistaLegal.Cobertura).Select(v => (f.Numero, Vista: v)))
                 .ToList();
 
             if (plantas.Count == 0 || plantas.Any(p => !p.Vista.Portas.FoiLido || !p.Vista.Janelas.FoiLido))
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Esquadrias não lidas para comparar códigos.", "não lido");
 
-            var comCodigo = DeduplicarPorElementoId(
+            var comCodigo = DeduplicarMelhorPorElementoId(
                 plantas.SelectMany(p => p.Vista.Portas.Itens.Concat(p.Vista.Janelas.Itens)
                     .Where(e => !string.IsNullOrWhiteSpace(e.Codigo) && e.LarguraM.HasValue && e.AlturaM.HasValue)
-                    .Select(e => (p.Numero, p.Vista.Nome, Esq: e))),
-                x => x.Esq.ElementoId);
+                    .Select(e => (p.Numero, p.Vista, Esq: e))),
+                x => x.Esq.ElementoId,
+                x => x.Vista,
+                x => x.Esq.MesmoNivelVista);
 
             if (comCodigo.Count < 2)
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Códigos de esquadria insuficientes para comparar.", $"{comCodigo.Count} com código");
@@ -1236,7 +1294,7 @@ namespace Prancheta.Regras
                         + (x.Esq.PeitorilM.HasValue ? string.Format(Br, "/{0:0.00}", x.Esq.PeitorilM) : ""))
                         .Distinct().ToList();
                     conflitos.Add($"{grupo.Key} ({string.Join(" vs ", medidas)})");
-                    locaisConflito.AddRange(itens.Select(x => Loc(x.Numero, x.Nome, x.Esq.ElementoId, x.Esq.PosicaoMm)));
+                    locaisConflito.AddRange(itens.Select(x => Loc(x.Numero, x.Vista.Nome, x.Esq.ElementoId, x.Esq.PosicaoMm, x.Vista.VistaId, DescreverEsquadriaCurta(x.Esq))));
                 }
             }
 
@@ -1248,7 +1306,7 @@ namespace Prancheta.Regras
 
             return CriarAchado(regra, SituacaoAchado.Ok, "Cada código de esquadria corresponde a uma única medida.",
                 $"{comCodigo.Select(c => c.Esq.Codigo).Distinct(StringComparer.OrdinalIgnoreCase).Count()} código(s)",
-                comCodigo.Select(c => Loc(c.Numero, c.Nome, c.Esq.ElementoId, c.Esq.PosicaoMm)));
+                comCodigo.Select(c => Loc(c.Numero, c.Vista.Nome, c.Esq.ElementoId, c.Esq.PosicaoMm, c.Vista.VistaId, DescreverEsquadriaCurta(c.Esq))));
         }
 
         // ESC-1: Deduplica por ElementoId; casa sem escada -> NaoSeAplica; limites do JSON com conferidoNaLei
@@ -1261,9 +1319,11 @@ namespace Prancheta.Regras
             if (vistas.Count == 0 || vistas.Any(v => !v.Vista.Escadas.FoiLido))
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Escadas não lidas em todas as vistas.", "não lido");
 
-            var escadas = DeduplicarPorElementoId(
-                vistas.SelectMany(v => v.Vista.Escadas.Itens.Select(e => (v.Numero, v.Vista.Nome, Escada: e))),
-                x => x.Escada.ElementoId);
+            var escadas = DeduplicarMelhorPorElementoId(
+                vistas.SelectMany(v => v.Vista.Escadas.Itens.Select(e => (v.Numero, v.Vista, Escada: e))),
+                x => x.Escada.ElementoId,
+                x => x.Vista,
+                x => x.Escada.MesmoNivelVista);
 
             if (escadas.Count == 0)
             {
@@ -1280,11 +1340,12 @@ namespace Prancheta.Regras
             var locaisMedida = new List<LocalAchado>();
             var incompletas = new List<LocalAchado>();
 
-            foreach (var (folhaNum, vistaNome, esc) in escadas)
+            foreach (var (folhaNum, vistaObj, esc) in escadas)
             {
+                var vistaNome = vistaObj.Nome;
                 if (esc.NumeroDegraus <= 0 || esc.AlturaDegrauM <= 0 || esc.DesnivelM <= 0)
                 {
-                    incompletas.Add(Loc(folhaNum, vistaNome, esc.ElementoId, esc.PosicaoMm));
+                    incompletas.Add(Loc(folhaNum, vistaNome, esc.ElementoId, esc.PosicaoMm, vistaObj.VistaId));
                     continue;
                 }
 
@@ -1293,7 +1354,7 @@ namespace Prancheta.Regras
                 if (Math.Abs(calc - esc.DesnivelM) > tolTotal + 1e-9)
                 {
                     errosConta.Add(string.Format(Br, "{0}: {1} × {2:0.000} m = {3:0.00} m (desnível {4:0.00} m)", folhaNum, esc.NumeroDegraus, esc.AlturaDegrauM, calc, esc.DesnivelM));
-                    locaisConta.Add(Loc(folhaNum, vistaNome, esc.ElementoId, esc.PosicaoMm));
+                    locaisConta.Add(Loc(folhaNum, vistaNome, esc.ElementoId, esc.PosicaoMm, vistaObj.VistaId));
                     continue;
                 }
 
@@ -1302,12 +1363,12 @@ namespace Prancheta.Regras
                     if (esc.AlturaDegrauM > limEsc.EspelhoMaximoM + 1e-4)
                     {
                         avisosMedida.Add(string.Format(Br, "{0}: espelho de {1:0.000} m excede {2:0.00} m", folhaNum, esc.AlturaDegrauM, limEsc.EspelhoMaximoM));
-                        locaisMedida.Add(Loc(folhaNum, vistaNome, esc.ElementoId, esc.PosicaoMm));
+                        locaisMedida.Add(Loc(folhaNum, vistaNome, esc.ElementoId, esc.PosicaoMm, vistaObj.VistaId));
                     }
                     else if (esc.PisoM > 0 && esc.PisoM < limEsc.PisoMinimoM - 1e-4)
                     {
                         avisosMedida.Add(string.Format(Br, "{0}: piso de {1:0.00} m menor que {2:0.00} m", folhaNum, esc.PisoM, limEsc.PisoMinimoM));
-                        locaisMedida.Add(Loc(folhaNum, vistaNome, esc.ElementoId, esc.PosicaoMm));
+                        locaisMedida.Add(Loc(folhaNum, vistaNome, esc.ElementoId, esc.PosicaoMm, vistaObj.VistaId));
                     }
                 }
             }
@@ -1324,7 +1385,7 @@ namespace Prancheta.Regras
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao, $"Escada sem dados completos de degraus ou desnível em: {string.Join(", ", incompletas.Select(l => $"{l.Folha}/{l.Vista}"))}.", "dados incompletos", incompletas);
 
             return CriarAchado(regra, SituacaoAchado.Ok, "Escada(s) com conta degraus × altura compatível com o desnível.", $"{escadas.Count} escada(s)",
-                escadas.Select(e => Loc(e.Numero, e.Nome, e.Escada.ElementoId, e.Escada.PosicaoMm)));
+                escadas.Select(e => Loc(e.Numero, e.Vista.Nome, e.Escada.ElementoId, e.Escada.PosicaoMm, e.Vista.VistaId)));
         }
 
         // ALT-2 (modo P): se alguma cota dos cortes bater com a do quadro -> OK; se nenhuma bater -> ConferirAMao (nunca Corrigir)
@@ -1377,21 +1438,139 @@ namespace Prancheta.Regras
 
         // --- Helpers ---
 
-        private static List<T> DeduplicarPorElementoId<T>(IEnumerable<T> itens, Func<T, string> obterId)
+        public static int PontuacaoVistaParaElemento(VistaLida vista, bool mesmoNivelElemento)
+        {
+            if (vista == null) return 0;
+            var pts = 0;
+            if (vista.Tipo != TipoVistaLegal.Cobertura) pts += 100;
+            if (mesmoNivelElemento) pts += 10;
+            if (vista.Tipo == TipoVistaLegal.Planta) pts += 2;
+            return pts;
+        }
+
+        public static T EscolherMelhorVistaParaElemento<T>(IEnumerable<T> ocorrencias, Func<T, VistaLida> obterVista, Func<T, bool> obterMesmoNivel) =>
+            ocorrencias.OrderByDescending(o => PontuacaoVistaParaElemento(obterVista(o), obterMesmoNivel(o))).First();
+
+        private static List<T> DeduplicarMelhorPorElementoId<T>(
+            IEnumerable<T> itens,
+            Func<T, string> obterId,
+            Func<T, VistaLida> obterVista,
+            Func<T, bool> obterMesmoNivel)
         {
             var res = new List<T>();
-            var vistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var porId = new Dictionary<string, List<T>>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in itens)
             {
                 var id = obterId(item);
-                if (!string.IsNullOrWhiteSpace(id))
+                if (string.IsNullOrWhiteSpace(id))
                 {
-                    if (!vistos.Add(id.Trim())) continue;
+                    res.Add(item);
+                    continue;
                 }
-                res.Add(item);
+                var k = id.Trim();
+                if (!porId.TryGetValue(k, out var lista))
+                {
+                    lista = new List<T>();
+                    porId[k] = lista;
+                }
+                lista.Add(item);
             }
+            foreach (var grupo in porId.Values)
+                res.Add(EscolherMelhorVistaParaElemento(grupo, obterVista, obterMesmoNivel));
             return res;
         }
+
+        private static string DescreverEsquadriaCurta(EsquadriaLida e)
+        {
+            var cod = string.IsNullOrWhiteSpace(e.Codigo) ? (e.EhPorta ? "Porta" : "Janela") : e.Codigo;
+            if (e.LarguraM.HasValue && e.AlturaM.HasValue)
+                return string.Format(Br, "{0} ({1:0.00}×{2:0.00})", cod, e.LarguraM.Value, e.AlturaM.Value);
+            return cod;
+        }
+
+        private static (List<(string Origem, string Valor)> Textos, List<(string Origem, string Valor)> Parametros) ColetarFontesCpfCnpj(
+            FolhaLida f,
+            DadosProjetoLegal dados)
+        {
+            var textos = new List<(string Origem, string Valor)>();
+            var parametros = new List<(string Origem, string Valor)>();
+
+            bool IgnorarParam(string nome)
+            {
+                var n = NormalizarTexto(nome);
+                return n == "id" || n.Contains("elemento") || n.Contains("guid")
+                    || n.Contains("caminho") || n.Contains("path") || n.Contains("arquivo") || n.Contains("file")
+                    || n.Contains("data") || n.Contains("date") || n.Contains("emissao") || n.Contains("revisao");
+            }
+
+            if (f.Selos.FoiLido)
+            {
+                foreach (var s in f.Selos.Itens)
+                {
+                    foreach (var t in s.TextosFixos)
+                        if (!string.IsNullOrWhiteSpace(t)) textos.Add(("texto fixo do selo", t));
+                    foreach (var p in s.Parametros.Where(x => !x.Vazio && !IgnorarParam(x.Nome)))
+                        parametros.Add(($"parâmetro \"{p.Nome}\"", p.Valor));
+                }
+            }
+            if (f.TextosNaFolha.FoiLido)
+            {
+                foreach (var t in f.TextosNaFolha.Itens)
+                    if (!string.IsNullOrWhiteSpace(t.Texto)) textos.Add(("texto da folha", t.Texto));
+            }
+            foreach (var p in f.ParametrosFolha.Where(x => !x.Vazio && !IgnorarParam(x.Nome)))
+                parametros.Add(($"parâmetro \"{p.Nome}\"", p.Valor));
+            foreach (var p in dados.ParametrosProjeto.Where(x => !x.Vazio && !IgnorarParam(x.Nome)))
+                parametros.Add(($"parâmetro \"{p.Nome}\"", p.Valor));
+
+            return (textos, parametros);
+        }
+
+        private static readonly Regex RegexCpfCnpjValido = new Regex(
+            @"(?:\b\d{3}\.\d{3}\.\d{3}-\d{2}\b|\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b|\b\d{11}\b|\b\d{14}\b)",
+            RegexOptions.Compiled);
+
+        private static string ProcurarOutroDocumentoProprietario(FolhaLida f, DadosProjetoLegal dados, string digInf)
+        {
+            bool EhCampoProprietario(string nomeParam)
+            {
+                var n = NormalizarTexto(nomeParam);
+                if (n.Contains("responsavel") || n.Contains("autor") || n.Contains("crea") || n.Contains("cau") || n.Contains("empresa") || n.Contains("escritorio"))
+                    return false;
+                return n.Contains("proprietario") || n.Contains("owner") || n.Contains("cliente") || n.Contains("cpf") || n.Contains("cnpj") || n.Contains("documento");
+            }
+
+            var candidatos = new List<string>();
+            if (f.Selos.FoiLido)
+            {
+                foreach (var s in f.Selos.Itens)
+                {
+                    candidatos.AddRange(s.Parametros.Where(p => !p.Vazio && EhCampoProprietario(p.Nome)).Select(p => p.Valor));
+                    foreach (var t in s.TextosFixos)
+                    {
+                        var tn = NormalizarTexto(t);
+                        if ((tn.Contains("proprietario") || tn.Contains("cliente")) && !tn.Contains("responsavel"))
+                            candidatos.Add(t);
+                    }
+                }
+            }
+            candidatos.AddRange(f.ParametrosFolha.Where(p => !p.Vazio && EhCampoProprietario(p.Nome)).Select(p => p.Valor));
+            candidatos.AddRange(dados.ParametrosProjeto.Where(p => !p.Vazio && EhCampoProprietario(p.Nome)).Select(p => p.Valor));
+
+            foreach (var c in candidatos)
+            {
+                foreach (Match m in RegexCpfCnpjValido.Matches(c ?? ""))
+                {
+                    var dig = SomenteDigitos(m.Value);
+                    if ((dig.Length == 11 || dig.Length == 14) && dig != digInf)
+                        return dig;
+                }
+            }
+            return null;
+        }
+
+        private static string UltimosDoisDigitos(string dig) =>
+            !string.IsNullOrEmpty(dig) && dig.Length >= 2 ? dig.Substring(dig.Length - 2) : "";
 
         private static int? ExtrairNumeroFolha(string numeroFolha)
         {

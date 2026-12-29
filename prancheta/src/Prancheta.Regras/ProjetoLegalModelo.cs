@@ -94,6 +94,7 @@ namespace Prancheta.Regras
         public double AreaM2 { get; set; }
         public bool EhPermeavel { get; set; }
         public bool NaoComputavel { get; set; }
+        public bool MesmoNivelVista { get; set; } = true;
         public PontoMm PosicaoMm { get; set; }
     }
 
@@ -107,6 +108,7 @@ namespace Prancheta.Regras
         public double? AlturaM { get; set; }
         public double? PeitorilM { get; set; }
         public bool TemDimensoes { get; set; }
+        public bool MesmoNivelVista { get; set; } = true;
         public PontoMm PosicaoMm { get; set; }
     }
 
@@ -118,6 +120,7 @@ namespace Prancheta.Regras
         public double PisoM { get; set; }
         public double DesnivelM { get; set; }
         public double? LarguraM { get; set; }
+        public bool MesmoNivelVista { get; set; } = true;
         public PontoMm PosicaoMm { get; set; }
     }
 
@@ -145,6 +148,7 @@ namespace Prancheta.Regras
     {
         public string ElementoId { get; set; } = "";
         public double AreaM2 { get; set; }
+        public bool MesmoNivelVista { get; set; } = true;
     }
 
     public class MarcaVistaLida
@@ -309,7 +313,9 @@ namespace Prancheta.Regras
     {
         public string Folha { get; set; } = "";
         public string Vista { get; set; } = "";
+        public string VistaId { get; set; } = "";
         public string ElementoId { get; set; } = "";
+        public string Descricao { get; set; } = "";
         public PontoMm PosicaoMm { get; set; }
     }
 

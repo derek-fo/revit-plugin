@@ -2055,5 +2055,83 @@ Certo("nenhum achado contém o CPF fictício inteiro (nem OK nem Corrigir)",
     && resErros.Achados.All(a => !a.Mensagem.Contains("999.888.777-66") && !a.Encontrado.Contains("999.888.777-66"))
     && resOk.Achados.Single(a => a.RegraId == "SEL-1").Encontrado.Contains("terminado em 44"));
 
+// Complemento: SEL-1 (parâmetro sem relação, ausente, divergente, RT ignorado) e escolha de vista
+var fCpfSemRel = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Selos = GrupoLido<SeloLido>.ComItens(new SeloLido
+        {
+            ElementoId = "s1",
+            Parametros = new List<ParametroInventario>
+            {
+                new ParametroInventario { Nome = "Proprietário", Valor = "Fulano Fictício" },
+                new ParametroInventario { Nome = "Campo Extra 1", Valor = "111.222.333-44" }
+            }
+        })
+    }
+};
+var achCpfSemRel = AnaliseProjetoLegal.Executar(fCpfSemRel, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SEL-1");
+Certo("SEL-1: CPF em parâmetro com nome sem relação dá OK com aviso e nome do parâmetro",
+    achCpfSemRel.Situacao == SituacaoAchado.Ok
+    && achCpfSemRel.Mensagem.Contains("Campo Extra 1")
+    && achCpfSemRel.Mensagem.Contains("confirme se aparece no selo"));
+
+var fCpfAusente = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Selos = GrupoLido<SeloLido>.ComItens(new SeloLido
+        {
+            ElementoId = "s1",
+            Parametros = new List<ParametroInventario>
+            {
+                new ParametroInventario { Nome = "Proprietário", Valor = "Fulano Fictício" },
+                new ParametroInventario { Nome = "CPF Responsável Técnico", Valor = "555.666.777-88" }
+            }
+        })
+    }
+};
+var achCpfAusente = AnaliseProjetoLegal.Executar(fCpfAusente, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SEL-1");
+Certo("SEL-1: CPF ausente dá ConferirAMao e CPF de responsável técnico não acusa divergência",
+    achCpfAusente.Situacao == SituacaoAchado.ConferirAMao
+    && !achCpfAusente.Mensagem.Contains("termina em 88"));
+
+var fCpfDifProp = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Selos = GrupoLido<SeloLido>.ComItens(new SeloLido
+        {
+            ElementoId = "s1",
+            Parametros = new List<ParametroInventario>
+            {
+                new ParametroInventario { Nome = "Proprietário", Valor = "Fulano Fictício" },
+                new ParametroInventario { Nome = "CPF Proprietário", Valor = "555.666.777-88" }
+            }
+        })
+    }
+};
+var achCpfDif = AnaliseProjetoLegal.Executar(fCpfDifProp, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SEL-1");
+Certo("SEL-1: CPF diferente em campo de proprietário dá Corrigir sem mostrar CPF inteiro",
+    achCpfDif.Situacao == SituacaoAchado.Corrigir
+    && achCpfDif.Mensagem.Contains("terminado em 88")
+    && achCpfDif.Mensagem.Contains("termina em 44")
+    && !achCpfDif.Mensagem.Contains("555.666.777-88")
+    && !achCpfDif.Mensagem.Contains("111.222.333-44"));
+
+var vCobertura = new VistaLida { VistaId = "vCob", Nome = "Cobertura", Tipo = TipoVistaLegal.Cobertura };
+var vOutroNivel = new VistaLida { VistaId = "vSup", Nome = "Superior", Tipo = TipoVistaLegal.Planta };
+var vNivelElem = new VistaLida { VistaId = "vTer", Nome = "Térreo", Tipo = TipoVistaLegal.Planta };
+var escolhida = AnaliseProjetoLegal.EscolherMelhorVistaParaElemento(
+    new[] { (Vista: vCobertura, MesmoNivel: false), (Vista: vOutroNivel, MesmoNivel: false), (Vista: vNivelElem, MesmoNivel: true) },
+    x => x.Vista,
+    x => x.MesmoNivel);
+Certo("escolha da vista: planta do nível do elemento vence cobertura e outros níveis",
+    escolhida.Vista.VistaId == "vTer");
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

@@ -417,7 +417,8 @@ namespace Prancheta.Revit
                     lista.Add(new AreaPermeavelElementoLido
                     {
                         ElementoId = p.Id.ToString(),
-                        AreaM2 = MetrosQuadrados(paramArea.AsDouble())
+                        AreaM2 = MetrosQuadrados(paramArea.AsDouble()),
+                        MesmoNivelVista = vista.GenLevel?.Id != null && p.LevelId == vista.GenLevel.Id
                     });
                 }
             }
@@ -787,13 +788,50 @@ namespace Prancheta.Revit
                     cache[chave] = res;
                     return res;
                 }
-                var textos = new FilteredElementCollector(famDoc)
-                    .OfClass(typeof(TextNote))
-                    .Cast<TextNote>()
-                    .Select(n => (n.Text ?? "").Trim())
-                    .Where(t => t.Length > 0)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                var vistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var textos = new List<string>();
+                void AddTexto(string s)
+                {
+                    var t = (s ?? "").Trim();
+                    if (t.Length > 0 && vistos.Add(t)) textos.Add(t);
+                }
+
+                foreach (var n in new FilteredElementCollector(famDoc).OfClass(typeof(TextNote)).Cast<TextNote>())
+                    AddTexto(n.Text);
+
+                // Famílias aninhadas dentro do selo (ex.: carimbos, símbolos de anotação)
+                var aninhadas = new FilteredElementCollector(famDoc)
+                    .OfClass(typeof(FamilyInstance))
+                    .Cast<FamilyInstance>()
                     .ToList();
+                var famAninhadasVistas = new HashSet<ElementId>();
+                foreach (var fi in aninhadas)
+                {
+                    var (pAnin, _) = LerParametrosSimples(fi);
+                    foreach (var p in pAnin) AddTexto(p.Valor);
+
+                    var famSub = fi.Symbol?.Family;
+                    if (famSub == null || famSub.IsInPlace || !famSub.IsEditable || !famAninhadasVistas.Add(famSub.Id)) continue;
+                    Document subDoc = null;
+                    try
+                    {
+                        subDoc = famDoc.EditFamily(famSub);
+                        if (subDoc != null)
+                        {
+                            foreach (var n in new FilteredElementCollector(subDoc).OfClass(typeof(TextNote)).Cast<TextNote>())
+                                AddTexto(n.Text);
+                        }
+                    }
+                    catch { }
+                    finally
+                    {
+                        if (subDoc != null && subDoc.IsValidObject)
+                        {
+                            try { subDoc.Close(false); } catch { }
+                        }
+                    }
+                }
+
                 var resOk = (textos, false);
                 cache[chave] = resOk;
                 return resOk;
