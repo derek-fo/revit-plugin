@@ -20,7 +20,7 @@ namespace Prancheta.Revit
     [Transaction(TransactionMode.ReadOnly)]
     public class ComandoInventarioFolhas : IExternalCommand
     {
-        private const string TituloDialogo = "Prancheta — Inventário das folhas PL-";
+        private const string TituloDialogo = Identidade.Nome + " — Inventário das folhas PL-";
 
         public Result Execute(ExternalCommandData dados, ref string mensagem, ElementSet elementos)
         {
