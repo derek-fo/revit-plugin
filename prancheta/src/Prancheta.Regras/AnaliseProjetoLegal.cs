@@ -1694,37 +1694,28 @@ namespace Prancheta.Regras
             return expandidos.Any(e => norm.Contains(e));
         }
 
-        private static List<double> ExtrairNiveisDeVista(VistaLida v)
+        private static (List<double> SpotsM, bool TemIndicacaoTexto) ExtrairNiveisDeVista(VistaLida v)
         {
-            var valores = new List<double>();
+            var spots = new List<double>();
+            var temTextoNivel = false;
             if (v.Niveis.FoiLido)
             {
                 foreach (var n in v.Niveis.Itens)
                 {
-                    if (n.ValorM.HasValue) valores.Add(n.ValorM.Value);
-                    else if (!string.IsNullOrWhiteSpace(n.Texto))
+                    if (n.EhSpotElevation)
                     {
-                        var m = RegexNivelTexto.Match(n.Texto);
-                        if (m.Success && double.TryParse(m.Groups[1].Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var val))
-                            valores.Add(n.Texto.Contains("-") ? -val : val);
+                        if (n.ValorM.HasValue) spots.Add(n.ValorM.Value);
+                    }
+                    else if (n.ValorM.HasValue || (!string.IsNullOrWhiteSpace(n.Texto) && RegexNivelTexto.IsMatch(n.Texto)))
+                    {
+                        temTextoNivel = true;
                     }
                 }
             }
-            if (v.Textos.FoiLido)
-            {
-                foreach (var t in v.Textos.Itens)
-                {
-                    foreach (Match m in RegexNivelTexto.Matches(t.Texto ?? ""))
-                    {
-                        if (double.TryParse(m.Groups[1].Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var val))
-                        {
-                            var trecho = m.Value;
-                            valores.Add(trecho.Contains("-") ? -val : val);
-                        }
-                    }
-                }
-            }
-            return valores;
+            if (v.Textos.FoiLido && v.Textos.Itens.Any(t => RegexNivelTexto.IsMatch(t.Texto ?? "")))
+                temTextoNivel = true;
+
+            return (spots, temTextoNivel);
         }
 
         // NIV-1: Níveis nas plantas (inclusive garagem) e iguais aos dos cortes
@@ -1758,10 +1749,13 @@ namespace Prancheta.Regras
 
             foreach (var (folha, vista) in plantas)
             {
-                var vals = ExtrairNiveisDeVista(vista);
-                if (vals.Count == 0)
+                var (spotsM, temTextoNivel) = ExtrairNiveisDeVista(vista);
+                var temAlgumaSpot = vista.Niveis.Itens.Any(n => n.EhSpotElevation);
+                if (!temAlgumaSpot && !temTextoNivel)
                     semNivel.Add(Loc(folha, vista.Nome, vistaId: vista.VistaId));
-                foreach (var val in vals)
+
+                // Se a planta tiver SpotElevation com valor, usa só elas na comparação.
+                foreach (var val in spotsM)
                     valoresPlantas.Add((folha, vista, val));
 
                 var termosGaragem = regra.TermosBusca?.Count > 0 ? regra.TermosBusca : new List<string> { "garagem", "estacionamento" };
@@ -1783,7 +1777,7 @@ namespace Prancheta.Regras
                     "Ambiente de garagem ou estacionamento sem cota de nível dentro do seu contorno.",
                     $"{garagensSemNivel.Count} ambiente(s)", garagensSemNivel));
 
-            var valoresCortes = cortes.SelectMany(c => ExtrairNiveisDeVista(c.Vista)).ToList();
+            var valoresCortes = cortes.SelectMany(c => ExtrairNiveisDeVista(c.Vista).SpotsM).ToList();
             if (cortes.Count > 0 && valoresPlantas.Count > 0)
             {
                 var tolDist = Math.Max(tol?.DistanciaM ?? 0.01, 0.02);

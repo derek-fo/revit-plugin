@@ -326,15 +326,11 @@ namespace Prancheta.Revit
             var lista = new List<NivelAnotadoLido>();
             foreach (var s in spots)
             {
-                double? valM = null;
-                try
-                {
-                    if (s.Value.HasValue) valM = Math.Round(Metros(s.Value.Value), 3);
-                }
-                catch { }
-
                 XYZ origem = null;
                 try { origem = s.Origin; } catch { }
+
+                // Em SpotDimension, Dimension.Value/ValueString retornam null; usar Origin.Z em unidades internas -> metros.
+                double? valM = origem != null ? Math.Round(Metros(origem.Z), 3) : (double?)null;
 
                 var ambientesContem = new List<string>();
                 if (origem != null && garagens.Count > 0)
@@ -354,7 +350,7 @@ namespace Prancheta.Revit
                 {
                     ElementoId = s.Id.ToString(),
                     ValorM = valM,
-                    Texto = s.ValueString ?? "",
+                    Texto = "",
                     EhSpotElevation = true,
                     AmbientesQueContem = ambientesContem,
                     PosicaoMm = PontoMm(origem)

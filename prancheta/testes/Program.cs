@@ -2727,6 +2727,52 @@ Certo("NIV-1: grupo não lido dá ConferirAMao",
     AnaliseProjetoLegal.Executar(fNivNaoLido, dadosDoProjetoOk, pelotas, cfgPl).Achados
         .Single(a => a.RegraId == "NIV-1").Situacao == SituacaoAchado.ConferirAMao);
 
+var fNivCmEMetros = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vCm", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "spCm", ValorM = 0.35, Texto = "35", EhSpotElevation = true })
+            },
+            new VistaLida
+            {
+                VistaId = "vMet", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte,
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "scMet", ValorM = 0.35, Texto = "+0,35", EhSpotElevation = true })
+            })
+    }
+};
+Certo("NIV-1: SpotElevation em cm na planta e em m no corte com mesmo Origin.Z dá Ok",
+    AnaliseProjetoLegal.Executar(fNivCmEMetros, dadosDoProjetoOk, pelotas, cfgPl).Achados
+        .Single(a => a.RegraId == "NIV-1").Situacao == SituacaoAchado.Ok);
+
+var fNivSemValor = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vSemVal", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "spNull", ValorM = null, Texto = "", EhSpotElevation = true }),
+                Textos = GrupoLido<TextoLido>.ComItens(new TextoLido { ElementoId = "tNiv", Texto = "Nível +0,35 m" })
+            },
+            new VistaLida
+            {
+                VistaId = "vCortSem", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte,
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "sc0", ValorM = 0.00, EhSpotElevation = true })
+            })
+    }
+};
+var achNivSemVal = AnaliseProjetoLegal.Executar(fNivSemValor, dadosDoProjetoOk, pelotas, cfgPl).Achados
+    .Where(a => a.RegraId == "NIV-1").ToList();
+Certo("NIV-1: marca sem valor legível com texto de nível não dá Corrigir nem compara texto com corte",
+    achNivSemVal.Count == 1 && achNivSemVal[0].Situacao == SituacaoAchado.Ok);
+
 // 2. ESC-2 (M): área de resgate com cota próxima, sem cota próxima, sem indicação, não lido e Casa (não se aplica)
 var dadosMulti1B = new DadosProjetoLegal { TipoProjeto = TipoProjetoLegal.Multifamiliar, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026" };
 var fEsc2Ok = new List<FolhaLida>
