@@ -56,6 +56,7 @@ namespace Prancheta.Revit
         private readonly TextBox _txtEndereco;
         private readonly TextBox _txtNumero;
         private readonly TextBox _txtMedidas;
+        private readonly ComboBox _comboDataSelo;
 
         private readonly Border _faixaAviso;
         private readonly TextBlock _textoAviso;
@@ -137,6 +138,7 @@ namespace Prancheta.Revit
             _txtEndereco = CriarCaixa(iniciais?.Endereco);
             _txtNumero = CriarCaixa(iniciais?.NumeroEndereco);
             _txtMedidas = CriarCaixa(iniciais?.MedidasTerreno);
+            _comboDataSelo = CriarCombo(new[] { "Do projeto", "Da folha", "Não sei" }, (int)(iniciais?.DataImpressaNoSelo ?? OrigemDataSelo.DoProjeto));
 
             AdicionarCampo(gridDados, 0, 0, 1, "Tipo de projeto", _comboTipo);
             AdicionarCampo(gridDados, 0, 1, 3, "Proprietários (separar por ;)", _txtProprietarios);
@@ -144,8 +146,9 @@ namespace Prancheta.Revit
             AdicionarCampo(gridDados, 1, 0, 3, "Endereço", _txtEndereco);
             AdicionarCampo(gridDados, 1, 3, 1, "Número", _txtNumero);
             AdicionarCampo(gridDados, 1, 4, 2, "Medidas do terreno (m, ex.: 15,00; 30,00)", _txtMedidas);
+            AdicionarCampo(gridDados, 2, 0, 2, "Data impressa no selo", _comboDataSelo);
 
-            var barraBotoes = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
+            var barraBotoes = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 8, 0, 0) };
             var btnSalvar = CriarBotao("Salvar dados", secundario: true);
             btnSalvar.Margin = new Thickness(0, 0, 8, 0);
             btnSalvar.Click += (s, e) => SalvarDados();
@@ -154,7 +157,8 @@ namespace Prancheta.Revit
             barraBotoes.Children.Add(btnSalvar);
             barraBotoes.Children.Add(btnAnalisar);
             Grid.SetRow(barraBotoes, 2);
-            Grid.SetColumnSpan(barraBotoes, 6);
+            Grid.SetColumn(barraBotoes, 2);
+            Grid.SetColumnSpan(barraBotoes, 4);
             gridDados.Children.Add(barraBotoes);
 
             cardDados.Child = gridDados;
@@ -255,7 +259,8 @@ namespace Prancheta.Revit
             DocumentosProprietarios = _txtDocumentos.Text ?? "",
             Endereco = _txtEndereco.Text ?? "",
             NumeroEndereco = _txtNumero.Text ?? "",
-            MedidasTerreno = _txtMedidas.Text ?? ""
+            MedidasTerreno = _txtMedidas.Text ?? "",
+            DataImpressaNoSelo = (OrigemDataSelo)Math.Max(0, _comboDataSelo.SelectedIndex)
         };
 
         private Document GarantirDocumentoOrigem(UIApplication app)

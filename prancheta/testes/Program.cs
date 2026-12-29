@@ -1509,6 +1509,7 @@ var folhasOk = new List<FolhaLida>
 var dadosOk = new DadosProjetoLegal
 {
     TipoProjeto = TipoProjetoLegal.Casa,
+    DataImpressaNoSelo = OrigemDataSelo.DaFolha,
     DataHoje = new DateTime(2026, 12, 29),
     DataProjeto = new DateTime(2026, 12, 01),
     Proprietarios = new List<string> { "Fulano Fictício" },
@@ -2336,35 +2337,135 @@ Certo("SEL-1: cita o parâmetro onde o CPF/CNPJ foi achado e não expõe o núme
     && !achCpfParam.Mensagem.Contains("111.222.333-44")
     && !achCpfParam.Mensagem.Contains("11122233344"));
 
-// --- Data do selo (folha vs projeto), Capa PL-000 e Status do projeto ---
-var dadosDataDif = new DadosProjetoLegal
+// --- Data impressa no selo (Do projeto, Da folha, Não sei), dado salvo antigo e capa PL-000 na FOL-4 ---
+var dadosDoProjetoOk = new DadosProjetoLegal
 {
     TipoProjeto = TipoProjetoLegal.Casa,
     DataHoje = dadosOk.DataHoje,
     DataProjeto = dadosOk.DataProjeto,
     DataEmissaoProjeto = "15/12/2026"
 };
-var fDataDif = new List<FolhaLida>
+var fDoProjeto = new List<FolhaLida>
 {
     new FolhaLida { Numero = "PL-001", DataEmissao = "01/17/19", RevisaoAtual = "R00" }
 };
-var resDataDif = AnaliseProjetoLegal.Executar(fDataDif, dadosDataDif, pelotas, cfgPl).Achados;
-Certo("Data do selo diferente da folha dá ConferirAMao em FOL-2, FOL-10 e FOL-11 citando as datas",
+var resDoProjOk = AnaliseProjetoLegal.Executar(fDoProjeto, dadosDoProjetoOk, pelotas, cfgPl).Achados;
+Certo("Data do selo (Do projeto): avalia DataEmissaoProjeto e ignora 01/17/19 da folha",
     new[] { "FOL-2", "FOL-10", "FOL-11" }.All(id =>
-    {
-        var ach = resDataDif.FirstOrDefault(x => x.RegraId == id);
-        return ach != null && ach.Situacao == SituacaoAchado.ConferirAMao
-            && ach.Mensagem.Contains("15/12/2026") && ach.Mensagem.Contains("01/17/19");
-    }));
+        resDoProjOk.Any(x => x.RegraId == id && x.Situacao == SituacaoAchado.Ok)));
 
-var fDataIgual = new List<FolhaLida>
+var dadosDoProjetoVazio = new DadosProjetoLegal
 {
-    new FolhaLida { Numero = "PL-001", DataEmissao = "15/12/2026", RevisaoAtual = "R00" }
+    TipoProjeto = TipoProjetoLegal.Casa,
+    DataHoje = dadosOk.DataHoje,
+    DataProjeto = dadosOk.DataProjeto,
+    DataEmissaoProjeto = ""
 };
-var resDataIgual = AnaliseProjetoLegal.Executar(fDataIgual, dadosDataDif, pelotas, cfgPl).Achados;
-Certo("Data do selo igual entre folha e projeto dá Ok em FOL-2, FOL-10 e FOL-11",
+var achFol2ProjVazio = AnaliseProjetoLegal.Executar(fDoProjeto, dadosDoProjetoVazio, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-2");
+Certo("Data do selo (Do projeto): vazia dá Corrigir em FOL-2 dizendo qual campo preencher",
+    achFol2ProjVazio.Situacao == SituacaoAchado.Corrigir
+    && achFol2ProjVazio.Mensagem.Contains("Data de emissão do projeto"));
+
+var dadosDoProjetoPadrao = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa,
+    DataHoje = dadosOk.DataHoje,
+    DataProjeto = dadosOk.DataProjeto,
+    DataEmissaoProjeto = "insira aqui"
+};
+Certo("Data do selo (Do projeto): texto padrão do modelo dá Corrigir em FOL-2",
+    AnaliseProjetoLegal.Executar(fDoProjeto, dadosDoProjetoPadrao, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-2").Situacao == SituacaoAchado.Corrigir);
+
+var dadosDoProjetoUs = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa,
+    DataHoje = dadosOk.DataHoje,
+    DataProjeto = dadosOk.DataProjeto,
+    DataEmissaoProjeto = "01/17/19"
+};
+Certo("Data do selo (Do projeto): data americana em DataEmissaoProjeto dá Corrigir em FOL-11",
+    AnaliseProjetoLegal.Executar(fDoProjeto, dadosDoProjetoUs, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-11").Situacao == SituacaoAchado.Corrigir);
+
+var dadosDoProjetoAntiga = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa,
+    DataHoje = dadosOk.DataHoje,
+    DataProjeto = dadosOk.DataProjeto,
+    DataEmissaoProjeto = "01/01/2020"
+};
+Certo("Data do selo (Do projeto): data antiga em DataEmissaoProjeto dá Corrigir em FOL-11",
+    AnaliseProjetoLegal.Executar(fDoProjeto, dadosDoProjetoAntiga, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-11").Situacao == SituacaoAchado.Corrigir);
+
+var fRevDif = new List<FolhaLida>
+{
+    new FolhaLida { Numero = "PL-001", RevisaoAtual = "R00", Revisoes = new List<RevisaoLida> { new RevisaoLida { Sequencia = 1, Numero = "R00", Data = "10/12/2026" } } },
+    new FolhaLida { Numero = "PL-002", RevisaoAtual = "R01", Revisoes = new List<RevisaoLida> { new RevisaoLida { Sequencia = 1, Numero = "R01", Data = "10/12/2027" } } }
+};
+var resDoProjRev = AnaliseProjetoLegal.Executar(fRevDif, dadosDoProjetoOk, pelotas, cfgPl).Achados;
+Certo("Data do selo (Do projeto): revisões continuam sendo conferidas em FOL-2 e FOL-10",
+    resDoProjRev.Single(a => a.RegraId == "FOL-2").Situacao == SituacaoAchado.Corrigir
+    && resDoProjRev.Any(a => a.RegraId == "FOL-10" && a.Situacao == SituacaoAchado.Corrigir));
+
+// Da folha: ignora DataEmissaoProjeto e exige datas iguais entre folhas
+var dadosDaFolha = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa,
+    DataImpressaNoSelo = OrigemDataSelo.DaFolha,
+    DataHoje = dadosOk.DataHoje,
+    DataProjeto = dadosOk.DataProjeto,
+    DataEmissaoProjeto = "01/17/19"
+};
+var fFolhasDif = new List<FolhaLida>
+{
+    new FolhaLida { Numero = "PL-001", DataEmissao = "10/12/2026", RevisaoAtual = "R00" },
+    new FolhaLida { Numero = "PL-002", DataEmissao = "11/12/2026", RevisaoAtual = "R00" }
+};
+Certo("Data do selo (Da folha): datas diferentes entre folhas dão Corrigir em FOL-2",
+    AnaliseProjetoLegal.Executar(fFolhasDif, dadosDaFolha, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-2").Situacao == SituacaoAchado.Corrigir);
+
+var fFolhasIguais = new List<FolhaLida>
+{
+    new FolhaLida { Numero = "PL-001", DataEmissao = "10/12/2026", RevisaoAtual = "R00" }
+};
+Certo("Data do selo (Da folha): ignora DataEmissaoProjeto americana quando a folha está válida",
     new[] { "FOL-2", "FOL-10", "FOL-11" }.All(id =>
-        resDataIgual.Any(x => x.RegraId == id && x.Situacao == SituacaoAchado.Ok)));
+        AnaliseProjetoLegal.Executar(fFolhasIguais, dadosDaFolha, pelotas, cfgPl).Achados.Any(a => a.RegraId == id && a.Situacao == SituacaoAchado.Ok)));
+
+// Não sei: um único ConferirAMao só na FOL-2; FOL-10 e FOL-11 não repetem
+var dadosNaoSei = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa,
+    DataImpressaNoSelo = OrigemDataSelo.NaoSei,
+    DataHoje = dadosOk.DataHoje,
+    DataProjeto = dadosOk.DataProjeto,
+    DataEmissaoProjeto = "15/12/2026"
+};
+var resNaoSei = AnaliseProjetoLegal.Executar(fDoProjeto, dadosNaoSei, pelotas, cfgPl).Achados;
+var achFol2NaoSei = resNaoSei.Single(a => a.RegraId == "FOL-2");
+Certo("Data do selo (Não sei): único ConferirAMao só na FOL-2 com as duas datas, sem repetir em FOL-10/FOL-11",
+    achFol2NaoSei.Situacao == SituacaoAchado.ConferirAMao
+    && achFol2NaoSei.Mensagem.Contains("15/12/2026")
+    && achFol2NaoSei.Mensagem.Contains("01/17/19")
+    && !resNaoSei.Any(a => (a.RegraId == "FOL-10" || a.RegraId == "FOL-11") && a.Situacao == SituacaoAchado.ConferirAMao));
+
+// Dado salvo antigo sem DataImpressaNoSelo abre em DoProjeto
+var desserAntigo = System.Text.Json.JsonSerializer.Deserialize<DadosProjetoLegal>("{\"TipoProjeto\":1}");
+Certo("Dado salvo antigo sem DataImpressaNoSelo abre em DoProjeto",
+    desserAntigo != null && desserAntigo.DataImpressaNoSelo == OrigemDataSelo.DoProjeto);
+
+// Capa PL-000 na FOL-4: não confere escala da capa
+var fCapaFol4 = new List<FolhaLida>
+{
+    new FolhaLida { Numero = "PL-000", EscalaFolha = "" },
+    new FolhaLida
+    {
+        Numero = "PL-001", EscalaFolha = "1:50",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida { VistaId = "vP1", Nome = "Térreo", Tipo = TipoVistaLegal.Planta, Escala = 50 })
+    }
+};
+Certo("Capa PL-000: FOL-4 não confere escala da capa",
+    AnaliseProjetoLegal.Executar(fCapaFol4, dadosDoProjetoOk, pelotas, cfgPl).Achados
+        .Single(a => a.RegraId == "FOL-4").Situacao == SituacaoAchado.Ok);
 
 // Capa PL-000 não entra no total e não precisa de dados de selo
 var seloPadrao = new SeloLido

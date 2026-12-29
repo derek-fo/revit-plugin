@@ -17,6 +17,7 @@ namespace Prancheta.Revit
         public string Endereco { get; set; } = "";
         public string NumeroEndereco { get; set; } = "";
         public string MedidasTerreno { get; set; } = "";
+        public OrigemDataSelo DataImpressaNoSelo { get; set; } = OrigemDataSelo.DoProjeto;
     }
 
     /// <summary>Guarda no ProjectInformation os dados informados na janela do Projeto Legal (somente ao salvar).</summary>
@@ -115,6 +116,7 @@ namespace Prancheta.Revit
             return new DadosProjetoLegal
             {
                 TipoProjeto = s.TipoProjeto,
+                DataImpressaNoSelo = s.DataImpressaNoSelo,
                 DataHoje = dataHoje.Date,
                 Proprietarios = (s.Proprietarios ?? "").Split(new[] { ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),
                 DocumentosProprietarios = (s.DocumentosProprietarios ?? "").Split(new[] { ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),

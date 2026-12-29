@@ -82,7 +82,7 @@ namespace Prancheta.Regras
             return id switch
             {
                 "FOL-1" => Lista(AvaliarFol1(regra, folhas)),
-                "FOL-2" => Lista(AvaliarFol2(regra, folhas, dados)),
+                "FOL-2" => Lista(AvaliarFol2(regra, folhas, dados, config)),
                 "FOL-4" => AvaliarFol4(regra, folhas),
                 "FOL-5" => Lista(AvaliarFol5(regra, folhas)),
                 "FOL-7" => Lista(AvaliarFol7(regra, folhas)),
@@ -191,7 +191,7 @@ namespace Prancheta.Regras
         }
 
         // FOL-2: Data e revisão iguais em todas as folhas PL- (ignora placeholder e capa PL-000)
-        private static AchadoProjetoLegal AvaliarFol2(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados)
+        private static AchadoProjetoLegal AvaliarFol2(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados, ConfigProjetoLegal config)
         {
             var ativas = folhas.Where(f => !f.Placeholder && !EhCapa(f)).ToList();
             if (ativas.Count == 0)
@@ -201,44 +201,76 @@ namespace Prancheta.Regras
             var datas = ativas.Select(f => (f.Numero, Val: (f.DataEmissao ?? "").Trim())).ToList();
             var dataProj = ObterDataEmissaoProjeto(dados);
             var revs = ativas.Select(f => (f.Numero, Val: ObterRevisaoEfetiva(f))).ToList();
-
-            if (datas.All(d => string.IsNullOrEmpty(d.Val)) && string.IsNullOrEmpty(dataProj) && revs.All(r => string.IsNullOrEmpty(r.Val)))
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Data de emissão e revisão não preenchidas nas folhas.", "vazio", locais);
+            var modo = dados?.DataImpressaNoSelo ?? OrigemDataSelo.DoProjeto;
 
             if (ativas.Any(f => f.RevisoesNaoLidas && string.IsNullOrWhiteSpace(f.RevisaoAtual)))
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Não foi possível ler as revisões de todas as folhas.", "não lido", locais);
 
-            var datasDistintas = datas.Select(d => d.Val).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var revsDistintas = revs.Select(r => r.Val).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-
             var erros = new List<string>();
-            if (string.IsNullOrEmpty(dataProj) && datasDistintas.Count > 1)
-                erros.Add($"datas diferentes ({string.Join(" / ", datas.Select(d => $"{d.Numero}: {(string.IsNullOrEmpty(d.Val) ? "vazio" : d.Val)}"))})");
             if (revsDistintas.Count > 1)
                 erros.Add($"revisões diferentes ({string.Join(" / ", revs.Select(r => $"{r.Numero}: {(string.IsNullOrEmpty(r.Val) ? "vazio" : r.Val)}"))})");
 
-            if (erros.Count > 0)
-                return CriarAchado(regra, SituacaoAchado.Corrigir, $"Divergência entre folhas: {string.Join("; ", erros)}.", string.Join("; ", erros), locais);
-
-            if (!string.IsNullOrEmpty(dataProj) && datas.Any(d => !string.Equals(d.Val, dataProj, StringComparison.OrdinalIgnoreCase)))
+            if (modo == OrigemDataSelo.DoProjeto)
             {
-                var resumoFolhas = string.Join(" / ", datas.Select(d => $"{d.Numero}: {(string.IsNullOrEmpty(d.Val) ? "vazio" : d.Val)}"));
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao,
-                    $"A API não informa se o selo imprime a data da folha ou do projeto. Datas lidas — Projeto: {dataProj} | Folhas: {resumoFolhas}.",
-                    $"Projeto: {dataProj} | Folhas: {resumoFolhas}",
+                if (string.IsNullOrEmpty(dataProj) || EhTextoPadraoModelo(dataProj, config))
+                    erros.Add("preencha a \"Data de emissão do projeto\" em Informações do projeto");
+
+                if (erros.Count > 0)
+                    return CriarAchado(regra, SituacaoAchado.Corrigir, $"Divergência no selo/folhas: {string.Join("; ", erros)}.", string.Join("; ", erros), locais);
+
+                return CriarAchado(regra, SituacaoAchado.Ok,
+                    "Data do projeto preenchida e revisão igual em todas as folhas PL-.",
+                    $"Data do projeto: {dataProj} | Revisão: {(string.IsNullOrEmpty(revs[0].Val) ? "—" : revs[0].Val)}",
                     locais);
             }
 
-            if (datas.All(d => string.IsNullOrEmpty(d.Val)))
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Data de emissão não preenchida nas folhas.", $"Revisão: {revs[0].Val}", locais);
+            if (modo == OrigemDataSelo.DaFolha)
+            {
+                if (datas.All(d => string.IsNullOrEmpty(d.Val)) && revs.All(r => string.IsNullOrEmpty(r.Val)))
+                    return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Data de emissão e revisão não preenchidas nas folhas.", "vazio", locais);
 
-            return CriarAchado(regra, SituacaoAchado.Ok, "Data e revisão iguais em todas as folhas PL-.", $"Data: {datas[0].Val} | Revisão: {(string.IsNullOrEmpty(revs[0].Val) ? "—" : revs[0].Val)}", locais);
+                var datasDistintas = datas.Select(d => d.Val).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (datasDistintas.Count > 1)
+                    erros.Insert(0, $"datas diferentes ({string.Join(" / ", datas.Select(d => $"{d.Numero}: {(string.IsNullOrEmpty(d.Val) ? "vazio" : d.Val)}"))})");
+
+                if (erros.Count > 0)
+                    return CriarAchado(regra, SituacaoAchado.Corrigir, $"Divergência entre folhas: {string.Join("; ", erros)}.", string.Join("; ", erros), locais);
+
+                if (datas.All(d => string.IsNullOrEmpty(d.Val)))
+                    return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Data de emissão não preenchida nas folhas.", $"Revisão: {revs[0].Val}", locais);
+
+                return CriarAchado(regra, SituacaoAchado.Ok, "Data e revisão iguais em todas as folhas PL-.", $"Data: {datas[0].Val} | Revisão: {(string.IsNullOrEmpty(revs[0].Val) ? "—" : revs[0].Val)}", locais);
+            }
+
+            // OrigemDataSelo.NaoSei
+            if (erros.Count > 0)
+                return CriarAchado(regra, SituacaoAchado.Corrigir, $"Divergência entre folhas: {string.Join("; ", erros)}.", string.Join("; ", erros), locais);
+
+            if (datas.All(d => string.IsNullOrEmpty(d.Val)) && string.IsNullOrEmpty(dataProj) && revs.All(r => string.IsNullOrEmpty(r.Val)))
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Data de emissão e revisão não preenchidas.", "vazio", locais);
+
+            var todasDatasDistintas = datas.Select(d => d.Val).Append(dataProj).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (todasDatasDistintas.Count > 1)
+            {
+                var resumoFolhas = string.Join(" / ", datas.Select(d => $"{d.Numero}: {(string.IsNullOrEmpty(d.Val) ? "vazio" : d.Val)}"));
+                var projTxt = string.IsNullOrEmpty(dataProj) ? "vazio" : dataProj;
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                    $"A API não informa se o selo imprime a data da folha ou do projeto. Datas lidas — Projeto: {projTxt} | Folhas: {resumoFolhas}.",
+                    $"Projeto: {projTxt} | Folhas: {resumoFolhas}",
+                    locais);
+            }
+
+            if (string.IsNullOrEmpty(dataProj))
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Data de emissão não preenchida nas folhas nem no projeto.", $"Revisão: {revs[0].Val}", locais);
+
+            return CriarAchado(regra, SituacaoAchado.Ok, "Data e revisão iguais em todas as folhas PL- e no projeto.", $"Data: {dataProj} | Revisão: {(string.IsNullOrEmpty(revs[0].Val) ? "—" : revs[0].Val)}", locais);
         }
 
-        // FOL-4: Escala escrita igual à da vista (ignorando legendas). Uma escala com "Como indicada" = ConferirAMao.
+        // FOL-4: Escala escrita igual à da vista (ignorando legendas e capa PL-000). Uma escala com "Como indicada" = ConferirAMao.
         private static List<AchadoProjetoLegal> AvaliarFol4(RegraProjetoLegal regra, List<FolhaLida> folhas)
         {
-            var ativas = folhas.Where(f => !f.Placeholder).ToList();
+            var ativas = folhas.Where(f => !f.Placeholder && !EhCapa(f)).ToList();
             if (ativas.Count == 0)
                 return Lista(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma folha não-placeholder para conferir escala.", "0 folhas"));
 
@@ -508,16 +540,15 @@ namespace Prancheta.Regras
             var ativas = folhas.Where(f => !f.Placeholder && !EhCapa(f)).ToList();
             var hoje = dados.DataHoje.Date;
             var dataProj = ObterDataEmissaoProjeto(dados);
+            var modo = dados?.DataImpressaNoSelo ?? OrigemDataSelo.DoProjeto;
             var erros = new List<string>();
             var locaisErro = new List<LocalAchado>();
             var invalidas = new List<string>();
             var locaisInvalidas = new List<LocalAchado>();
-            var ambiguidades = new List<string>();
-            var locaisAmbiguidade = new List<LocalAchado>();
             var qtdDatasValidas = 0;
             var teveDataAmericana = false;
 
-            if (!string.IsNullOrEmpty(dataProj))
+            if (modo != OrigemDataSelo.DaFolha && !string.IsNullOrEmpty(dataProj))
             {
                 if (EhDataPadraoAmericano(dataProj))
                 {
@@ -529,7 +560,7 @@ namespace Prancheta.Regras
                     if (dtProj > hoje)
                         erros.Add(string.Format(Br, "Projeto: data de emissão ({0}) no futuro (hoje {1:dd/MM/yyyy})", dataProj, hoje));
                 }
-                else
+                else if (modo == OrigemDataSelo.DoProjeto)
                 {
                     invalidas.Add($"Projeto: \"{dataProj}\"");
                 }
@@ -537,13 +568,7 @@ namespace Prancheta.Regras
 
             foreach (var f in ativas)
             {
-                var dataFolha = (f.DataEmissao ?? "").Trim();
-                if (!string.IsNullOrEmpty(dataProj) && !string.Equals(dataFolha, dataProj, StringComparison.OrdinalIgnoreCase))
-                {
-                    ambiguidades.Add($"{f.Numero}: folha \"{(string.IsNullOrEmpty(dataFolha) ? "vazio" : dataFolha)}\" vs projeto \"{dataProj}\"");
-                    locaisAmbiguidade.Add(Loc(f.Numero));
-                }
-                else if (!string.IsNullOrWhiteSpace(f.DataEmissao))
+                if (modo == OrigemDataSelo.DaFolha && !string.IsNullOrWhiteSpace(f.DataEmissao))
                 {
                     if (EhDataPadraoAmericano(f.DataEmissao))
                     {
@@ -562,6 +587,20 @@ namespace Prancheta.Regras
                     {
                         invalidas.Add($"{f.Numero}: \"{f.DataEmissao}\"");
                         locaisInvalidas.Add(Loc(f.Numero));
+                    }
+                }
+                else if (modo == OrigemDataSelo.NaoSei && string.IsNullOrEmpty(dataProj) && !string.IsNullOrWhiteSpace(f.DataEmissao))
+                {
+                    if (EhDataPadraoAmericano(f.DataEmissao))
+                        teveDataAmericana = true;
+                    else if (TentarLerDataPtBr(f.DataEmissao, out var dtEmissao))
+                    {
+                        qtdDatasValidas++;
+                        if (dtEmissao > hoje)
+                        {
+                            erros.Add(string.Format(Br, "{0}: data de emissão ({1}) no futuro (hoje {2:dd/MM/yyyy})", f.Numero, f.DataEmissao, hoje));
+                            locaisErro.Add(Loc(f.Numero));
+                        }
                     }
                 }
 
@@ -604,10 +643,6 @@ namespace Prancheta.Regras
             var res = new List<AchadoProjetoLegal>();
             if (erros.Count > 0)
                 res.Add(CriarAchado(regra, SituacaoAchado.Corrigir, string.Join("; ", erros) + ".", string.Join("; ", erros), locaisErro));
-            if (ambiguidades.Count > 0)
-                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
-                    $"A API não informa se o selo imprime a data da folha ou do projeto. Datas lidas — {string.Join("; ", ambiguidades)}.",
-                    string.Join("; ", ambiguidades), locaisAmbiguidade));
             if (invalidas.Count > 0)
                 res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, $"Data ilegível ou fora do padrão dd/MM/aaaa: {string.Join("; ", invalidas)}.", string.Join("; ", invalidas), locaisInvalidas));
             if (res.Count == 0 && qtdDatasValidas == 0)
@@ -625,61 +660,37 @@ namespace Prancheta.Regras
         // FOL-11: Valor padrão do modelo: data > 365 dias anterior, padrão americano (ex.: 01/17/19) ou texto "insira aqui" (ignora placeholder)
         private static AchadoProjetoLegal AvaliarFol11(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados, ConfigProjetoLegal config)
         {
-            var termos = (config.TermosModeloPadrao != null && config.TermosModeloPadrao.Count > 0)
-                ? config.TermosModeloPadrao
-                : new List<string> { "insira aqui", "digite aqui", "texto de exemplo", "lorem ipsum", "xx/xx/xxxx", "00/00/0000" };
-
             var diasLimite = config.Tolerancias?.DiasDataMuitoAnterior > 0 ? config.Tolerancias.DiasDataMuitoAnterior : 365;
             var achadosPadrao = new List<string>();
             var locaisErro = new List<LocalAchado>();
-            var ambiguidadesData = new List<string>();
-            var locaisAmbiguidade = new List<LocalAchado>();
             var teveConteudo = false;
 
+            var modo = dados?.DataImpressaNoSelo ?? OrigemDataSelo.DoProjeto;
             var dataProj = ObterDataEmissaoProjeto(dados);
-            var dataProjValida = !string.IsNullOrEmpty(dataProj)
-                && !EhDataPadraoAmericano(dataProj)
-                && !(dados.DataProjeto.HasValue && TentarLerDataPtBr(dataProj, out var dtProjChk) && dtProjChk < dados.DataProjeto.Value.Date.AddDays(-diasLimite));
 
             void VerificarTexto(string folhaNum, string vistaNome, string elemId, PontoMm pos, string origem, string valor)
             {
                 if (string.IsNullOrWhiteSpace(valor)) return;
                 teveConteudo = true;
-                var norm = NormalizarTexto(valor);
-                foreach (var t in termos)
+                if (EhTextoPadraoModelo(valor, config))
                 {
-                    if (norm.Contains(NormalizarTexto(t)))
-                    {
-                        achadosPadrao.Add($"{folhaNum} ({origem}): \"{InventarioFolhas.ResumirTexto(valor, 60)}\"");
-                        if (!string.IsNullOrWhiteSpace(folhaNum))
-                            locaisErro.Add(Loc(folhaNum, vistaNome, elemId, pos));
-                        break;
-                    }
+                    achadosPadrao.Add($"{folhaNum} ({origem}): \"{InventarioFolhas.ResumirTexto(valor, 60)}\"");
+                    if (!string.IsNullOrWhiteSpace(folhaNum))
+                        locaisErro.Add(Loc(folhaNum, vistaNome, elemId, pos));
                 }
             }
 
-            void VerificarData(string folhaNum, string dataTexto, bool ehDataEmissaoFolha = false)
+            void VerificarData(string folhaNum, string dataTexto)
             {
                 if (string.IsNullOrWhiteSpace(dataTexto)) return;
                 teveConteudo = true;
-                var ehAmericana = EhDataPadraoAmericano(dataTexto);
-                var ehAntiga = !ehAmericana && dados.DataProjeto.HasValue && TentarLerDataPtBr(dataTexto, out var dt) && dt < dados.DataProjeto.Value.Date.AddDays(-diasLimite);
-                if (!ehAmericana && !ehAntiga) return;
-
-                if (ehDataEmissaoFolha && dataProjValida && !string.Equals(dataTexto.Trim(), dataProj, StringComparison.OrdinalIgnoreCase))
-                {
-                    ambiguidadesData.Add($"{folhaNum}: folha \"{dataTexto}\" vs projeto \"{dataProj}\"");
-                    if (!string.IsNullOrWhiteSpace(folhaNum))
-                        locaisAmbiguidade.Add(Loc(folhaNum));
-                    return;
-                }
-
-                if (ehAmericana)
+                if (EhDataPadraoAmericano(dataTexto))
                 {
                     achadosPadrao.Add($"{folhaNum}: data \"{dataTexto}\" no padrão americano (mês/dia) do modelo");
                     if (!string.IsNullOrWhiteSpace(folhaNum)) locaisErro.Add(Loc(folhaNum));
+                    return;
                 }
-                else
+                if (dados.DataProjeto.HasValue && TentarLerDataPtBr(dataTexto, out var dt) && dt < dados.DataProjeto.Value.Date.AddDays(-diasLimite))
                 {
                     achadosPadrao.Add(string.Format(Br, "{0}: data de emissão ({1}) mais de {2} dias anterior à do projeto ({3:dd/MM/yyyy})", folhaNum, dataTexto, diasLimite, dados.DataProjeto.Value));
                     if (!string.IsNullOrWhiteSpace(folhaNum)) locaisErro.Add(Loc(folhaNum));
@@ -689,7 +700,7 @@ namespace Prancheta.Regras
             foreach (var p in dados.ParametrosProjeto)
                 VerificarTexto("Projeto", "", "", null, p.Nome, p.Valor);
 
-            if (!string.IsNullOrEmpty(dataProj))
+            if (modo != OrigemDataSelo.DaFolha && !string.IsNullOrEmpty(dataProj))
                 VerificarData("Projeto", dataProj);
 
             foreach (var f in folhas.Where(x => !x.Placeholder))
@@ -697,8 +708,8 @@ namespace Prancheta.Regras
                 foreach (var p in f.ParametrosFolha)
                     VerificarTexto(f.Numero, "", "", null, p.Nome, p.Valor);
 
-                if (!EhCapa(f))
-                    VerificarData(f.Numero, f.DataEmissao, ehDataEmissaoFolha: true);
+                if (!EhCapa(f) && (modo == OrigemDataSelo.DaFolha || (modo == OrigemDataSelo.NaoSei && string.IsNullOrEmpty(dataProj))))
+                    VerificarData(f.Numero, f.DataEmissao);
                 foreach (var r in f.Revisoes)
                     VerificarData(f.Numero, r.Data);
 
@@ -725,11 +736,6 @@ namespace Prancheta.Regras
 
             if (achadosPadrao.Count > 0)
                 return CriarAchado(regra, SituacaoAchado.Corrigir, "Encontrados indícios de valor padrão do modelo.", string.Join("; ", achadosPadrao), locaisErro);
-
-            if (ambiguidadesData.Count > 0)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao,
-                    $"A API não informa se o selo imprime a data da folha ou do projeto. Datas lidas — {string.Join("; ", ambiguidadesData)}.",
-                    string.Join("; ", ambiguidadesData), locaisAmbiguidade);
 
             if (!teveConteudo)
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Sem campos ou textos lidos para verificar valores padrão do modelo.", "vazio");
@@ -1029,6 +1035,16 @@ namespace Prancheta.Regras
         }
 
         private static bool EhCapa(FolhaLida f) => f != null && ExtrairNumeroFolha(f.Numero) == 0;
+
+        private static bool EhTextoPadraoModelo(string valor, ConfigProjetoLegal config)
+        {
+            if (string.IsNullOrWhiteSpace(valor)) return false;
+            var termos = (config?.TermosModeloPadrao != null && config.TermosModeloPadrao.Count > 0)
+                ? config.TermosModeloPadrao
+                : new List<string> { "insira aqui", "digite aqui", "texto de exemplo", "lorem ipsum", "xx/xx/xxxx", "00/00/0000" };
+            var norm = NormalizarTexto(valor);
+            return termos.Any(t => norm.Contains(NormalizarTexto(t)));
+        }
 
         private static string ObterDataEmissaoProjeto(DadosProjetoLegal dados)
         {

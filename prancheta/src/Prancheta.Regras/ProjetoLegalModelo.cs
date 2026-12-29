@@ -19,6 +19,13 @@ namespace Prancheta.Regras
         Comercial
     }
 
+    public enum OrigemDataSelo
+    {
+        DoProjeto,
+        DaFolha,
+        NaoSei
+    }
+
     public enum TipoVistaLegal
     {
         Situacao,
@@ -250,6 +257,7 @@ namespace Prancheta.Regras
         public bool ParametrosProjetoNaoLidos { get; set; }
         public string DataEmissaoProjeto { get; set; } = "";
         public string StatusProjeto { get; set; } = "";
+        public OrigemDataSelo DataImpressaNoSelo { get; set; } = OrigemDataSelo.DoProjeto;
         public QuadroLido Quadro { get; set; }
     }
 
