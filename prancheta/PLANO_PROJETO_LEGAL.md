@@ -1,0 +1,236 @@
+# Plano: análise do projeto legal
+
+Um botão que confere as folhas do projeto legal antes do envio à prefeitura e aponta o que costuma voltar para correção. As regras vêm de pareceres reais de analistas e de um projeto de referência, ambos fora do repositório.
+
+| Item | Valor |
+|---|---|
+| Situação | Plano. Nada implementado |
+| Data | 23/12/2026 |
+| Base | `derek-fo/projeto_legal` |
+
+Implemente **um passo por vez**, na ordem. Não comece o seguinte antes de o anterior estar aceito.
+
+---
+
+## Decisões do arquiteto
+
+| Assunto | Decisão |
+|---|---|
+| O que é analisado | As folhas do Revit cujo número começa com **`PL-`** e o que está colocado nelas. Não analisa PDF |
+| Tipos de projeto | Casas e edifícios residenciais; às vezes, comerciais |
+| Resultado | **OK**, **Corrigir** ou **Conferir à mão** |
+| Item não lido | Nunca vira OK. Vira "Conferir à mão", com o motivo |
+| Marcações | O plugin pode pôr textos, linhas e círculos nas folhas para apontar possíveis erros |
+| Modelo | A análise não altera paredes, cotas, textos nem vistas do arquiteto |
+| Ordem | O que a prefeitura mais pede aparece primeiro |
+| Perspectiva 3D | Não é exigida |
+| Padrão das folhas | O do escritório difere do projeto de referência. Organização diferente não é erro |
+| Assinatura | **Não é conferida.** É feita depois de gerar os PDFs. Campo de assinatura vazio não é erro |
+| Recuo de fundos | Até 10 m: 3,00 m (PD 123, V). Regime de 13 m: R = 0,4 × H / 2 (PD 124, §1º, a). Ver REC-4 |
+| Integração | Viabilidade, quadro de áreas e projeto legal vão usar os mesmos dados, em outra etapa |
+
+## Regras do módulo
+
+1. As regras e comparações ficam em `Prancheta.Regras`, sem Revit, com testes.
+2. A API do Revit só é chamada dentro de um comando ou `ExternalEvent`.
+3. O plugin só apaga o que ele criou, reconhecido por Extensible Storage. Nunca por cor, nome ou texto.
+4. Exigências e artigos ficam em `cidades/pelotas.projeto-legal.json`. Números que já existem em `pelotas.json` são lidos de lá, não copiados.
+5. Nenhum nome, endereço, protocolo ou valor de projeto real no repositório, nem em testes. Usar dados fictícios.
+6. Os nomes de métodos do Revit citados aqui precisam ser confirmados na documentação da versão usada.
+
+---
+
+## Padrão das folhas do escritório
+
+Visto em um projeto de casa já aprovado. Confirmar no Revit com o Passo 0.
+
+- Folhas `PL-001`, `PL-002`... sem total ("x/13"). Conteúdo típico: situação, localização e quadro; plantas e cobertura; cortes; fachadas.
+- Selo com projeto, endereço, proprietários e CPF, responsável técnico, status, escala, data, conteúdo e número. A tabela de revisões fica acima dele.
+- Quadro de áreas com projeção, pavimentos, total, taxa de ocupação, altura, permeabilidade e índice.
+- Porta: `80x210`. Janela: `180x140/0,90` (largura x altura / peitoril).
+- Muros e fechamentos descritos por texto junto de cada face. Ambientes com nome e "A= 0,00 m²".
+- Cortes identificados pela folha de destino, como `PL-003`.
+- Escala "Como indicada" quando há mais de uma.
+
+A distância até a esquina pode vir em trechos. Nesse caso, o plugin soma os trechos e sugere escrever o total: a prefeitura já perguntou duas vezes por falta dele.
+
+**Calibração:** um projeto aprovado serve de teste contra alarme falso. O que ele não tinha e a prefeitura aceitou (norte, fotos do entorno, laudo de parede fina, dados da escada) sai como "Conferir à mão", nunca como "Corrigir".
+
+**Casa unifamiliar:** pelo CO 102, os arts. 104 a 129 e 136 a 144 são recomendação. Para casas, PAR-1, ESC-1 (medidas do degrau), ESQ-2 e PED-1 nunca saem como "Corrigir".
+
+## Regras de conferência
+
+**Tipo:** C = casa, M = multifamiliar, N = comercial, T = todos.
+**Modo:** A = automático; P = o plugin procura e, na dúvida, manda conferir; V = sempre conferir à mão.
+
+Os artigos foram citados em pareceres. "CO" é o Código de Obras e "PD" o Plano Diretor. No JSON, cada regra recebe `"conferidoNaLei": false` até alguém comparar com o texto da lei.
+
+### Prioridade alta
+
+| ID | Conferir | Fonte | Tipo | Modo |
+|---|---|---|---|---|
+| PAS-1 | Passeio detalhado: largura, tipo de piso, inclinação e rampa de veículos | CO 84 a 100 | T | P |
+| PAS-2 | Largura do passeio igual à da Certidão de Alinhamento (valor informado na janela) | parecer | T | P |
+| PAS-3 | Inclinação transversal do passeio entre 1 % e 2 % | parecer | T | P |
+| PAS-4 | Rampa de veículos: até 1,00 m na transversal; até 50 % da testada; espaçamento entre rampas | CO 97, 205 §3º, 99 | T | P |
+| PAS-5 | Piso tátil direcional indicado; a 0,60 m do alinhamento, ou seguindo o dos lindeiros | parecer | T | P |
+| FEC-1 | Altura dos muros e fechamentos indicada em **todas** as faces do lote | CO 146 e 147 | T | P |
+| FEC-2 | Fechamento frontal e no recuo de ajardinamento: tipo indicado e, se for vazado, mínimo de 70 % de vazios. Sem fechamento, isso precisa estar escrito | CO 147 | T | P |
+| FEC-3 | Tipo de portão de veículos indicado. Basculante: recuo mínimo de 0,80 m do alinhamento | CO 130 §5º | T | P |
+| SIT-1 | Planta de situação com as medidas do lote iguais às da matrícula (valores informados) | parecer | T | P |
+| SIT-2 | Distância até a esquina igual à da matrícula. Aceitar soma de trechos e pedir que o total esteja escrito | parecer | T | P |
+| SIT-3 | Três logradouros com nome e norte indicado | parecer | T | P |
+| SIT-4 | Limites do lote em todas as plantas baixas, coerentes com a planta de situação | parecer | T | P |
+| SEL-1 | Selo de **todas** as pranchas com nome e CPF ou CNPJ de **todos** os proprietários | parecer | T | A |
+| SEL-2 | Endereço e número iguais aos informados e iguais entre pranchas. Em unificação, todos os lotes | parecer | T | A |
+| PER-1 | Áreas permeáveis em planta, com m² de cada uma e tipo de revestimento | CO 21 | T | P |
+| PER-2 | Soma das áreas permeáveis igual à do quadro e, no mínimo, 20 % do terreno | CO 21 | T | A |
+| PER-3 | Vegetação com arborização indicada. Piso drenante: lembrar do laudo do fabricante | CO 21 | T | V |
+
+### Prioridade média
+
+| ID | Conferir | Fonte | Tipo | Modo |
+|---|---|---|---|---|
+| JAN-1 | Distância de cada janela voltada para a divisa até o terreno vizinho cotada | Código Civil 1301 | T | P |
+| SAC-1 | Altura da divisória da sacada voltada para o vizinho | CO 133; Código Civil 1301 | T | P |
+| QUA-1 | Quadro de áreas presente; somas, taxa de ocupação e índices fecham | parecer | T | A |
+| QUA-2 | Unidades privativas, unidades PcD e vagas no quadro | CO 34 | M | A |
+| QUA-3 | Número de unidades comerciais, área privativa de cada uma e vagas no quadro | parecer | N | A |
+| QUA-4 | Reforma: existente com Habite-se, a regularizar, a demolir, a construir e total coerentes | parecer | T | A |
+| ESQ-1 | Todas as portas e janelas com dimensões na planta | parecer | T | A |
+| ESQ-2 | Iluminação e ventilação mínimas por ambiente | parecer; fração a confirmar no CO | T | V |
+| VAG-1 | Vagas indicadas e cotadas, com comprimento mínimo de 5,00 m | CO 159 | M, N | P |
+| VAG-2 | Vaga PcD delimitada, com faixa de transição e dimensões | NBR 9050 | M, N | P |
+| VAG-3 | Sem manobra sobre o passeio | parecer | M, N | V |
+| FOT-1 | Levantamento fotográfico do imóvel e do entorno (na folha ou como anexo) | parecer | T | P |
+
+### Prioridade normal
+
+| ID | Conferir | Fonte | Tipo | Modo |
+|---|---|---|---|---|
+| ALT-2 | Altura do quadro igual à cotada nos cortes. Se diferir, mostrar os dois valores e lembrar que o telhado pode não contar | parecer; CO 17 a 20 | T | P |
+| ALT-1 | Altura da edificação dentro do limite da Viabilidade | PD, conforme o regime | T | A |
+| REC-1 | Recuos indicados e cotados, dentro dos limites | PD | T | P |
+| REC-2 | Construção no recuo de fundos com a altura indicada. Um parecer limitou a 4,00 m | parecer, a confirmar | T | P |
+| REC-3 | Pergolado no recuo indicado como "sem cobertura" | parecer | T | P |
+| REC-4 | Recuo de fundos: até 10 m, mínimo de 3,00 m. Regime de 13 m, R = 0,4 × H / 2, com H apurado pelo CO (13 m → 2,60 m). Entre R e 3,00 m: "Conferir à mão", com o texto "atende ao art. 124; um analista já pediu 3,00 m" | PD 123, V; 124, §1º, a, e §3º | T | P |
+| BAL-1 | Balanço indicado e dentro do limite | CO 132 | T | P |
+| PAR-1 | Parede externa com menos de 0,22 m: lembrar do laudo técnico e da ART do laudo | CO 127, par. único | T | A |
+| NIV-1 | Níveis em todas as plantas, inclusive garagem, e iguais aos dos cortes | parecer | T | A |
+| ESC-1 | Escada cotada; degraus × altura = desnível entre pisos | CO 140 e 141 | T | A |
+| ESC-2 | Área de resgate cotada e indicada na escada | parecer | M | P |
+| PED-1 | Pé-direito indicado nos cortes, mínimo de 2,50 m | parecer | T | A |
+| GUA-1 | Guarda-corpo de sacada indicado, mínimo de 1,10 m. Somar a mureta e o guarda-corpo sobre ela | NBR 14718 | T | P |
+| ACE-1 | Acesso acessível até as áreas comuns ou de atendimento | NBR 9050 | M, N | V |
+| ACE-2 | Sanitário PcD com giro de 1,50 m livre de louças | NBR 9050 | M, N | P |
+| ACE-3 | Corredor de uso comum com mínimo de 1,20 m; 1,50 m livre em frente ao elevador | NBR 9050; parecer | M, N | P |
+| ACE-4 | Unidades PcD identificadas e com mobiliário | parecer | M | P |
+| SAN-1 | Número de sanitários | CO 223 | N | V |
+| SOM-1 | Lembrete: estudo de sombras | PD 123-A | conforme `pelotas.json` | V |
+
+### Coerência das folhas (não vem de parecer; evita retrabalho)
+
+| ID | Conferir | Modo |
+|---|---|---|
+| FOL-1 | Numeração sem falha ou repetição e total correto, se o selo tiver total | A |
+| FOL-2 | Data e revisão iguais em todas as folhas `PL-` | A |
+| FOL-3 | Título do selo cita as vistas da folha | P |
+| FOL-4 | Escala escrita igual à da vista. Várias escalas: "indicada" | A |
+| FOL-5 | Marcas de corte apontam para uma folha que existe e contém o corte | A |
+| FOL-6 | Conjunto mínimo presente: situação, localização e cobertura, plantas, cortes e fachadas | P |
+| FOL-7 | Ambientes com nome e área nas plantas | A |
+| FOL-9 | Título de vista com nome interno do Revit (ex.: começa com "PL - N3 -") | A |
+| FOL-8 | Cota com valor digitado por cima ou texto vazio | A |
+
+### Lista de documentos (só lembrete, não olha as folhas)
+
+Mostrada numa aba separada, com caixas de marcar gravadas no projeto:
+
+- matrícula atualizada, com endereço atual averbado, e prova de propriedade ou contrato assinado pelo proprietário da matrícula, com autorização para construir;
+- identidade dos proprietários, procuração e, se for empresa, contrato social;
+- Certidão de Alinhamento Predial;
+- ART ou RRT assinada; PGRS assinado;
+- projetos estrutural, elétrico e hidrossanitário, com o comprovante do SANEP;
+- quando couber: laudo de paredes com ART, licença ambiental, COMAER e unificação dos lotes.
+
+---
+
+## Passo 0: inventário das folhas
+
+O PDF mostra o resultado, mas não como ele foi feito no Revit (parâmetro, texto, tabela, linha ou vínculo). Antes das regras, um comando temporário grava um relatório local, **fora do repositório**, com cada folha `PL-`:
+
+- número, nome e parâmetros do selo;
+- vistas: tipo, nome, escala, nível e posição;
+- contagem e exemplos de textos, identificadores, cotas, ambientes, níveis, tabelas, imagens e vínculos DWG/PDF.
+
+**Pronto quando:** o arquiteto confere o relatório de uma casa e de um edifício, e fica definido onde está cada dado no padrão do escritório.
+
+## Passo 1: motor
+
+1. Modelo neutro das folhas (`FolhaLida`, `VistaLida`, `TextoLido`, `CotaLida`, `AmbienteLido` etc.), sem tipos do Revit.
+2. Regras no JSON: id, título, prioridade, tipos de projeto, modo, artigo, `conferidoNaLei`, termos de busca e mensagem.
+3. `AnaliseProjetoLegal.Executar(folhas, dados, cidade)` devolve os achados: regra, situação, folha, vista, elemento, posição (se houver), mensagem e **o que foi encontrado**.
+4. Busca de texto sem acento e sem diferença entre maiúsculas, com sinônimos no JSON (passeio/calçada, PNE/PcD).
+5. Tolerâncias: 0,01 m, 0,01 m² e 0,01 ponto percentual, no JSON. Na escada, aceitar até 1 mm por degrau de arredondamento.
+6. Encontrar uma palavra não prova que a exigência foi atendida. Em modo P, só há OK quando o dado exigido foi lido, não apenas o termo.
+
+**Testes:** cada regra A com um caso certo, um errado e um sem dado (que não pode dar OK); filtro por tipo de projeto; número brasileiro ("1.234,56 m²").
+
+## Passo 2: leitura no Revit
+
+- Folhas `PL-`, ignorando espaços e maiúsculas. Nenhuma encontrada: avisar e parar.
+- Ler selo, textos, identificadores, cotas, ambientes, níveis, esquadrias, escadas, tabelas e legendas visíveis em cada vista.
+- Imagem, PDF e DWG não são lidos: os itens que dependem deles viram "Conferir à mão".
+- Limites vêm do `EstudoGravado`. Sem estudo, as regras de lei viram "Conferir à mão", com o aviso "rode a Viabilidade".
+
+**Pronto quando:** analisar não cria transação e não marca o arquivo como modificado.
+
+## Passo 3: botão e janela
+
+Botão **"Projeto legal"**, no painel "Estudos".
+
+1. Antes de analisar: tipo de projeto, reforma ou obra nova, proprietários, endereço, medidas da matrícula, distância até a esquina e largura do passeio. Tudo é opcional; o que faltar deixa a regra em "Conferir à mão". Os dados pessoais ficam só no arquivo do projeto e não vão para log.
+2. Resultado: totais por situação e lista por prioridade, com filtro por folha. Cada item mostra o que foi encontrado, o que falta e o artigo.
+3. Clicar no item abre a folha e destaca o elemento, se houver.
+4. "Não se aplica", com motivo, gravado no projeto e reversível.
+5. Texto fixo: "Esta conferência não substitui a análise da prefeitura."
+
+## Passo 4: marcações
+
+1. Só ao clicar em **"Marcar nas folhas"**. Analisar não marca.
+2. Item com posição: círculo ou retângulo, linha de chamada e texto curto com o ID ("ESC-1: 15 × 17,5 cm = 2,63 m; desnível 2,65 m").
+3. Item sem posição (algo que falta): lista ao lado da folha, **fora da borda do selo**.
+4. Vermelho para "Corrigir" e laranja para "Conferir". Estilo de linha e tipo de texto próprios, "Prancheta - Revisão".
+5. Criar na folha, não na vista, para não aparecer em outros lugares. Converter a posição da vista para a folha considerando escala, recorte e rotação. Se a conversão não for confiável, usar a lista lateral.
+6. Marcar de novo substitui as marcações anteriores do plugin.
+7. **"Limpar marcações"** remove todas as do plugin e só elas. Enquanto houver marcações, a janela avisa: "limpe antes de emitir".
+8. Uma transação por ação, para um único Ctrl+Z. Folha em uso por outra pessoa: pular e informar.
+
+**Pronto quando:** marcar, salvar, reabrir e limpar deixa as folhas como antes, inclusive com um círculo desenhado à mão que não pode sumir; e a marca cai no lugar certo em vista girada e em 1:50 e 1:100.
+
+## Fora desta versão
+
+- Corrigir o projeto automaticamente.
+- Ler PDF, imagem ou DWG, e acessar o sistema da prefeitura.
+- Unir os dados com o quadro de áreas. Deixar só uma interface para receber áreas medidas; hoje os valores são lidos do quadro que está na folha.
+
+## Recuo de fundos: o que a lei diz
+
+- PD 123, V (até 10 m): fundos de no mínimo 3,00 m.
+- PD 124, §1º, a (até 13 m): R = (0,4 × H) / 2 nos dois lados **e nos fundos**. H é a "altura final da edificação", apurada pelos critérios do Código de Obras (§3º). A Lei 6.636/2018 manteve essa alínea.
+- Leitura adotada: as folgas do CO não entram em H; com 13 m, R = 2,60 m. É o que a Viabilidade já faz. **Não mudar o motor.**
+- Quem usa a altura real chega a um recuo maior. Por isso o aviso em REC-4.
+
+## Em aberto
+
+1. **Permeabilidade:** há orientações diferentes sobre exigir os 20 % só em área vegetada ou aceitar piso drenante no total. Por isso PER-3 é "Conferir à mão".
+2. **Multifamiliar:** a prefeitura mencionou novas diretrizes, ainda não conhecidas.
+
+## Ordem de entrega
+
+| Passo | Entrega | Quem confere |
+|---|---|---|
+| 0 | Inventário das folhas | Arquiteto, com dois projetos |
+| 1 | Motor e regras, com testes | Dev |
+| 2 e 3 | Leitura, botão e janela | Arquiteto, no Revit |
+| 4 | Marcar e limpar | Arquiteto, numa cópia do projeto |

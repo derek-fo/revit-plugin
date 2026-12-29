@@ -17,16 +17,25 @@ namespace Prancheta.Revit
         public const string Aba = "Prancheta";
         public static string Pasta => Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         private PushButton _viabilidade;
+        private PushButton _inventario;
 
         public Result OnStartup(UIControlledApplication app)
         {
             app.CreateRibbonTab(Aba);
             var painel = app.CreateRibbonPanel(Aba, "Estudos");
-            var dados = new PushButtonData("Prancheta.Viabilidade", "Viabilidade", Assembly.GetExecutingAssembly().Location, typeof(ComandoViabilidade).FullName)
+            var caminho = Assembly.GetExecutingAssembly().Location;
+            var dados = new PushButtonData("Prancheta.Viabilidade", "Viabilidade", caminho, typeof(ComandoViabilidade).FullName)
             {
                 ToolTip = "Compara o que pode ser construído no lote e desenha a envoltória."
             };
             _viabilidade = painel.AddItem(dados) as PushButton;
+
+            var dadosInventario = new PushButtonData("Prancheta.InventarioPL", "Inventário\nPL-", caminho, typeof(ComandoInventarioFolhas).FullName)
+            {
+                ToolTip = "Passo 0 (temporário): gera um relatório somente leitura das folhas PL- fora do repositório."
+            };
+            _inventario = painel.AddItem(dadosInventario) as PushButton;
+
             AplicarIcone();
 #if NET8_0_OR_GREATER
             app.ThemeChanged += AoMudarTema;
@@ -48,10 +57,17 @@ namespace Prancheta.Revit
 
         private void AplicarIcone()
         {
-            if (_viabilidade == null) return;
             var escuro = UIThemeManager.CurrentTheme == UITheme.Dark;
-            _viabilidade.LargeImage = Icone.Viabilidade(32, escuro);
-            _viabilidade.Image = Icone.Viabilidade(16, escuro);
+            if (_viabilidade != null)
+            {
+                _viabilidade.LargeImage = Icone.Viabilidade(32, escuro);
+                _viabilidade.Image = Icone.Viabilidade(16, escuro);
+            }
+            if (_inventario != null)
+            {
+                _inventario.LargeImage = Icone.Inventario(32, escuro);
+                _inventario.Image = Icone.Inventario(16, escuro);
+            }
         }
     }
 

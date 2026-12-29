@@ -310,5 +310,205 @@ var eOutIrr = I(Pol(0, 0, 20, 0, 20, 40, 0, 40), 22, "art126"); eOutIrr.Uso = "r
 var outIrr = Outorga.Calcular(pelotas, eOutIrr, C(eOutIrr), 9, 1000);
 Igual("lote irregular 20 × 40 dá mesma área construída na outorga", out9.AreaConstruida, outIrr.AreaConstruida, 0.01);
 
+Console.WriteLine("\nProjeto Legal — Passo 0: inventário das folhas PL- (dados fictícios)");
+Certo("PL-001 reconhecida como folha PL-", InventarioFolhas.EhFolhaProjetoLegal("PL-001"));
+Certo("pl-02 minúscula reconhecida", InventarioFolhas.EhFolhaProjetoLegal("pl-02"));
+Certo("PL - 003 com espaços reconhecida", InventarioFolhas.EhFolhaProjetoLegal("  PL - 003  "));
+Certo("PL001 sem hífen não é folha PL-", !InventarioFolhas.EhFolhaProjetoLegal("PL001"));
+Certo("ARQ-01 não é folha PL-", !InventarioFolhas.EhFolhaProjetoLegal("ARQ-01"));
+Certo("EXEC-PL-01 não começa com PL-", !InventarioFolhas.EhFolhaProjetoLegal("EXEC-PL-01"));
+Certo("vazio/nulo não é folha PL-", !InventarioFolhas.EhFolhaProjetoLegal("") && !InventarioFolhas.EhFolhaProjetoLegal("   ") && !InventarioFolhas.EhFolhaProjetoLegal(null));
+
+var folhasDesordenadas = new List<FolhaInventario>
+{
+    new FolhaInventario { Numero = "PL-10" },
+    new FolhaInventario { Numero = "PL-2" },
+    new FolhaInventario { Numero = "PL-03" },
+    new FolhaInventario { Numero = "PL-1" }
+};
+var ordem = string.Join(",", InventarioFolhas.OrdenarFolhas(folhasDesordenadas).Select(x => x.Numero));
+Certo("ordenação natural das folhas PL-", ordem == "PL-1,PL-2,PL-03,PL-10");
+
+Certo("resumo de texto normaliza quebras e espaços", InventarioFolhas.ResumirTexto("Linha 1\r\n  Linha   2\nLinha 3", 80) == "Linha 1 ↵ Linha 2 ↵ Linha 3");
+Certo("resumo de texto trunca com reticências", InventarioFolhas.ResumirTexto("1234567890", 6) == "12345…");
+Certo("nome de arquivo sugerido limpa caracteres inválidos", InventarioFolhas.NomeArquivoSugerido("Casa Exemplo: Rev 01 / Teste") == "inventario-pl-Casa-Exemplo-Rev-01-Teste.md");
+Certo("nome de arquivo sugerido usa padrão quando vazio", InventarioFolhas.NomeArquivoSugerido("   ", ".json") == "inventario-pl-projeto.json");
+
+var relFicticio = new RelatorioInventario
+{
+    TituloProjeto = "Projeto Fictício 01",
+    VersaoRevit = "Autodesk Revit 2026 (2026 / 26.5.0)",
+    GeradoEm = "01/01/2026 10:00:00",
+    TotalFolhasNoProjeto = 5,
+    TotalFolhasPL = 2,
+    TemEstudoViabilidadeGravado = true,
+    ParametrosProjeto = new List<ParametroInventario>
+    {
+        new ParametroInventario { Nome = "Endereço do projeto", Origem = "BuiltIn (PROJECT_ADDRESS)", TipoArmazenamento = "String", Valor = "Rua Fictícia | 100", Vazio = false }
+    },
+    Folhas = new List<FolhaInventario>
+    {
+        new FolhaInventario
+        {
+            Id = "1002",
+            Numero = "PL-002",
+            Nome = "Cortes e Fachadas (Placeholder)",
+            Placeholder = true,
+            Avisos = new List<string> { "Folha de marcador de posição (placeholder)." }
+        },
+        new FolhaInventario
+        {
+            Id = "1001",
+            Numero = "PL-001",
+            Nome = "Situação, Localização e Plantas",
+            EscalaFolha = "Como indicada",
+            DataEmissao = "01/01/2026",
+            RevisaoAtual = "R00",
+            ParametrosFolha = new List<ParametroInventario>
+            {
+                new ParametroInventario { Nome = "Proprietário", Origem = "Compartilhado (00000000-0000-0000-0000-000000000001)", TipoArmazenamento = "String", Valor = "Fulano Exemplo", Vazio = false }
+            },
+            Selos = new List<SeloInventario>
+            {
+                new SeloInventario
+                {
+                    Id = "2001",
+                    Familia = "Selo_Padrao_Ficticio",
+                    Tipo = "A1",
+                    LimitesMm = new CaixaMm { MinX = 0, MinY = 0, MaxX = 841, MaxY = 594 },
+                    ParametrosInstancia = new List<ParametroInventario>
+                    {
+                        new ParametroInventario { Nome = "Conteúdo", Origem = "Projeto/Família", TipoArmazenamento = "String", Valor = "Plantas e Quadro", Vazio = false },
+                        new ParametroInventario { Nome = "Campo Vazio", Origem = "Projeto/Família", TipoArmazenamento = "String", Valor = "", Vazio = true }
+                    },
+                    TextosFixosFamilia = new List<string>
+                    {
+                        "PROJETO LEGAL FICTÍCIO — CONFERÊNCIA",
+                        "RESPONSÁVEL TÉCNICO: " + new string('A', 210) + " FIM"
+                    }
+                }
+            },
+            Revisoes = new List<RevisaoInventario>
+            {
+                new RevisaoInventario { Sequencia = 1, Numero = "R00", Data = "01/01/2026", Descricao = "Emissão inicial", Emitida = false }
+            },
+            Tabelas = new List<TabelaInventario>
+            {
+                new TabelaInventario
+                {
+                    Id = "3001",
+                    Nome = "Quadro de Áreas Fictício",
+                    PosicaoMm = new PontoMm { X = 600, Y = 400 },
+                    LinhasCabecalho = 1, ColunasCabecalho = 2,
+                    LinhasCorpo = 2, ColunasCorpo = 2,
+                    AmostraCabecalho = new List<List<string>> { new List<string> { "Item", "Área" } },
+                    AmostraCorpo = new List<List<string>> { new List<string> { "Térreo", "100,00 m²" } }
+                }
+            },
+            Vistas = new List<VistaInventario>
+            {
+                new VistaInventario
+                {
+                    ViewportId = "4001",
+                    VistaId = "4002",
+                    Tipo = "FloorPlan",
+                    Nome = "PL - Térreo",
+                    TituloNaFolha = "Planta Baixa Térreo",
+                    Escala = 50,
+                    Nivel = "Térreo",
+                    CotaNivelM = 0.2,
+                    CentroMm = new PontoMm { X = 300, Y = 300 },
+                    LimitesMm = new CaixaMm { MinX = 100, MinY = 100, MaxX = 500, MaxY = 500 },
+                    Rotacao = "None",
+                    RecorteAtivo = true,
+                    TipoViewport = "Título com linha",
+                    Conteudo = new ConteudoElementosInventario
+                    {
+                        Textos = new GrupoContagemInventario
+                        {
+                            Total = 18,
+                            Exemplos = Enumerable.Range(1, 16)
+                                .Select(i => $"[2.5mm] Nota fictícia {i:00}")
+                                .Concat(new[] { "[2.5mm] Texto longo completo: " + new string('X', 220) + " MARCA_FINAL" })
+                                .ToList()
+                        },
+                        Identificadores = new GrupoContagemInventario { Total = 3, Exemplos = new List<string> { "[Portas] 80x210" } },
+                        Cotas = new CotasInventario
+                        {
+                            TotalLinearesOuAngulares = 4, TotalSegmentos = 6, ComTextoSubstituido = 1, ComTextoVazio = 0, TotalCotasPonto = 2,
+                            Exemplos = new List<string> { "[Cota 2mm] 3,00" },
+                            ExemplosCotasPonto = new List<string> { "[Nível] elev=+0,20" }
+                        },
+                        Portas = new GrupoContagemInventario
+                        {
+                            Total = 2,
+                            PorTipo = new List<ContagemTipoInventario> { new ContagemTipoInventario { Nome = "Porta Fictícia: 80x210", Quantidade = 2 } },
+                            Exemplos = new List<string> { "[Porta Fictícia: 80x210] L=0,80 m | H=2,10 m | peitoril=0,00 m" }
+                        },
+                        Janelas = new GrupoContagemInventario
+                        {
+                            Total = 1,
+                            PorTipo = new List<ContagemTipoInventario> { new ContagemTipoInventario { Nome = "Janela Fictícia: 180x140", Quantidade = 1 } },
+                            Exemplos = new List<string> { "[Janela Fictícia: 180x140] L=1,80 m | H=1,40 m | peitoril=0,90 m" }
+                        },
+                        Escadas = new GrupoContagemInventario
+                        {
+                            Total = 1,
+                            PorTipo = new List<ContagemTipoInventario> { new ContagemTipoInventario { Nome = "Escada Fictícia: Padrão", Quantidade = 1 } },
+                            Exemplos = new List<string> { "[Escada Fictícia: Padrão] espelhos=16 | h=0,175 m | piso=0,28 m | largura=1,20 m" }
+                        },
+                        Ambientes = new GrupoContagemInventario { Total = 2, Exemplos = new List<string> { "01 — Sala | A= 18,50 m² | Nível: Térreo" } },
+                        Niveis = new GrupoContagemInventario { Total = 1, Exemplos = new List<string> { "Térreo (0,2 m)" } },
+                        ImagensEPdfs = new GrupoContagemInventario { Total = 1, Exemplos = new List<string> { "[PDF (Link)] planta-exemplo.pdf | pág. 1" } },
+                        VinculosDwg = new GrupoContagemInventario { Total = 1, Exemplos = new List<string> { "[Vínculo DWG/CAD] levantamento-ficticio.dwg" } },
+                        VinculosRvt = new GrupoContagemInventario
+                        {
+                            Total = 2,
+                            PorTipo = new List<ContagemTipoInventario>
+                            {
+                                new ContagemTipoInventario { Nome = "Carregado", Quantidade = 1 },
+                                new ContagemTipoInventario { Nome = "Não carregado (Unloaded)", Quantidade = 1 }
+                            },
+                            Exemplos = new List<string>
+                            {
+                                "modelo-estrutura-ficticio.rvt | carregado: Sim (Loaded)",
+                                "modelo-terreno-ficticio.rvt | carregado: Não (Unloaded)"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+var md = InventarioFolhas.FormatarMarkdown(relFicticio);
+Certo("Markdown contém cabeçalho, folhas ordenadas e escape de pipe", md.Contains("# Inventário das folhas PL-") && md.IndexOf("## PL-001", StringComparison.Ordinal) < md.IndexOf("## PL-002", StringComparison.Ordinal) && md.Contains("Rua Fictícia \\| 100"));
+Certo("Markdown contém selo, vista, tabela e grupos de elementos", md.Contains("Selo_Padrao_Ficticio") && md.Contains("841 × 594 mm") && md.Contains("Quadro de Áreas Fictício") && md.Contains("[FloorPlan] PL - Térreo") && md.Contains("1:50") && md.Contains("planta-exemplo.pdf") && md.Contains("levantamento-ficticio.dwg"));
+Certo("Textos (TextNote) não cortam tamanho nem limitam a 15 no Markdown", md.Contains("Nota fictícia 16") && md.Contains("MARCA_FINAL") && md.Contains("17 distinto(s), completos"));
+Certo("Portas, janelas e escadas aparecem com dimensões no Markdown", md.Contains("L=0,80 m | H=2,10 m | peitoril=0,00 m") && md.Contains("L=1,80 m | H=1,40 m | peitoril=0,90 m") && md.Contains("espelhos=16 | h=0,175 m | piso=0,28 m | largura=1,20 m"));
+Certo("Vínculos RVT aparecem com nome e status de carregamento", md.Contains("modelo-estrutura-ficticio.rvt | carregado: Sim (Loaded)") && md.Contains("modelo-terreno-ficticio.rvt | carregado: Não (Unloaded)"));
+Certo("Textos fixos do selo aparecem completos sem corte", md.Contains("PROJETO LEGAL FICTÍCIO — CONFERÊNCIA") && md.Contains(new string('A', 210) + " FIM"));
+var relAvisoSelo = new RelatorioInventario
+{
+    TituloProjeto = "Aviso Selo",
+    TotalFolhasPL = 1,
+    Folhas = new List<FolhaInventario>
+    {
+        new FolhaInventario
+        {
+            Numero = "PL-001",
+            Nome = "Teste",
+            Selos = new List<SeloInventario> { new SeloInventario { Familia = "Selo", Tipo = "A1", AvisoTextosFixos = "Projeto aberto somente para leitura." } }
+        }
+    }
+};
+Certo("Aviso de textos fixos do selo aparece quando não é possível ler a família", InventarioFolhas.FormatarMarkdown(relAvisoSelo).Contains("_Aviso: Projeto aberto somente para leitura._"));
+Certo("Markdown trata projeto sem folhas PL- sem erro", InventarioFolhas.FormatarMarkdown(new RelatorioInventario { TituloProjeto = "Vazio" }).Contains("Nenhuma folha"));
+
+var jsonInv = InventarioFolhas.FormatarJson(relFicticio);
+var lido = System.Text.Json.JsonSerializer.Deserialize<RelatorioInventario>(jsonInv, Json.Opcoes);
+Certo("JSON do inventário serializa e desserializa corretamente", lido != null && lido.TituloProjeto == "Projeto Fictício 01" && lido.Folhas.Count == 2 && lido.Folhas.Any(x => x.Numero == "PL-001" && x.Vistas.Count == 1 && x.Vistas[0].Conteudo.Portas.Total == 2 && x.Vistas[0].Conteudo.Escadas.Total == 1 && x.Vistas[0].Conteudo.VinculosRvt.Total == 2 && x.Selos[0].TextosFixosFamilia.Count == 2));
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

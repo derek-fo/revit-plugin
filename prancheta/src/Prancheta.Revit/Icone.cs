@@ -13,11 +13,28 @@ namespace Prancheta.Revit
 
         public static BitmapSource Viabilidade(int tamanho, bool escuro)
         {
-            var visual = new DrawingVisual();
-            using (var dc = visual.RenderOpen())
+            return Renderizar(tamanho, dc =>
             {
                 if (tamanho <= 16) DesenharPequeno(dc, escuro);
                 else DesenharGrande(dc, escuro);
+            });
+        }
+
+        public static BitmapSource Inventario(int tamanho, bool escuro)
+        {
+            return Renderizar(tamanho, dc =>
+            {
+                if (tamanho <= 16) DesenharInventarioPequeno(dc, escuro);
+                else DesenharInventarioGrande(dc, escuro);
+            });
+        }
+
+        private static BitmapSource Renderizar(int tamanho, System.Action<DrawingContext> desenhar)
+        {
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                desenhar(dc);
             }
 
             var bmp = new RenderTargetBitmap(tamanho * Escala, tamanho * Escala, Dpi, Dpi, PixelFormats.Pbgra32);
@@ -34,6 +51,46 @@ namespace Prancheta.Revit
             var frame = BitmapFrame.Create(ms, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
             frame.Freeze();
             return frame;
+        }
+
+        private static void DesenharInventarioGrande(DrawingContext dc, bool escuro)
+        {
+            var corFolha = escuro ? Cor(0x2B, 0x35, 0x42) : Cor(0xF4, 0xF7, 0xFA);
+            var corBorda = escuro ? Cor(0xD8, 0xE2, 0xEC) : Cor(0x1D, 0x24, 0x2E);
+            var corAcento = Cor(0x2E, 0x84, 0xB8);
+            var corLinha = escuro ? Cor(0x9A, 0xA7, 0xB8) : Cor(0x5A, 0x6B, 0x7E);
+
+            // Prancha horizontal com selo à direita (representa folha PL-).
+            var folha = new Rect(3.0, 6.0, 26.0, 20.0);
+            dc.DrawRectangle(corFolha, Caneta(corBorda, 1.2), folha);
+
+            // Faixa do selo à direita.
+            var selo = new Rect(22.5, 6.5, 6.0, 19.0);
+            dc.DrawRectangle(corAcento, null, selo);
+            dc.DrawLine(Caneta(corBorda, 1.0), new Point(22.5, 6.0), new Point(22.5, 26.0));
+
+            // Linhas de inventário dentro da prancha.
+            var canetaLinha = Caneta(corLinha, 1.2);
+            dc.DrawLine(canetaLinha, new Point(6.5, 11.0), new Point(19.0, 11.0));
+            dc.DrawLine(canetaLinha, new Point(6.5, 16.0), new Point(19.0, 16.0));
+            dc.DrawLine(canetaLinha, new Point(6.5, 21.0), new Point(15.5, 21.0));
+        }
+
+        private static void DesenharInventarioPequeno(DrawingContext dc, bool escuro)
+        {
+            var corFolha = escuro ? Cor(0x2B, 0x35, 0x42) : Cor(0xF4, 0xF7, 0xFA);
+            var corBorda = escuro ? Cor(0xD8, 0xE2, 0xEC) : Cor(0x1D, 0x24, 0x2E);
+            var corAcento = Cor(0x2E, 0x84, 0xB8);
+            var corLinha = escuro ? Cor(0x9A, 0xA7, 0xB8) : Cor(0x5A, 0x6B, 0x7E);
+
+            var folha = new Rect(1.5, 3.0, 13.0, 10.0);
+            dc.DrawRectangle(corFolha, Caneta(corBorda, 1.0), folha);
+            dc.DrawRectangle(corAcento, null, new Rect(11.0, 3.5, 3.0, 9.0));
+            dc.DrawLine(Caneta(corBorda, 0.8), new Point(11.0, 3.0), new Point(11.0, 13.0));
+
+            var canetaLinha = Caneta(corLinha, 1.0);
+            dc.DrawLine(canetaLinha, new Point(3.5, 6.0), new Point(9.5, 6.0));
+            dc.DrawLine(canetaLinha, new Point(3.5, 9.5), new Point(8.0, 9.5));
         }
 
         private static void DesenharGrande(DrawingContext dc, bool escuro)
