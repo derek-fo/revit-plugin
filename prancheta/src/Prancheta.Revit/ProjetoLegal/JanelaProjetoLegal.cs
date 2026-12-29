@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using Autodesk.Revit.UI.Events;
 using Prancheta.Regras;
 using ComboBox = System.Windows.Controls.ComboBox;
 using Grid = System.Windows.Controls.Grid;
@@ -29,10 +30,25 @@ namespace Prancheta.Revit
         private static readonly Brush Laranja = Cor(0xF0, 0xA8, 0x3C);
         private static readonly Brush Verde = Cor(0x3F, 0xB9, 0x50);
 
+        private sealed class NavegacaoPendente
+        {
+            public ElementId VistaId { get; init; }
+            public string VistaNome { get; init; }
+            public ElementId ElementoId { get; init; }
+            public string ElementoIdTexto { get; init; }
+            public string Folha { get; init; }
+            public bool EhFolha { get; init; }
+            public DateTime InicioUtc { get; init; }
+            public int Tentativas { get; set; }
+        }
+
         private readonly Document _docOrigem;
         private readonly string _tituloOrigem;
         private readonly TarefaRevit _tarefa;
         private readonly ExternalEvent _evento;
+        private UIApplication _uiappIdling;
+        private NavegacaoPendente _navegacaoPendente;
+        private volatile bool _fechada;
 
         private readonly ComboBox _comboTipo;
         private readonly TextBox _txtProprietarios;
@@ -224,7 +240,12 @@ namespace Prancheta.Revit
 
             Content = root;
             Loaded += (s, e) => ExecutarAnalise();
-            Closed += (s, e) => _evento.Dispose();
+            Closed += (s, e) =>
+            {
+                _fechada = true;
+                CancelarNavegacaoNoRevit();
+                _evento.Dispose();
+            };
         }
 
         private DadosProjetoLegalSalvos LerFormulario() => new DadosProjetoLegalSalvos
@@ -340,6 +361,112 @@ namespace Prancheta.Revit
             });
         }
 
+        private void CancelarNavegacaoNoRevit()
+        {
+            _navegacaoPendente = null;
+            if (_uiappIdling != null)
+            {
+                try { _uiappIdling.Idling -= AoIdlingNavegacao; } catch { }
+                _uiappIdling = null;
+            }
+        }
+
+        private static void DarZoomNaCaixa(UIDocument uidoc, View vistaZoom, Element elemZoom)
+        {
+            var bb = elemZoom.get_BoundingBox(vistaZoom);
+            if (bb == null) return;
+            var dx = Math.Max(1.0, (bb.Max.X - bb.Min.X) * 0.6);
+            var dy = Math.Max(1.0, (bb.Max.Y - bb.Min.Y) * 0.6);
+            var margem = Math.Max(dx, dy);
+            var c1 = new XYZ(bb.Min.X - margem, bb.Min.Y - margem, bb.Min.Z);
+            var c2 = new XYZ(bb.Max.X + margem, bb.Max.Y + margem, bb.Max.Z);
+            var uiview = uidoc.GetOpenUIViews().FirstOrDefault(u => u.ViewId == vistaZoom.Id);
+            uiview?.ZoomAndCenterRectangle(c1, c2);
+        }
+
+        private static string ConcluirNavegacaoNaVistaAtiva(
+            UIDocument uidoc,
+            Document doc,
+            View vistaAlvo,
+            ElementId eid,
+            string elemIdTexto,
+            string folhaNum,
+            bool ehFolha)
+        {
+            if (eid != null && eid != ElementId.InvalidElementId)
+            {
+                var elem = doc.GetElement(eid);
+                if (elem == null || !elem.IsValidObject)
+                {
+                    return ehFolha
+                        ? $"Folha {folhaNum} aberta, mas o elemento {elemIdTexto} não existe mais no projeto."
+                        : $"Vista \"{vistaAlvo.Name}\" aberta, mas o elemento {elemIdTexto} não existe mais no projeto.";
+                }
+
+                uidoc.Selection.SetElementIds(new List<ElementId> { eid });
+                DarZoomNaCaixa(uidoc, vistaAlvo, elem);
+                return ehFolha
+                    ? $"Folha {folhaNum} aberta e elemento {elemIdTexto} selecionado."
+                    : $"Vista \"{vistaAlvo.Name}\" aberta e elemento {elemIdTexto} selecionado.";
+            }
+
+            return ehFolha ? $"Folha {folhaNum} aberta." : $"Vista \"{vistaAlvo.Name}\" aberta.";
+        }
+
+        private void AoIdlingNavegacao(object sender, IdlingEventArgs e)
+        {
+            var pend = _navegacaoPendente;
+            if (_fechada || pend == null)
+            {
+                CancelarNavegacaoNoRevit();
+                return;
+            }
+
+            var uiapp = sender as UIApplication ?? _uiappIdling;
+            pend.Tentativas++;
+
+            Document doc;
+            try
+            {
+                doc = GarantirDocumentoOrigem(uiapp);
+            }
+            catch (Exception ex)
+            {
+                CancelarNavegacaoNoRevit();
+                Dispatcher.BeginInvoke(new Action(() => MostrarAvisoTopo(ex.Message)));
+                return;
+            }
+
+            var uidoc = uiapp?.ActiveUIDocument;
+            var ativa = uidoc?.ActiveView;
+            if (ativa != null && ativa.Id == pend.VistaId)
+            {
+                CancelarNavegacaoNoRevit();
+                try
+                {
+                    var msg = ConcluirNavegacaoNaVistaAtiva(uidoc, doc, ativa, pend.ElementoId, pend.ElementoIdTexto, pend.Folha, pend.EhFolha);
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        LimparAvisoTopo();
+                        _statusBarra.Text = msg;
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.BeginInvoke(new Action(() => MostrarAvisoTopo(ex.Message)));
+                }
+                return;
+            }
+
+            if (pend.Tentativas >= 30 || (DateTime.UtcNow - pend.InicioUtc).TotalSeconds >= 5.0)
+            {
+                var nomeAlvo = pend.EhFolha ? $"a folha {pend.Folha}" : $"a vista \"{pend.VistaNome}\"";
+                CancelarNavegacaoNoRevit();
+                Dispatcher.BeginInvoke(new Action(() =>
+                    MostrarAvisoTopo($"Não foi possível concluir a troca para {nomeAlvo} no tempo esperado.")));
+            }
+        }
+
         private void NavegarParaAchado(AchadoProjetoLegal achado, LocalAchado localEspecifico = null)
         {
             var local = localEspecifico ?? achado.Locais?.FirstOrDefault();
@@ -355,82 +482,94 @@ namespace Prancheta.Revit
 
             EnviarParaRevit(app =>
             {
+                CancelarNavegacaoNoRevit();
                 var doc = GarantirDocumentoOrigem(app);
                 var uidoc = app.ActiveUIDocument;
 
-                ViewSheet AbrirFolha()
+                string PedirFolhaFallback(string prefixo)
                 {
-                    if (string.IsNullOrWhiteSpace(folhaNum)) return null;
+                    if (string.IsNullOrWhiteSpace(folhaNum)) return prefixo;
                     var f = new FilteredElementCollector(doc)
                         .OfClass(typeof(ViewSheet))
                         .Cast<ViewSheet>()
                         .FirstOrDefault(s => !s.IsTemplate && string.Equals(s.SheetNumber, folhaNum, StringComparison.OrdinalIgnoreCase));
-                    if (f != null) uidoc.ActiveView = f;
-                    return f;
-                }
-
-                void DarZoomNaCaixa(View vistaZoom, Element elemZoom)
-                {
-                    var bb = elemZoom.get_BoundingBox(vistaZoom);
-                    if (bb == null) return;
-                    var dx = Math.Max(1.0, (bb.Max.X - bb.Min.X) * 0.6);
-                    var dy = Math.Max(1.0, (bb.Max.Y - bb.Min.Y) * 0.6);
-                    var margem = Math.Max(dx, dy);
-                    var c1 = new XYZ(bb.Min.X - margem, bb.Min.Y - margem, bb.Min.Z);
-                    var c2 = new XYZ(bb.Max.X + margem, bb.Max.Y + margem, bb.Max.Z);
-                    var uiview = uidoc.GetOpenUIViews().FirstOrDefault(u => u.ViewId == vistaZoom.Id);
-                    uiview?.ZoomAndCenterRectangle(c1, c2);
+                    if (f == null) return prefixo;
+                    if (uidoc.ActiveView != null && uidoc.ActiveView.Id == f.Id)
+                        return $"{prefixo} folha {folhaNum} aberta.";
+                    uidoc.RequestViewChange(f);
+                    return $"{prefixo} abrindo folha {folhaNum}…";
                 }
 
                 var temElem = long.TryParse(elemIdTexto, out var idNum);
                 var eid = temElem ? new ElementId(idNum) : ElementId.InvalidElementId;
                 var elem = temElem ? doc.GetElement(eid) : null;
 
-                // Elemento do modelo em uma vista colocada na folha
+                // Elemento ou vista colocada em folha
                 if (!string.IsNullOrWhiteSpace(vistaIdTexto) && long.TryParse(vistaIdTexto, out var vidNum))
                 {
                     var vistaAlvo = doc.GetElement(new ElementId(vidNum)) as View;
                     if (vistaAlvo == null || !vistaAlvo.IsValidObject || vistaAlvo.IsTemplate)
+                        return PedirFolhaFallback("A vista original não existe mais;");
+
+                    if (temElem)
                     {
-                        AbrirFolha();
-                        return $"A vista original não existe mais; folha {folhaNum} aberta.";
-                    }
-                    if (elem == null || !elem.IsValidObject)
-                    {
-                        AbrirFolha();
-                        return $"O elemento {elemIdTexto} não existe mais no projeto; folha {folhaNum} aberta.";
-                    }
-                    var visivelNaVista = new FilteredElementCollector(doc, vistaAlvo.Id)
-                        .WhereElementIsNotElementType()
-                        .ToElementIds()
-                        .Contains(eid);
-                    if (!visivelNaVista)
-                    {
-                        AbrirFolha();
-                        return $"O elemento {elemIdTexto} não está visível em \"{vistaAlvo.Name}\"; folha {folhaNum} aberta.";
+                        if (elem == null || !elem.IsValidObject)
+                            return PedirFolhaFallback($"O elemento {elemIdTexto} não existe mais no projeto;");
+
+                        var visivelNaVista = new FilteredElementCollector(doc, vistaAlvo.Id)
+                            .WhereElementIsNotElementType()
+                            .ToElementIds()
+                            .Contains(eid);
+                        if (!visivelNaVista)
+                            return PedirFolhaFallback($"O elemento {elemIdTexto} não está visível em \"{vistaAlvo.Name}\";");
                     }
 
-                    uidoc.ActiveView = vistaAlvo;
-                    uidoc.Selection.SetElementIds(new List<ElementId> { eid });
-                    DarZoomNaCaixa(vistaAlvo, elem);
-                    return $"Vista \"{vistaAlvo.Name}\" aberta e elemento {elemIdTexto} selecionado.";
+                    if (uidoc.ActiveView != null && uidoc.ActiveView.Id == vistaAlvo.Id)
+                        return ConcluirNavegacaoNaVistaAtiva(uidoc, doc, vistaAlvo, eid, elemIdTexto, folhaNum, ehFolha: false);
+
+                    _navegacaoPendente = new NavegacaoPendente
+                    {
+                        VistaId = vistaAlvo.Id,
+                        VistaNome = vistaAlvo.Name,
+                        ElementoId = eid,
+                        ElementoIdTexto = elemIdTexto,
+                        Folha = folhaNum,
+                        EhFolha = false,
+                        InicioUtc = DateTime.UtcNow
+                    };
+                    _uiappIdling = app;
+                    app.Idling += AoIdlingNavegacao;
+                    uidoc.RequestViewChange(vistaAlvo);
+                    return $"Abrindo vista \"{vistaAlvo.Name}\"…";
                 }
 
                 // Elemento direto na folha (texto, cota, selo) ou navegação só para folha
-                var folha = AbrirFolha();
+                var folha = !string.IsNullOrWhiteSpace(folhaNum)
+                    ? new FilteredElementCollector(doc)
+                        .OfClass(typeof(ViewSheet))
+                        .Cast<ViewSheet>()
+                        .FirstOrDefault(s => !s.IsTemplate && string.Equals(s.SheetNumber, folhaNum, StringComparison.OrdinalIgnoreCase))
+                    : null;
                 if (folha == null)
                     return $"Folha \"{folhaNum}\" não encontrada (pode ter sido renomeada ou apagada).";
 
-                if (temElem)
-                {
-                    if (elem == null || !elem.IsValidObject)
-                        return $"Folha {folhaNum} aberta, mas o elemento {elemIdTexto} não existe mais no projeto.";
-                    uidoc.Selection.SetElementIds(new List<ElementId> { eid });
-                    DarZoomNaCaixa(folha, elem);
-                    return $"Folha {folhaNum} aberta e elemento {elemIdTexto} selecionado.";
-                }
+                if (uidoc.ActiveView != null && uidoc.ActiveView.Id == folha.Id)
+                    return ConcluirNavegacaoNaVistaAtiva(uidoc, doc, folha, eid, elemIdTexto, folhaNum, ehFolha: true);
 
-                return $"Folha {folhaNum} aberta.";
+                _navegacaoPendente = new NavegacaoPendente
+                {
+                    VistaId = folha.Id,
+                    VistaNome = folhaNum,
+                    ElementoId = eid,
+                    ElementoIdTexto = elemIdTexto,
+                    Folha = folhaNum,
+                    EhFolha = true,
+                    InicioUtc = DateTime.UtcNow
+                };
+                _uiappIdling = app;
+                app.Idling += AoIdlingNavegacao;
+                uidoc.RequestViewChange(folha);
+                return $"Abrindo folha {folhaNum}…";
             }, (msgObj, erro) =>
             {
                 Dispatcher.Invoke(() =>
@@ -572,83 +711,141 @@ namespace Prancheta.Revit
                 Margin = new Thickness(0, 2, 0, 0)
             });
 
-            var locaisUnicos = (a.Locais ?? new List<LocalAchado>())
-                .GroupBy(l => $"{l.Folha}|{l.Vista}|{l.ElementoId}|{l.Descricao}", StringComparer.OrdinalIgnoreCase)
-                .Select(g => g.First())
-                .ToList();
-
-            if (locaisUnicos.Count == 0 && a.Folhas != null && a.Folhas.Count > 0)
-                locaisUnicos = a.Folhas.Select(f => new LocalAchado { Folha = f }).ToList();
-
-            if (locaisUnicos.Count > 0)
+            if (a.Situacao == SituacaoAchado.Ok)
             {
-                var painelLocais = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
-                void PreencherLocais(bool mostrarTodos)
+                var gruposOk = AnaliseProjetoLegal.AgruparLocaisPorVista(a.Locais);
+                if (gruposOk.Count == 0 && a.Folhas != null && a.Folhas.Count > 0)
+                    gruposOk = a.Folhas.Select(f => new GrupoLocalVista { Folha = f, Quantidade = 1 }).ToList();
+
+                if (gruposOk.Count > 0)
                 {
-                    painelLocais.Children.Clear();
-                    painelLocais.Children.Add(new TextBlock { Text = "Locais: ", Foreground = TextoSuave, FontSize = 11 });
-                    var limite = mostrarTodos ? locaisUnicos.Count : Math.Min(8, locaisUnicos.Count);
-                    for (var i = 0; i < limite; i++)
+                    var painelLocais = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+                    void PreencherGrupos(bool mostrarTodos)
                     {
-                        var loc = locaisUnicos[i];
-                        var partes = new List<string>();
-                        if (!string.IsNullOrWhiteSpace(loc.Folha)) partes.Add(loc.Folha);
-                        if (!string.IsNullOrWhiteSpace(loc.Vista)) partes.Add(loc.Vista);
-                        if (!string.IsNullOrWhiteSpace(loc.Descricao)) partes.Add(loc.Descricao);
-                        var rotulo = partes.Count > 0 ? string.Join(" · ", partes) : loc.ElementoId;
-
-                        var linkLoc = new TextBlock
+                        painelLocais.Children.Clear();
+                        painelLocais.Children.Add(new TextBlock { Text = "Locais: ", Foreground = TextoSuave, FontSize = 11 });
+                        var limite = mostrarTodos ? gruposOk.Count : Math.Min(8, gruposOk.Count);
+                        for (var i = 0; i < limite; i++)
                         {
-                            Text = rotulo,
-                            Foreground = Azul,
-                            FontSize = 11,
-                            TextDecorations = TextDecorations.Underline,
-                            Cursor = Cursors.Hand
-                        };
-                        linkLoc.MouseLeftButtonUp += (s, e) => { e.Handled = true; NavegarParaAchado(a, loc); };
-                        painelLocais.Children.Add(linkLoc);
-
-                        if (!string.IsNullOrWhiteSpace(loc.ElementoId) && !string.IsNullOrWhiteSpace(loc.Folha))
-                        {
-                            painelLocais.Children.Add(new TextBlock { Text = " (", Foreground = TextoSuave, FontSize = 10 });
-                            var linkFolha = new TextBlock
+                            var g = gruposOk[i];
+                            var linkLoc = new TextBlock
                             {
-                                Text = "folha",
-                                Foreground = TextoSuave,
-                                FontSize = 10,
+                                Text = g.Rotulo,
+                                Foreground = Azul,
+                                FontSize = 11,
                                 TextDecorations = TextDecorations.Underline,
                                 Cursor = Cursors.Hand
                             };
-                            linkFolha.MouseLeftButtonUp += (s, e) =>
+                            linkLoc.MouseLeftButtonUp += (s, e) =>
                             {
                                 e.Handled = true;
-                                NavegarParaAchado(a, new LocalAchado { Folha = loc.Folha });
+                                NavegarParaAchado(a, new LocalAchado { Folha = g.Folha, Vista = g.Vista, VistaId = g.VistaId });
                             };
-                            painelLocais.Children.Add(linkFolha);
-                            painelLocais.Children.Add(new TextBlock { Text = ")", Foreground = TextoSuave, FontSize = 10 });
+                            painelLocais.Children.Add(linkLoc);
+
+                            if (i < limite - 1)
+                                painelLocais.Children.Add(new TextBlock { Text = "  |  ", Foreground = TextoSuave, FontSize = 11 });
                         }
 
-                        if (i < limite - 1)
-                            painelLocais.Children.Add(new TextBlock { Text = "  |  ", Foreground = TextoSuave, FontSize = 11 });
-                    }
-
-                    if (!mostrarTodos && locaisUnicos.Count > 8)
-                    {
-                        painelLocais.Children.Add(new TextBlock { Text = "  ", FontSize = 11 });
-                        var linkTodos = new TextBlock
+                        if (!mostrarTodos && gruposOk.Count > 8)
                         {
-                            Text = $"mostrar todos ({locaisUnicos.Count})",
-                            Foreground = Laranja,
-                            FontSize = 11,
-                            TextDecorations = TextDecorations.Underline,
-                            Cursor = Cursors.Hand
-                        };
-                        linkTodos.MouseLeftButtonUp += (s, e) => { e.Handled = true; PreencherLocais(true); };
-                        painelLocais.Children.Add(linkTodos);
+                            painelLocais.Children.Add(new TextBlock { Text = "  ", FontSize = 11 });
+                            var linkTodos = new TextBlock
+                            {
+                                Text = $"mostrar todos ({gruposOk.Count})",
+                                Foreground = Laranja,
+                                FontSize = 11,
+                                TextDecorations = TextDecorations.Underline,
+                                Cursor = Cursors.Hand
+                            };
+                            linkTodos.MouseLeftButtonUp += (s, e) => { e.Handled = true; PreencherGrupos(true); };
+                            painelLocais.Children.Add(linkTodos);
+                        }
                     }
+                    PreencherGrupos(false);
+                    sp.Children.Add(painelLocais);
                 }
-                PreencherLocais(false);
-                sp.Children.Add(painelLocais);
+            }
+            else
+            {
+                var locaisUnicos = (a.Locais ?? new List<LocalAchado>())
+                    .GroupBy(l => $"{l.Folha}|{l.Vista}|{l.ElementoId}|{l.Descricao}", StringComparer.OrdinalIgnoreCase)
+                    .Select(g => g.First())
+                    .ToList();
+
+                if (locaisUnicos.Count == 0 && a.Folhas != null && a.Folhas.Count > 0)
+                    locaisUnicos = a.Folhas.Select(f => new LocalAchado { Folha = f }).ToList();
+
+                if (locaisUnicos.Count > 0)
+                {
+                    var painelLocais = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+                    void PreencherLocais(bool mostrarTodos)
+                    {
+                        painelLocais.Children.Clear();
+                        painelLocais.Children.Add(new TextBlock { Text = "Locais: ", Foreground = TextoSuave, FontSize = 11 });
+                        var limite = mostrarTodos ? locaisUnicos.Count : Math.Min(8, locaisUnicos.Count);
+                        for (var i = 0; i < limite; i++)
+                        {
+                            var loc = locaisUnicos[i];
+                            var partes = new List<string>();
+                            if (!string.IsNullOrWhiteSpace(loc.Folha)) partes.Add(loc.Folha);
+                            if (!string.IsNullOrWhiteSpace(loc.Vista)) partes.Add(loc.Vista);
+                            if (!string.IsNullOrWhiteSpace(loc.Descricao)) partes.Add(loc.Descricao);
+                            var rotulo = partes.Count > 0 ? string.Join(" · ", partes) : loc.ElementoId;
+
+                            var linkLoc = new TextBlock
+                            {
+                                Text = rotulo,
+                                Foreground = Azul,
+                                FontSize = 11,
+                                TextDecorations = TextDecorations.Underline,
+                                Cursor = Cursors.Hand
+                            };
+                            linkLoc.MouseLeftButtonUp += (s, e) => { e.Handled = true; NavegarParaAchado(a, loc); };
+                            painelLocais.Children.Add(linkLoc);
+
+                            if (!string.IsNullOrWhiteSpace(loc.ElementoId) && !string.IsNullOrWhiteSpace(loc.Folha))
+                            {
+                                painelLocais.Children.Add(new TextBlock { Text = " (", Foreground = TextoSuave, FontSize = 10 });
+                                var linkFolha = new TextBlock
+                                {
+                                    Text = "folha",
+                                    Foreground = TextoSuave,
+                                    FontSize = 10,
+                                    TextDecorations = TextDecorations.Underline,
+                                    Cursor = Cursors.Hand
+                                };
+                                linkFolha.MouseLeftButtonUp += (s, e) =>
+                                {
+                                    e.Handled = true;
+                                    NavegarParaAchado(a, new LocalAchado { Folha = loc.Folha });
+                                };
+                                painelLocais.Children.Add(linkFolha);
+                                painelLocais.Children.Add(new TextBlock { Text = ")", Foreground = TextoSuave, FontSize = 10 });
+                            }
+
+                            if (i < limite - 1)
+                                painelLocais.Children.Add(new TextBlock { Text = "  |  ", Foreground = TextoSuave, FontSize = 11 });
+                        }
+
+                        if (!mostrarTodos && locaisUnicos.Count > 8)
+                        {
+                            painelLocais.Children.Add(new TextBlock { Text = "  ", FontSize = 11 });
+                            var linkTodos = new TextBlock
+                            {
+                                Text = $"mostrar todos ({locaisUnicos.Count})",
+                                Foreground = Laranja,
+                                FontSize = 11,
+                                TextDecorations = TextDecorations.Underline,
+                                Cursor = Cursors.Hand
+                            };
+                            linkTodos.MouseLeftButtonUp += (s, e) => { e.Handled = true; PreencherLocais(true); };
+                            painelLocais.Children.Add(linkTodos);
+                        }
+                    }
+                    PreencherLocais(false);
+                    sp.Children.Add(painelLocais);
+                }
             }
 
             card.Child = sp;

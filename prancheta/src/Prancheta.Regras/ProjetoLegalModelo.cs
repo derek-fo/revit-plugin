@@ -319,6 +319,17 @@ namespace Prancheta.Regras
         public PontoMm PosicaoMm { get; set; }
     }
 
+    public class GrupoLocalVista
+    {
+        public string Folha { get; set; } = "";
+        public string Vista { get; set; } = "";
+        public string VistaId { get; set; } = "";
+        public int Quantidade { get; set; }
+        public string Rotulo => string.IsNullOrWhiteSpace(Vista)
+            ? $"{Folha} ({Quantidade})"
+            : (string.IsNullOrWhiteSpace(Folha) ? $"{Vista} ({Quantidade})" : $"{Folha} · {Vista} ({Quantidade})");
+    }
+
     public class AchadoProjetoLegal
     {
         public string RegraId { get; set; } = "";

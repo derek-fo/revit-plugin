@@ -2133,5 +2133,208 @@ var escolhida = AnaliseProjetoLegal.EscolherMelhorVistaParaElemento(
 Certo("escolha da vista: planta do nível do elemento vence cobertura e outros níveis",
     escolhida.Vista.VistaId == "vTer");
 
+// --- Testes de agrupamento de locais OK, VistaId em locais e SEL-1 com nome do parâmetro ---
+var locaisParaAgrupar = new List<LocalAchado>();
+for (var i = 0; i < 24; i++)
+    locaisParaAgrupar.Add(new LocalAchado { Folha = "PL-001", Vista = "Térreo", VistaId = "v1", ElementoId = $"e{i}" });
+for (var i = 0; i < 3; i++)
+    locaisParaAgrupar.Add(new LocalAchado { Folha = "PL-001", Vista = "Superior", VistaId = "v2", ElementoId = $"s{i}" });
+for (var i = 0; i < 2; i++)
+    locaisParaAgrupar.Add(new LocalAchado { Folha = "PL-002", Vista = "Térreo", VistaId = "v1", ElementoId = $"t{i}" });
+for (var i = 0; i < 5; i++)
+    locaisParaAgrupar.Add(new LocalAchado { Folha = "PL-003", Vista = "", VistaId = "", ElementoId = $"f{i}" });
+
+var gruposAgrupados = AnaliseProjetoLegal.AgruparLocaisPorVista(locaisParaAgrupar);
+Certo("AgruparLocaisPorVista: agrupa várias vistas, mesma vista em folhas diferentes e local sem vista",
+    gruposAgrupados.Count == 4
+    && gruposAgrupados[0].Rotulo == "PL-001 · Térreo (24)" && gruposAgrupados[0].VistaId == "v1" && gruposAgrupados[0].Quantidade == 24
+    && gruposAgrupados[1].Rotulo == "PL-001 · Superior (3)" && gruposAgrupados[1].VistaId == "v2" && gruposAgrupados[1].Quantidade == 3
+    && gruposAgrupados[2].Rotulo == "PL-002 · Térreo (2)" && gruposAgrupados[2].VistaId == "v1" && gruposAgrupados[2].Quantidade == 2
+    && gruposAgrupados[3].Rotulo == "PL-003 (5)" && gruposAgrupados[3].VistaId == "" && gruposAgrupados[3].Quantidade == 5);
+
+// FOL-9: VistaId preenchido e ElementoId vazio (Ok e Corrigir)
+var fFol9Vista = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida { VistaId = "vTer", Nome = "Térreo", TituloNaFolha = "Térreo", Tipo = TipoVistaLegal.Planta },
+            new VistaLida { VistaId = "vTec", Nome = "PL - N1 - Superior", TituloNaFolha = "", Tipo = TipoVistaLegal.Planta }
+        )
+    }
+};
+var achFol9Lista = AnaliseProjetoLegal.Executar(fFol9Vista, dadosOk, pelotas, cfgPl).Achados.Where(a => a.RegraId == "FOL-9").ToList();
+Certo("FOL-9: VistaId certo e ElementoId vazio em Corrigir",
+    achFol9Lista.Any(a => a.Situacao == SituacaoAchado.Corrigir && a.Locais.Count > 0 && a.Locais.All(l => l.VistaId == "vTec" && string.IsNullOrEmpty(l.ElementoId))));
+
+var fFol9Ok = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida { VistaId = "vTerOk", Nome = "Térreo", TituloNaFolha = "Térreo", Tipo = TipoVistaLegal.Planta }
+        )
+    }
+};
+var achFol9Ok = AnaliseProjetoLegal.Executar(fFol9Ok, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-9");
+Certo("FOL-9 Ok: VistaId certo e ElementoId vazio",
+    achFol9Ok.Situacao == SituacaoAchado.Ok
+    && achFol9Ok.Locais.Count == 1
+    && achFol9Ok.Locais[0].VistaId == "vTerOk"
+    && string.IsNullOrEmpty(achFol9Ok.Locais[0].ElementoId));
+
+// VistaId em FOL-5, FOL-7, FOL-8, FOL-12, SIT-5 e ALT-2 (Ok, Corrigir, Conferir)
+var fVistasOk = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vSitOk", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+                Cotas = GrupoLido<CotaLida>.ComItens(
+                    new CotaLida { ElementoId = "cs1", ValorM = 15.00 },
+                    new CotaLida { ElementoId = "cs2", ValorM = 30.00 }),
+                Textos = GrupoLido<TextoLido>.ComItens(new TextoLido { ElementoId = "n1", Texto = "NORTE" }),
+                Vinculos = GrupoLido<VinculoLido>.ComItens(new VinculoLido { ElementoId = "dwg1", Nome = "topografia.dwg", Estado = EstadoVinculo.Carregado })
+            },
+            new VistaLida
+            {
+                VistaId = "vCorteOk", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte,
+                Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "ca1", ValorM = 6.50, EhCotaAltura = true })
+            },
+            new VistaLida
+            {
+                VistaId = "vPlantaOk", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Cotas = GrupoLido<CotaLida>.ComItens(
+                    new CotaLida { ElementoId = "cp1", ValorM = 15.00 },
+                    new CotaLida { ElementoId = "cp2", ValorM = 30.00 }),
+                Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "amb1", Nome = "Sala", AreaM2 = 20.0 }),
+                MarcasVista = GrupoLido<MarcaVistaLida>.ComItens(new MarcaVistaLida { ElementoId = "mc1", Nome = "Corte AA", FolhaDestino = "PL-001" })
+            }
+        )
+    }
+};
+var dadosAltOk = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa,
+    DataHoje = dadosOk.DataHoje,
+    DataProjeto = dadosOk.DataProjeto,
+    MedidasTerreno = new List<double> { 15.00, 30.00 },
+    Quadro = new QuadroLido
+    {
+        FoiLido = true, Presente = true, EhDoPlugin = true,
+        Linhas = new List<LinhaQuadroLida> { new LinhaQuadroLida { Chave = "altura.exist", Valor = "6,50 m" } }
+    }
+};
+var resOkVistas = AnaliseProjetoLegal.Executar(fVistasOk, dadosAltOk, pelotas, cfgPl).Achados;
+foreach (var id in new[] { "FOL-5", "FOL-7", "FOL-8", "FOL-12", "SIT-5", "ALT-2" })
+{
+    var achOk = resOkVistas.FirstOrDefault(x => x.RegraId == id && x.Situacao == SituacaoAchado.Ok);
+    Certo($"VistaId preenchido em Ok para {id}",
+        achOk != null && achOk.Locais.Count > 0 && achOk.Locais.All(l => !string.IsNullOrWhiteSpace(l.VistaId)));
+}
+
+var fVistasErr = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vSitErr", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+                Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cse1", ValorM = 10.00, ComTextoSubstituido = 1 }),
+                Vinculos = GrupoLido<VinculoLido>.ComItens(new VinculoLido { ElementoId = "dwgErr", Nome = "erro.dwg", Estado = EstadoVinculo.NaoEncontrado })
+            },
+            new VistaLida
+            {
+                VistaId = "vPlantaErr", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "ambErr", Nome = "Ambiente", AreaM2 = 0 }),
+                MarcasVista = GrupoLido<MarcaVistaLida>.ComItens(new MarcaVistaLida { ElementoId = "mcErr", Nome = "Corte AA", FolhaDestino = "PL-099" })
+            }
+        )
+    }
+};
+var resErrVistas = AnaliseProjetoLegal.Executar(fVistasErr, dadosAltOk, pelotas, cfgPl).Achados;
+Certo("VistaId preenchido em Corrigir para FOL-5, FOL-7, FOL-8, FOL-12 e SIT-5",
+    new[] { "FOL-5", "FOL-7", "FOL-8", "FOL-12", "SIT-5" }.All(id =>
+    {
+        var a = resErrVistas.FirstOrDefault(x => x.RegraId == id && x.Situacao == SituacaoAchado.Corrigir);
+        return a != null && a.Locais.Count > 0 && a.Locais.All(l => !string.IsNullOrWhiteSpace(l.VistaId));
+    }));
+
+var fVistasConf = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vSitConf", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+                Cotas = GrupoLido<CotaLida>.NaoLido("erro cotas"),
+                Vinculos = GrupoLido<VinculoLido>.ComItens(new VinculoLido { ElementoId = "dwgConf", Nome = "outro.dwg", Estado = EstadoVinculo.OutroEstado })
+            },
+            new VistaLida
+            {
+                VistaId = "vPlantaConf", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Ambientes = GrupoLido<AmbienteLido>.NaoLido("erro amb"),
+                MarcasVista = GrupoLido<MarcaVistaLida>.NaoLido("erro marcas")
+            },
+            new VistaLida
+            {
+                VistaId = "vCorteConf", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte,
+                Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cac1", ValorM = 7.20, EhCotaAltura = true })
+            }
+        )
+    }
+};
+var resConfVistas = AnaliseProjetoLegal.Executar(fVistasConf, dadosAltOk, pelotas, cfgPl).Achados;
+Certo("VistaId preenchido em Conferir para FOL-5, FOL-7, FOL-8, FOL-12, SIT-5 e ALT-2",
+    new[] { "FOL-5", "FOL-7", "FOL-8", "FOL-12", "SIT-5", "ALT-2" }.All(id =>
+    {
+        var a = resConfVistas.FirstOrDefault(x => x.RegraId == id && x.Situacao == SituacaoAchado.ConferirAMao);
+        return a != null && a.Locais.Count > 0 && a.Locais.All(l => !string.IsNullOrWhiteSpace(l.VistaId));
+    }));
+
+// SEL-1: cita nome do parâmetro sem expor o CPF/CNPJ
+var dadosCpfParam = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa,
+    DataHoje = dadosOk.DataHoje,
+    DataProjeto = dadosOk.DataProjeto,
+    Proprietarios = new List<string> { "Fulano Fictício" },
+    DocumentosProprietarios = new List<string> { "111.222.333-44" },
+    ParametrosProjeto = new List<ParametroInventario>
+    {
+        new ParametroInventario { Nome = "Número do projeto", Valor = "111.222.333-44" }
+    }
+};
+var fCpfParam = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Selos = GrupoLido<SeloLido>.ComItens(new SeloLido
+        {
+            ElementoId = "s1",
+            Parametros = new List<ParametroInventario>
+            {
+                new ParametroInventario { Nome = "Proprietário", Valor = "Fulano Fictício" }
+            }
+        })
+    }
+};
+var achCpfParam = AnaliseProjetoLegal.Executar(fCpfParam, dadosCpfParam, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SEL-1");
+Certo("SEL-1: cita o parâmetro onde o CPF/CNPJ foi achado e não expõe o número",
+    achCpfParam.Situacao == SituacaoAchado.Ok
+    && achCpfParam.Mensagem.Contains("Número do projeto")
+    && !achCpfParam.Mensagem.Contains("111.222.333-44")
+    && !achCpfParam.Mensagem.Contains("11122233344"));
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;
