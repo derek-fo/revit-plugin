@@ -90,7 +90,7 @@ Os artigos foram citados em pareceres. "CO" é o Código de Obras e "PD" o Plano
 | SEL-2 | Endereço e número iguais aos informados e iguais entre pranchas. Em unificação, todos os lotes | parecer | T | A |
 | PER-1 | Áreas permeáveis em planta, com m² de cada uma e tipo de revestimento | CO 21 | T | P |
 | PER-2 | Soma das áreas permeáveis das plantas (ambientes ou regiões, sem os marcados como não computáveis) igual à do quadro e, no mínimo, 20 % do terreno | CO 21 | T | A |
-| PER-3 | Vegetação com arborização indicada. Piso drenante: lembrar do laudo do fabricante | CO 21 | T | V |
+| PER-3 | Vegetação com arborização indicada | CO 21 | T | V |
 
 ### Prioridade média
 
@@ -133,7 +133,6 @@ Os artigos foram citados em pareceres. "CO" é o Código de Obras e "PD" o Plano
 | ACE-3 | Corredor de uso comum com mínimo de 1,20 m; 1,50 m livre em frente ao elevador | NBR 9050; parecer | M, N | P |
 | ACE-4 | Unidades PcD identificadas e com mobiliário | parecer | M | P |
 | SAN-1 | Número de sanitários | CO 223 | N | V |
-| SOM-1 | Lembrete: estudo de sombras | PD 123-A | conforme `pelotas.json` | V |
 
 ### Coerência das folhas (não vem de parecer; evita retrabalho)
 
@@ -151,17 +150,6 @@ Os artigos foram citados em pareceres. "CO" é o Código de Obras e "PD" o Plano
 | FOL-7 | Ambientes com nome e área nas plantas | A |
 | FOL-9 | Título de vista com nome interno do Revit (ex.: começa com "PL - N3 -") | A |
 | FOL-8 | Cota com valor digitado por cima ou texto vazio | A |
-
-### Lista de documentos (só lembrete, não olha as folhas)
-
-Mostrada numa aba separada, com caixas de marcar gravadas no projeto:
-
-- matrícula atualizada, com endereço atual averbado, e prova de propriedade ou contrato assinado pelo proprietário da matrícula, com autorização para construir;
-- identidade dos proprietários, procuração e, se for empresa, contrato social;
-- Certidão de Alinhamento Predial;
-- ART ou RRT assinada; PGRS assinado;
-- projetos estrutural, elétrico e hidrossanitário, com o comprovante do SANEP;
-- quando couber: laudo de paredes com ART, licença ambiental, COMAER e unificação dos lotes.
 
 ---
 

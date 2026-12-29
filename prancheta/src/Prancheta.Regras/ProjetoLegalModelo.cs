@@ -76,6 +76,7 @@ namespace Prancheta.Regras
     {
         public string ElementoId { get; set; } = "";
         public string Texto { get; set; } = "";
+        public bool DentroDeGaragem { get; set; }
         public PontoMm PosicaoMm { get; set; }
     }
 
@@ -205,6 +206,7 @@ namespace Prancheta.Regras
         public bool MostrarTituloNaFolha { get; set; } = true;
         public GrupoLido<AreaPermeavelElementoLido> PermeavelPisosERegioes { get; set; } = new GrupoLido<AreaPermeavelElementoLido>();
         public GrupoLido<TextoLido> Textos { get; set; } = new GrupoLido<TextoLido>();
+        public GrupoLido<TextoLido> Anotacoes { get; set; } = new GrupoLido<TextoLido>();
         public GrupoLido<CotaLida> Cotas { get; set; } = new GrupoLido<CotaLida>();
         public GrupoLido<AmbienteLido> Ambientes { get; set; } = new GrupoLido<AmbienteLido>();
         public GrupoLido<EsquadriaLida> Portas { get; set; } = new GrupoLido<EsquadriaLida>();
@@ -304,6 +306,7 @@ namespace Prancheta.Regras
         public double Percentual { get; set; } = 0.01;
         public double EscadaPorDegrauM { get; set; } = 0.001;
         public int DiasDataMuitoAnterior { get; set; } = 365;
+        public double DistanciaCotaProximaM { get; set; } = 5.0;
     }
 
     public class LimitesEscadaProjetoLegal

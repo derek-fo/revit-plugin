@@ -145,7 +145,7 @@ namespace Prancheta.Revit
             });
 
             // Elementos diretamente na folha
-            folha.TextosNaFolha = LerGrupo(() => LerTextos(doc, sheet.Id));
+            folha.TextosNaFolha = LerGrupo(() => LerTextos(doc, sheet.Id, verificarGaragem: false));
             folha.CotasNaFolha = LerCotas(doc, sheet.Id, TipoVistaLegal.Outro);
             folha.VinculosNaFolha = LerGrupo(() => LerVinculos(doc, sheet.Id));
 
@@ -193,7 +193,8 @@ namespace Prancheta.Revit
                 MostrarTituloNaFolha = ViewportMostraTitulo(doc, vp, qtdVpsNaFolha)
             };
 
-            vista.Textos = LerGrupo(() => LerTextos(doc, view.Id));
+            vista.Textos = LerGrupo(() => LerTextos(doc, view.Id, ehPlanta));
+            vista.Anotacoes = LerGrupo(() => LerAnotacoes(doc, view.Id, ehPlanta));
             vista.Cotas = LerCotas(doc, view.Id, tipoVista);
 
             if (ehPlanta)
@@ -250,29 +251,75 @@ namespace Prancheta.Revit
             catch { return true; }
         }
 
-        private static List<TextoLido> LerTextos(Document doc, ElementId vistaId)
+        private static List<(string Id, Room Quarto, double MidZ)> ColetarGaragens(Document doc, ElementId vistaId)
         {
-            var lista = new FilteredElementCollector(doc, vistaId)
+            var garagens = new List<(string Id, Room Quarto, double MidZ)>();
+            foreach (var room in new FilteredElementCollector(doc, vistaId).OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType().OfType<Room>())
+            {
+                if (room.Area <= 0) continue;
+                var nomeNorm = AnaliseProjetoLegal.NormalizarTexto(room.Name ?? "");
+                if (!nomeNorm.Contains("garagem") && !nomeNorm.Contains("estacionamento")) continue;
+                var bb = room.get_BoundingBox(null);
+                var midZ = bb != null ? (bb.Min.Z + bb.Max.Z) * 0.5 : ((room.Location as LocationPoint)?.Point.Z ?? 0);
+                garagens.Add((room.Id.ToString(), room, midZ));
+            }
+            return garagens;
+        }
+
+        private static bool PontoEmGaragem(XYZ p, List<(string Id, Room Quarto, double MidZ)> garagens)
+        {
+            if (p == null || garagens == null || garagens.Count == 0) return false;
+            foreach (var (_, quarto, midZ) in garagens)
+            {
+                try
+                {
+                    if (quarto.IsPointInRoom(new XYZ(p.X, p.Y, midZ)))
+                        return true;
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        private static List<TextoLido> LerTextos(Document doc, ElementId vistaId, bool verificarGaragem)
+        {
+            var garagens = verificarGaragem ? ColetarGaragens(doc, vistaId) : null;
+            return new FilteredElementCollector(doc, vistaId)
                 .OfClass(typeof(TextNote))
                 .Cast<TextNote>()
-                .Select(t => new TextoLido
+                .Select(t =>
                 {
-                    ElementoId = t.Id.ToString(),
-                    Texto = t.Text ?? "",
-                    PosicaoMm = PontoMm(t.Coord)
+                    XYZ pos = null;
+                    try { pos = t.Coord; } catch { }
+                    return new TextoLido
+                    {
+                        ElementoId = t.Id.ToString(),
+                        Texto = t.Text ?? "",
+                        DentroDeGaragem = PontoEmGaragem(pos, garagens),
+                        PosicaoMm = PontoMm(pos)
+                    };
                 })
                 .ToList();
+        }
+
+        private static List<TextoLido> LerAnotacoes(Document doc, ElementId vistaId, bool verificarGaragem)
+        {
+            var garagens = verificarGaragem ? ColetarGaragens(doc, vistaId) : null;
+            var lista = new List<TextoLido>();
 
             foreach (var tag in new FilteredElementCollector(doc, vistaId).OfClass(typeof(IndependentTag)).Cast<IndependentTag>())
             {
                 if (!tag.HasTagText()) continue;
                 var txt = (tag.TagText ?? "").Trim();
                 if (txt.Length == 0) continue;
+                XYZ pos = null;
+                try { pos = tag.TagHeadPosition; } catch { }
                 lista.Add(new TextoLido
                 {
                     ElementoId = tag.Id.ToString(),
                     Texto = txt,
-                    PosicaoMm = TentarPontoMm(() => tag.TagHeadPosition)
+                    DentroDeGaragem = PontoEmGaragem(pos, garagens),
+                    PosicaoMm = PontoMm(pos)
                 });
             }
 
@@ -290,11 +337,14 @@ namespace Prancheta.Revit
                 }
                 var txt = string.Join(" ", partes.Distinct(StringComparer.OrdinalIgnoreCase));
                 if (string.IsNullOrWhiteSpace(txt)) continue;
+                XYZ pos = null;
+                try { pos = (sym.Location as LocationPoint)?.Point; } catch { }
                 lista.Add(new TextoLido
                 {
                     ElementoId = sym.Id.ToString(),
                     Texto = txt,
-                    PosicaoMm = TentarPontoMm(() => (sym.Location as LocationPoint)?.Point)
+                    DentroDeGaragem = PontoEmGaragem(pos, garagens),
+                    PosicaoMm = PontoMm(pos)
                 });
             }
 

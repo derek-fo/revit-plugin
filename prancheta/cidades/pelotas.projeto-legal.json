@@ -5,7 +5,8 @@
     "areaM2": 0.01,
     "percentual": 0.01,
     "escadaPorDegrauM": 0.001,
-    "diasDataMuitoAnterior": 365
+    "diasDataMuitoAnterior": 365,
+    "distanciaCotaProximaM": 5.0
   },
   "escada": {
     "espelhoMaximoM": 0.18,
@@ -292,14 +293,14 @@
     },
     {
       "id": "PER-3",
-      "titulo": "Vegetação, arborização e piso drenante",
+      "titulo": "Vegetação e arborização",
       "prioridade": "Media",
       "tipos": ["T"],
       "modo": "V",
       "artigo": "CO 21",
       "conferidoNaLei": false,
-      "termosBusca": ["arborizacao", "arvore", "vegetacao", "piso drenante", "drenante", "pisograma"],
-      "mensagem": "Vegetação com arborização indicada; se houver piso drenante, lembrar do laudo do fabricante."
+      "termosBusca": ["arborizacao", "arvore", "vegetacao"],
+      "mensagem": "Vegetação com arborização indicada."
     },
     {
       "id": "REC-4",

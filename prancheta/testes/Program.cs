@@ -2770,8 +2770,122 @@ var fNivSemValor = new List<FolhaLida>
 };
 var achNivSemVal = AnaliseProjetoLegal.Executar(fNivSemValor, dadosDoProjetoOk, pelotas, cfgPl).Achados
     .Where(a => a.RegraId == "NIV-1").ToList();
-Certo("NIV-1: marca sem valor legível com texto de nível não dá Corrigir nem compara texto com corte",
-    achNivSemVal.Count == 1 && achNivSemVal[0].Situacao == SituacaoAchado.Ok);
+Certo("NIV-1: marca sem valor legível dá ConferirAMao (não OK) e não compara texto com corte",
+    achNivSemVal.Count == 1 && achNivSemVal[0].Situacao == SituacaoAchado.ConferirAMao && achNivSemVal[0].Mensagem.Contains("não foi possível comparar"));
+
+// --- Correções adicionais do Passo 1B (itens 1 a 5) ---
+// PAS-5 sem posição não relaciona a cota 0,60 m
+var fPas5SemPos = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vPasSP", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+            Textos = GrupoLido<TextoLido>.ComItens(new TextoLido { ElementoId = "tpSP", Texto = "Piso tátil direcional", PosicaoMm = null }),
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cpSP", ValorM = 0.60, PosicaoMm = null })
+        })
+    }
+};
+var achPas5SemPos = AnaliseProjetoLegal.Executar(fPas5SemPos, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PAS-5");
+Certo("PAS-5: sem posição diz que não foi possível relacionar a cota de 0,60 m",
+    achPas5SemPos.Situacao == SituacaoAchado.ConferirAMao && achPas5SemPos.Mensagem.Contains("não foi possível relacionar"));
+
+// VAG-2: WC PcD e unidade PcD não contam como vaga; PcD dentro de garagem conta
+var fVag2Falso = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vVagFalso", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Ambientes = GrupoLido<AmbienteLido>.ComItens(
+                new AmbienteLido { ElementoId = "wcF", Nome = "WC PcD", AreaM2 = 3.2 },
+                new AmbienteLido { ElementoId = "uhF", Nome = "Unidade PcD", AreaM2 = 45.0 })
+        })
+    }
+};
+var achVag2Falso = AnaliseProjetoLegal.Executar(fVag2Falso, new DadosProjetoLegal { TipoProjeto = TipoProjetoLegal.Multifamiliar, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026" }, pelotas, cfgPl).Achados.Single(a => a.RegraId == "VAG-2");
+Certo("VAG-2: WC PcD e unidade PcD não são contados como vaga",
+    achVag2Falso.Situacao == SituacaoAchado.ConferirAMao && achVag2Falso.Mensagem.Contains("indicação da vaga PcD"));
+
+var fVag2Garagem = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vVagGar", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Anotacoes = GrupoLido<TextoLido>.ComItens(
+                new TextoLido { ElementoId = "anVag", Texto = "PcD", DentroDeGaragem = true, PosicaoMm = new PontoMm { X = 100, Y = 100 } })
+        })
+    }
+};
+var achVag2Gar = AnaliseProjetoLegal.Executar(fVag2Garagem, new DadosProjetoLegal { TipoProjeto = TipoProjetoLegal.Multifamiliar, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026" }, pelotas, cfgPl).Achados.Single(a => a.RegraId == "VAG-2");
+Certo("VAG-2: PcD em anotação dentro de garagem conta como vaga encontrada",
+    achVag2Gar.Mensagem.Contains("Encontrado: vaga PcD") && achVag2Gar.Mensagem.Contains("faixa de transição"));
+
+// NIV-1: falsos positivos ("Sala - 12,50 m²", "8,33%"), símbolo de nível, e sem corte
+var fNivFalso = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vNivF", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Textos = GrupoLido<TextoLido>.ComItens(
+                new TextoLido { ElementoId = "tf1", Texto = "Sala - 12,50 m²" },
+                new TextoLido { ElementoId = "tf2", Texto = "Rampa -8,33%" })
+        })
+    }
+};
+var achNivFalso = AnaliseProjetoLegal.Executar(fNivFalso, dadosDoProjetoOk, pelotas, cfgPl).Achados.Where(a => a.RegraId == "NIV-1").ToList();
+Certo("NIV-1: área e inclinação em % não contam como nível (gera Corrigir) e sem corte gera ConferirAMao",
+    achNivFalso.Any(a => a.Situacao == SituacaoAchado.Corrigir)
+    && achNivFalso.Any(a => a.Situacao == SituacaoAchado.ConferirAMao && a.Mensagem.Contains("Nenhum corte")));
+
+var fNivSimbolo = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vNivSym", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Anotacoes = GrupoLido<TextoLido>.ComItens(new TextoLido { ElementoId = "symN", Texto = "Símbolo de Nível" })
+            },
+            new VistaLida
+            {
+                VistaId = "vCortSym", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte,
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "scSym", ValorM = 0.00, EhSpotElevation = true })
+            })
+    }
+};
+var achNivSimbolo = AnaliseProjetoLegal.Executar(fNivSimbolo, dadosDoProjetoOk, pelotas, cfgPl).Achados.Where(a => a.RegraId == "NIV-1").ToList();
+Certo("NIV-1: símbolo de nível em Anotacoes dá ConferirAMao (não Corrigir)",
+    achNivSimbolo.Count == 1 && achNivSimbolo[0].Situacao == SituacaoAchado.ConferirAMao && !achNivSimbolo.Any(a => a.Situacao == SituacaoAchado.Corrigir));
+
+// Regra antiga (FOL-11) não muda resultado com texto em Anotacoes
+var fAnotIsolada = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", DataEmissao = "15/12/2026",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vIso", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Anotacoes = GrupoLido<TextoLido>.ComItens(new TextoLido { ElementoId = "anPad", Texto = "insira aqui" })
+        })
+    }
+};
+Certo("Anotacoes isoladas não afetam FOL-11",
+    AnaliseProjetoLegal.Executar(fAnotIsolada, dadosDoProjetoOk, pelotas, cfgPl).Achados
+        .Single(a => a.RegraId == "FOL-11").Situacao == SituacaoAchado.Ok);
 
 // 2. ESC-2 (M): área de resgate com cota próxima, sem cota próxima, sem indicação, não lido e Casa (não se aplica)
 var dadosMulti1B = new DadosProjetoLegal { TipoProjeto = TipoProjetoLegal.Multifamiliar, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026" };
@@ -2788,8 +2902,8 @@ var fEsc2Ok = new List<FolhaLida>
         })
     }
 };
-Certo("ESC-2: área de resgate com cota próxima em Multifamiliar dá Ok",
-    AnaliseProjetoLegal.Executar(fEsc2Ok, dadosMulti1B, pelotas, cfgPl).Achados.Single(a => a.RegraId == "ESC-2").Situacao == SituacaoAchado.Ok);
+Certo("ESC-2: área de resgate com cota próxima em Multifamiliar dá ConferirAMao (nunca OK)",
+    AnaliseProjetoLegal.Executar(fEsc2Ok, dadosMulti1B, pelotas, cfgPl).Achados.Single(a => a.RegraId == "ESC-2").Situacao == SituacaoAchado.ConferirAMao);
 
 var fEsc2SemCota = new List<FolhaLida>
 {
@@ -2806,7 +2920,7 @@ var fEsc2SemCota = new List<FolhaLida>
 };
 var achEsc2SemCota = AnaliseProjetoLegal.Executar(fEsc2SemCota, dadosMulti1B, pelotas, cfgPl).Achados.Single(a => a.RegraId == "ESC-2");
 Certo("ESC-2: indicação sem cota próxima dá ConferirAMao dizendo que falta a cota",
-    achEsc2SemCota.Situacao == SituacaoAchado.ConferirAMao && achEsc2SemCota.Mensagem.Contains("falta a cota"));
+    achEsc2SemCota.Situacao == SituacaoAchado.ConferirAMao && achEsc2SemCota.Mensagem.Contains("Falta: cota próxima"));
 Certo("ESC-2: não se aplica em Casa",
     !AnaliseProjetoLegal.Executar(fEsc2Ok, dadosDoProjetoOk, pelotas, cfgPl).Achados.Any(a => a.RegraId == "ESC-2"));
 Certo("ESC-2: grupo não lido dá ConferirAMao",
@@ -2821,14 +2935,14 @@ var fPas5Ok = new List<FolhaLida>
         Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
         {
             VistaId = "vPas5", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
-            Textos = GrupoLido<TextoLido>.ComItens(new TextoLido { ElementoId = "tp1", Texto = "Piso tátil direcional" }),
-            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cp1", ValorM = 0.60 })
+            Textos = GrupoLido<TextoLido>.ComItens(new TextoLido { ElementoId = "tp1", Texto = "Piso tátil direcional", PosicaoMm = new PontoMm { X = 1000, Y = 1000 } }),
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cp1", ValorM = 0.60, PosicaoMm = new PontoMm { X = 1500, Y = 1000 } })
         })
     }
 };
 var achPas5Ok = AnaliseProjetoLegal.Executar(fPas5Ok, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PAS-5");
-Certo("PAS-5: piso tátil e cota 0,60 m dão Ok com lembrete dos lindeiros",
-    achPas5Ok.Situacao == SituacaoAchado.Ok && achPas5Ok.Mensagem.Contains("lindeiros"));
+Certo("PAS-5: piso tátil e cota 0,60 m próxima dão ConferirAMao (nunca OK) com lembrete dos lindeiros",
+    achPas5Ok.Situacao == SituacaoAchado.ConferirAMao && achPas5Ok.Mensagem.Contains("Encontrado:") && achPas5Ok.Mensagem.Contains("lindeiros"));
 
 var fPas5Falta = new List<FolhaLida>
 {
@@ -2856,14 +2970,15 @@ var fVag2Ok = new List<FolhaLida>
         {
             VistaId = "vVag", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
             Textos = GrupoLido<TextoLido>.ComItens(
-                new TextoLido { ElementoId = "tv1", Texto = "Vaga PNE" },
-                new TextoLido { ElementoId = "tv2", Texto = "Faixa de transição" }),
-            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cv1", ValorM = 2.50 })
+                new TextoLido { ElementoId = "tv1", Texto = "Vaga PNE", PosicaoMm = new PontoMm { X = 1000, Y = 1000 } },
+                new TextoLido { ElementoId = "tv2", Texto = "Faixa de transição", PosicaoMm = new PontoMm { X = 1200, Y = 1000 } }),
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cv1", ValorM = 2.50, PosicaoMm = new PontoMm { X = 1400, Y = 1000 } })
         })
     }
 };
-Certo("VAG-2: vaga PNE (sinônimo de PcD), faixa e dimensão dão Ok em Multifamiliar",
-    AnaliseProjetoLegal.Executar(fVag2Ok, dadosMulti1B, pelotas, cfgPl).Achados.Single(a => a.RegraId == "VAG-2").Situacao == SituacaoAchado.Ok);
+var achVag2Ok = AnaliseProjetoLegal.Executar(fVag2Ok, dadosMulti1B, pelotas, cfgPl).Achados.Single(a => a.RegraId == "VAG-2");
+Certo("VAG-2: vaga PNE, faixa e dimensão próxima dão ConferirAMao (nunca OK) separando encontrado",
+    achVag2Ok.Situacao == SituacaoAchado.ConferirAMao && achVag2Ok.Mensagem.Contains("Encontrado: vaga PcD, faixa de transição, dimensões"));
 
 var fVag2Falta = new List<FolhaLida>
 {
@@ -2901,8 +3016,8 @@ var fPer3Dren = new List<FolhaLida>
     }
 };
 var achPer3Dren = AnaliseProjetoLegal.Executar(fPer3Dren, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PER-3");
-Certo("PER-3: sempre ConferirAMao e lembra laudo do fabricante quando há piso drenante",
-    achPer3Dren.Situacao == SituacaoAchado.ConferirAMao && achPer3Dren.Mensagem.Contains("laudo do fabricante"));
+Certo("PER-3: sempre ConferirAMao apenas para vegetação/arborização e sem lembrete de laudo",
+    achPer3Dren.Situacao == SituacaoAchado.ConferirAMao && !achPer3Dren.Mensagem.Contains("laudo do fabricante"));
 
 // 6. REC-4: sempre ConferirAMao (10 m, 13 m e sem estudo)
 var dadosRec10 = new DadosProjetoLegal { TipoProjeto = TipoProjetoLegal.Casa, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026", AlturaEstudoGravadoM = 10.0 };
