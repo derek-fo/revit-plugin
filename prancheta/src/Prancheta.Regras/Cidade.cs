@@ -116,7 +116,10 @@ namespace Prancheta.Regras
         public static List<Cidade> LerPasta(string pasta)
         {
             var cidades = new List<Cidade>();
-            foreach (var arquivo in Directory.GetFiles(pasta, "*.json").Where(a => !a.EndsWith(".mapa.json", StringComparison.OrdinalIgnoreCase)).OrderBy(a => a, StringComparer.Ordinal))
+            foreach (var arquivo in Directory.GetFiles(pasta, "*.json")
+                .Where(a => !a.EndsWith(".mapa.json", StringComparison.OrdinalIgnoreCase)
+                    && !a.EndsWith(".projeto-legal.json", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(a => a, StringComparer.Ordinal))
             {
                 try { cidades.Add(Ler(File.ReadAllText(arquivo))); }
                 catch (Exception e) { throw new InvalidDataException($"Erro no arquivo {Path.GetFileName(arquivo)}: {e.Message}", e); }

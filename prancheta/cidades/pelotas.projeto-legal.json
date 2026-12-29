@@ -1,0 +1,244 @@
+{
+  "cidadeId": "pelotas",
+  "tolerancias": {
+    "distanciaM": 0.01,
+    "areaM2": 0.01,
+    "percentual": 0.01,
+    "escadaPorDegrauM": 0.001
+  },
+  "sinonimos": {
+    "passeio": ["calcada"],
+    "pcd": ["pne"],
+    "permeavel": ["vegetacao", "jardim", "grama", "area verde"]
+  },
+  "termosModeloPadrao": [
+    "insira aqui",
+    "digite aqui",
+    "texto de exemplo",
+    "lorem ipsum",
+    "xx/xx/xxxx",
+    "00/00/0000"
+  ],
+  "regras": [
+    {
+      "id": "SEL-1",
+      "titulo": "Selo com nome e CPF/CNPJ dos proprietários",
+      "prioridade": "Alta",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["proprietario", "cpf", "cnpj"],
+      "mensagem": "Selo de todas as pranchas com nome e CPF ou CNPJ de todos os proprietários."
+    },
+    {
+      "id": "SEL-2",
+      "titulo": "Endereço e número no selo",
+      "prioridade": "Alta",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["endereco", "logradouro", "numero"],
+      "mensagem": "Endereço e número iguais aos informados e iguais entre pranchas."
+    },
+    {
+      "id": "SIT-5",
+      "titulo": "Cotas do terreno entre situação, localização e plantas",
+      "prioridade": "Alta",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["situacao", "localizacao", "terreno"],
+      "mensagem": "Cotas do terreno na situação iguais às da localização e das plantas."
+    },
+    {
+      "id": "PER-2",
+      "titulo": "Área permeável nas plantas igual ao quadro e ao mínimo",
+      "prioridade": "Alta",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "CO 21",
+      "conferidoNaLei": false,
+      "termosBusca": ["permeavel", "vegetacao", "nao computavel"],
+      "mensagem": "Soma das áreas permeáveis das plantas igual à do quadro e dentro do mínimo legal."
+    },
+    {
+      "id": "QUA-1",
+      "titulo": "Quadro de áreas: somas, TO e índice",
+      "prioridade": "Media",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["quadro de areas"],
+      "mensagem": "Quadro de áreas presente; somas, taxa de ocupação e índices fecham."
+    },
+    {
+      "id": "QUA-5",
+      "titulo": "Limites do quadro coerentes em % e m²",
+      "prioridade": "Media",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["maxima", "minimo"],
+      "mensagem": "Limites do quadro coerentes: o valor em m² corresponde ao percentual sobre o terreno."
+    },
+    {
+      "id": "ESQ-1",
+      "titulo": "Dimensões das portas e janelas na planta",
+      "prioridade": "Media",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["porta", "janela"],
+      "mensagem": "Todas as portas e janelas com dimensões na planta."
+    },
+    {
+      "id": "ESQ-3",
+      "titulo": "Código de esquadria único por medida",
+      "prioridade": "Media",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "coerência",
+      "conferidoNaLei": false,
+      "termosBusca": [],
+      "mensagem": "O mesmo código não pode identificar esquadrias de medidas diferentes."
+    },
+    {
+      "id": "ALT-2",
+      "titulo": "Altura do quadro igual à cotada nos cortes",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "P",
+      "artigo": "parecer; CO 17 a 20",
+      "conferidoNaLei": false,
+      "termosBusca": ["altura", "platibanda", "cumeeira"],
+      "mensagem": "Altura do quadro igual à cotada nos cortes (o telhado pode não contar)."
+    },
+    {
+      "id": "ESC-1",
+      "titulo": "Escada: degraus × altura igual ao desnível",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "CO 140 e 141",
+      "conferidoNaLei": false,
+      "termosBusca": ["escada"],
+      "mensagem": "Escada cotada; degraus × altura igual ao desnível entre pisos."
+    },
+    {
+      "id": "FOL-1",
+      "titulo": "Numeração sequencial das folhas PL- e total",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "coerência",
+      "conferidoNaLei": false,
+      "termosBusca": [],
+      "mensagem": "Numeração sem falha ou repetição e total correto, se o selo tiver total."
+    },
+    {
+      "id": "FOL-2",
+      "titulo": "Data e revisão iguais em todas as folhas PL-",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "coerência",
+      "conferidoNaLei": false,
+      "termosBusca": [],
+      "mensagem": "Data e revisão iguais em todas as folhas PL-."
+    },
+    {
+      "id": "FOL-4",
+      "titulo": "Escala escrita no selo igual à das vistas",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "coerência",
+      "conferidoNaLei": false,
+      "termosBusca": ["indicada"],
+      "mensagem": "Escala escrita igual à da vista; várias escalas devem indicar 'indicada'."
+    },
+    {
+      "id": "FOL-5",
+      "titulo": "Marcas de corte apontam para folha válida",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "coerência",
+      "conferidoNaLei": false,
+      "termosBusca": [],
+      "mensagem": "Marcas de corte apontam para uma folha que existe e contém o corte."
+    },
+    {
+      "id": "FOL-7",
+      "titulo": "Ambientes com nome e área nas plantas",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "coerência",
+      "conferidoNaLei": false,
+      "termosBusca": [],
+      "mensagem": "Ambientes com nome e área nas plantas."
+    },
+    {
+      "id": "FOL-8",
+      "titulo": "Cotas sem texto substituído ou vazio",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "coerência",
+      "conferidoNaLei": false,
+      "termosBusca": [],
+      "mensagem": "Cota com valor digitado por cima ou texto vazio."
+    },
+    {
+      "id": "FOL-9",
+      "titulo": "Título de vista sem nome interno do Revit",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "coerência",
+      "conferidoNaLei": false,
+      "termosBusca": [],
+      "mensagem": "Título de vista não deve usar nome interno do Revit."
+    },
+    {
+      "id": "FOL-10",
+      "titulo": "Datas de emissão e revisão consistentes",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "coerência",
+      "conferidoNaLei": false,
+      "termosBusca": [],
+      "mensagem": "Data de revisão ou de emissão no futuro, ou anterior à da revisão que ela sucede."
+    },
+    {
+      "id": "FOL-11",
+      "titulo": "Campos sem valor padrão do modelo",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "coerência",
+      "conferidoNaLei": false,
+      "termosBusca": [],
+      "mensagem": "Campo com valor padrão do modelo (data antiga ou texto 'insira aqui')."
+    },
+    {
+      "id": "FOL-12",
+      "titulo": "Vínculos DWG, imagens e PDFs encontrados",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "coerência",
+      "conferidoNaLei": false,
+      "termosBusca": [],
+      "mensagem": "Vínculo DWG, imagem ou PDF não encontrado em vista da folha."
+    }
+  ]
+}

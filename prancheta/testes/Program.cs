@@ -1435,5 +1435,200 @@ var esqNenhum = MedicaoProjeto.EscolherEsquemaArea(new[] { ("Outro esquema", tru
 Certo("esquema: nenhum retorna nulo sem aviso",
     esqNenhum.Nome == null && esqNenhum.Aviso == null);
 
+Console.WriteLine("\nProjeto Legal Passo 1A: motor de regras");
+var cfgPl = ConfigProjetoLegal.LerPasta(Path.Combine(AppContext.BaseDirectory, "cidades"), "pelotas");
+Certo("configuração pelotas.projeto-legal.json carrega as 20 regras do 1A", cfgPl.Regras.Count == 20);
+Igual("número brasileiro 1.234,56 m²", 1234.56, AnaliseProjetoLegal.ExtrairPrimeiroNumeroBr("1.234,56 m²") ?? 0, 0.001);
+
+FolhaLida CriarFolhaOk(string num, string escala, VistaLida[] vistas, string rev = "01", string data = "10/12/2026") => new FolhaLida
+{
+    Numero = num,
+    Nome = "Folha " + num,
+    EscalaFolha = escala,
+    DataEmissao = data,
+    RevisaoAtual = rev,
+    Revisoes = new List<RevisaoLida> { new RevisaoLida { Sequencia = 1, Numero = rev, Data = data } },
+    Selos = GrupoLido<SeloLido>.ComItens(new SeloLido
+    {
+        Parametros = new List<ParametroInventario>
+        {
+            new ParametroInventario { Nome = "Proprietário", Valor = "Fulano Fictício" },
+            new ParametroInventario { Nome = "CPF", Valor = "111.222.333-44" },
+            new ParametroInventario { Nome = "Endereço", Valor = "Rua Modelo, 100" }
+        }
+    }),
+    Vistas = GrupoLido<VistaLida>.ComItens(vistas)
+};
+
+var folhasOk = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:100", new[]
+    {
+        new VistaLida
+        {
+            Nome = "Situação", TituloNaFolha = "Planta de Situação", Tipo = TipoVistaLegal.Situacao, Escala = 100,
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { EhCotaTerreno = true, ValorM = 15.00 }, new CotaLida { EhCotaTerreno = true, ValorM = 30.00 }),
+            Vinculos = GrupoLido<VinculoLido>.ComItens(new VinculoLido { Tipo = "DWG", Nome = "base.dwg", NaoEncontrado = false })
+        }
+    }),
+    CriarFolhaOk("PL-002", "Como indicada", new[]
+    {
+        new VistaLida
+        {
+            Nome = "Localização", TituloNaFolha = "Localização", Tipo = TipoVistaLegal.Localizacao, Escala = 200,
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { EhCotaTerreno = true, ValorM = 15.00 }, new CotaLida { EhCotaTerreno = true, ValorM = 30.00 })
+        },
+        new VistaLida
+        {
+            Nome = "Térreo", TituloNaFolha = "Planta Baixa Térreo", Tipo = TipoVistaLegal.Planta, Escala = 50,
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { EhCotaTerreno = true, ValorM = 15.00 }, new CotaLida { EhCotaTerreno = true, ValorM = 30.00 }),
+            Ambientes = GrupoLido<AmbienteLido>.ComItens(
+                new AmbienteLido { Nome = "Sala", AreaM2 = 30.00 },
+                new AmbienteLido { Nome = "Jardim permeável", AreaM2 = 95.00, EhPermeavel = true }),
+            Portas = GrupoLido<EsquadriaLida>.ComItens(
+                new EsquadriaLida { Codigo = "P01", LarguraM = 0.80, AlturaM = 2.10, TemDimensoes = true },
+                new EsquadriaLida { Codigo = "P01", LarguraM = 0.80, AlturaM = 2.10, TemDimensoes = true }),
+            Janelas = GrupoLido<EsquadriaLida>.ComItens(
+                new EsquadriaLida { Codigo = "J01", LarguraM = 1.80, AlturaM = 1.40, PeitorilM = 0.90, TemDimensoes = true }),
+            Escadas = GrupoLido<EscadaLida>.ComItens(
+                new EscadaLida { NumeroDegraus = 15, AlturaDegrauM = 0.19, PisoM = 0.24, DesnivelM = 2.85 }),
+            MarcasVista = GrupoLido<MarcaVistaLida>.ComItens(
+                new MarcaVistaLida { Nome = "Corte AA", FolhaDestino = "PL-003" })
+        }
+    }),
+    CriarFolhaOk("PL-003", "1:50", new[]
+    {
+        new VistaLida
+        {
+            Nome = "Corte AA", TituloNaFolha = "Corte AA", Tipo = TipoVistaLegal.Corte, Escala = 50,
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { EhCotaAltura = true, ValorM = 6.20 })
+        }
+    })
+};
+
+var dadosOk = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa,
+    DataHoje = new DateTime(2026, 12, 29),
+    DataProjeto = new DateTime(2026, 12, 01),
+    Proprietarios = new List<string> { "Fulano Fictício" },
+    DocumentosProprietarios = new List<string> { "111.222.333-44" },
+    Endereco = "Rua Modelo",
+    NumeroEndereco = "100",
+    Quadro = new QuadroLido
+    {
+        FoiLido = true, Presente = true, EhDoPlugin = true,
+        Linhas = new List<LinhaQuadroLida>
+        {
+            new LinhaQuadroLida { Chave = "terreno.area", Valor = "450,00 m²" },
+            new LinhaQuadroLida { Chave = "projecao.area", Valor = "180,00 m²" },
+            new LinhaQuadroLida { Chave = "areas.pav.terreo", Valor = "180,00 m²" },
+            new LinhaQuadroLida { Chave = "areas.pav.sup", Valor = "120,00 m²" },
+            new LinhaQuadroLida { Chave = "areas.total", Valor = "300,00 m²" },
+            new LinhaQuadroLida { Chave = "indices.to.max", Valor = "70,00 % (315,00 m²)" },
+            new LinhaQuadroLida { Chave = "indices.to.exist", Valor = "40,00 % (180,00 m²)" },
+            new LinhaQuadroLida { Chave = "indices.ia", Valor = "0,67" },
+            new LinhaQuadroLida { Chave = "indices.perm.min", Valor = "20,00 % (90,00 m²)" },
+            new LinhaQuadroLida { Chave = "indices.perm.exist", Valor = "21,11 % (95,00 m²)" },
+            new LinhaQuadroLida { Chave = "altura.exist", Valor = "6,20 m" }
+        }
+    }
+};
+
+var resOk = AnaliseProjetoLegal.Executar(folhasOk, dadosOk, pelotas, cfgPl);
+Certo("Passo 1A: caso completo dá OK nas 20 regras (ESC-1 casa não reprova medida de degrau, ESQ-3 código repetido igual é OK)",
+    resOk.Achados.Count == 20 && resOk.TotalOk == 20 && resOk.TotalCorrigir == 0 && resOk.TotalConferir == 0);
+Certo("SEL-1 e SEL-2 OK trazem observação 'confirme se aparece no selo'",
+    resOk.Achados.Single(a => a.RegraId == "SEL-1").Mensagem.Contains("confirme se aparece no selo")
+    && resOk.Achados.Single(a => a.RegraId == "SEL-2").Mensagem.Contains("confirme se aparece no selo"));
+
+// Sem dados: nenhuma regra pode dar OK
+var resSemDados = AnaliseProjetoLegal.Executar(new List<FolhaLida>(), new DadosProjetoLegal { DataHoje = new DateTime(2026, 12, 29) }, pelotas, cfgPl);
+Certo("Passo 1A: sem dados nenhuma regra dá OK", resSemDados.TotalOk == 0 && resSemDados.TotalConferir == 20);
+
+// Quadro antigo (textos soltos): QUA-1, QUA-5, PER-2 e ALT-2 viram Conferir à mão, nunca OK
+var dadosQuadroAntigo = new DadosProjetoLegal
+{
+    DataHoje = new DateTime(2026, 12, 29),
+    Quadro = new QuadroLido { FoiLido = true, Presente = true, EhDoPlugin = false, QuadroAntigoTextosSoltos = true }
+};
+var resQuadroAntigo = AnaliseProjetoLegal.Executar(folhasOk, dadosQuadroAntigo, pelotas, cfgPl);
+Certo("quadro antigo em textos soltos deixa QUA-1, QUA-5, PER-2 e ALT-2 como ConferirAMao",
+    new[] { "QUA-1", "QUA-5", "PER-2", "ALT-2" }.All(id => resQuadroAntigo.Achados.Single(a => a.RegraId == id).Situacao == SituacaoAchado.ConferirAMao));
+
+// Casos de erro específicos
+var dadosErroQuadro = new DadosProjetoLegal
+{
+    DataHoje = new DateTime(2026, 12, 29),
+    Proprietarios = new List<string> { "Outro Dono" },
+    DocumentosProprietarios = new List<string> { "999.888.777-66" },
+    Endereco = "Rua Diferente",
+    NumeroEndereco = "200",
+    Quadro = new QuadroLido
+    {
+        FoiLido = true, Presente = true, EhDoPlugin = true,
+        Linhas = new List<LinhaQuadroLida>
+        {
+            new LinhaQuadroLida { Chave = "terreno.area", Valor = "450,00 m²" },
+            new LinhaQuadroLida { Chave = "projecao.area", Valor = "180,00 m²" },
+            new LinhaQuadroLida { Chave = "areas.pav.terreo", Valor = "180,00 m²" },
+            new LinhaQuadroLida { Chave = "areas.pav.sup", Valor = "120,00 m²" },
+            new LinhaQuadroLida { Chave = "areas.total", Valor = "301,00 m²" }, // algarismos trocados (300 -> 301)
+            new LinhaQuadroLida { Chave = "indices.to.max", Valor = "70,00 % (310,00 m²)" }, // 70% de 450 é 315,00
+            new LinhaQuadroLida { Chave = "indices.perm.min", Valor = "20,00 % (90,00 m²)" },
+            new LinhaQuadroLida { Chave = "indices.perm.exist", Valor = "15,00 % (67,50 m²)" },
+            new LinhaQuadroLida { Chave = "altura.exist", Valor = "7,50 m" }
+        }
+    }
+};
+
+var folhasErro = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", EscalaFolha = "1:50", DataEmissao = "10/01/2027", RevisaoAtual = "01",
+        Revisoes = new List<RevisaoLida> { new RevisaoLida { Sequencia = 1, Numero = "01", Data = "10/01/2027" } },
+        Selos = GrupoLido<SeloLido>.ComItens(new SeloLido { TextosFixos = new List<string> { "insira aqui" } }),
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            Nome = "Planta", TituloNaFolha = "PL - N3 - Térreo", Tipo = TipoVistaLegal.Planta, Escala = 100,
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { EhCotaTerreno = true, ValorM = 15.00, ComTextoSubstituido = 1, Exemplo = "15,00 (override)" }),
+            Ambientes = GrupoLido<AmbienteLido>.ComItens(
+                new AmbienteLido { Nome = "", AreaM2 = 0 },
+                new AmbienteLido { Nome = "Jardim", AreaM2 = 67.50, EhPermeavel = true }),
+            Portas = GrupoLido<EsquadriaLida>.ComItens(
+                new EsquadriaLida { Codigo = "P01", LarguraM = 0.80, AlturaM = 2.10, TemDimensoes = true },
+                new EsquadriaLida { Codigo = "P01", LarguraM = 0.90, AlturaM = 2.10, TemDimensoes = true },
+                new EsquadriaLida { Codigo = "P02", TemDimensoes = false }),
+            Escadas = GrupoLido<EscadaLida>.ComItens(new EscadaLida { NumeroDegraus = 15, AlturaDegrauM = 0.18, DesnivelM = 2.90 }),
+            Vinculos = GrupoLido<VinculoLido>.ComItens(new VinculoLido { Tipo = "DWG", Nome = "faltando.dwg", NaoEncontrado = true }),
+            MarcasVista = GrupoLido<MarcaVistaLida>.ComItens(new MarcaVistaLida { Nome = "Corte BB", FolhaDestino = "PL-099" })
+        })
+    },
+    new FolhaLida
+    {
+        Numero = "PL-003", EscalaFolha = "1:50", DataEmissao = "01/01/2020", RevisaoAtual = "02", // lacuna (falta PL-002), revisão diferente, data antiga
+        Selos = GrupoLido<SeloLido>.ComItens(new SeloLido()),
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            Nome = "Situação", TituloNaFolha = "Situação", Tipo = TipoVistaLegal.Situacao, Escala = 50,
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { EhCotaTerreno = true, ValorM = 16.00 })
+        }, new VistaLida
+        {
+            Nome = "Corte", TituloNaFolha = "Corte", Tipo = TipoVistaLegal.Corte, Escala = 50,
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { EhCotaAltura = true, ValorM = 6.00 })
+        })
+    }
+};
+
+dadosErroQuadro.DataProjeto = new DateTime(2026, 12, 01);
+var resErros = AnaliseProjetoLegal.Executar(folhasErro, dadosErroQuadro, pelotas, cfgPl);
+Certo("todas as 20 regras detectam os casos de erro como Corrigir",
+    new[] { "FOL-1", "FOL-2", "FOL-4", "FOL-5", "FOL-7", "FOL-8", "FOL-9", "FOL-10", "FOL-11", "FOL-12", "SEL-1", "SEL-2", "SIT-5", "QUA-1", "QUA-5", "PER-2", "ESQ-1", "ESQ-3", "ESC-1", "ALT-2" }
+        .All(id => resErros.Achados.Any(a => a.RegraId == id && a.Situacao == SituacaoAchado.Corrigir)));
+
+var achFol2 = resErros.Achados.Single(a => a.RegraId == "FOL-2");
+Certo("FOL-2 gera um só achado com a lista das folhas", achFol2.Folhas.Contains("PL-001") && achFol2.Folhas.Contains("PL-003"));
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

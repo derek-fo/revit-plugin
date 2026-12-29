@@ -1,0 +1,290 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+
+namespace Prancheta.Regras
+{
+    public enum EstadoLeitura
+    {
+        Lido,
+        NaoLido
+    }
+
+    public enum TipoProjetoLegal
+    {
+        Casa,
+        Multifamiliar,
+        Comercial
+    }
+
+    public enum TipoVistaLegal
+    {
+        Situacao,
+        Localizacao,
+        Planta,
+        Cobertura,
+        Corte,
+        Fachada,
+        Outro
+    }
+
+    public enum SituacaoAchado
+    {
+        Ok,
+        Corrigir,
+        ConferirAMao
+    }
+
+    public enum PrioridadeRegra
+    {
+        Alta,
+        Media,
+        Normal
+    }
+
+    /// <summary>Grupo neutro de elementos lidos: informa se foi lido, está vazio ou falhou.</summary>
+    public class GrupoLido<T>
+    {
+        public EstadoLeitura Estado { get; set; } = EstadoLeitura.Lido;
+        public string MotivoNaoLido { get; set; } = "";
+        public List<T> Itens { get; set; } = new List<T>();
+
+        public bool FoiLido => Estado == EstadoLeitura.Lido;
+        public bool EstaVazio => FoiLido && (Itens == null || Itens.Count == 0);
+
+        public static GrupoLido<T> ComItens(params T[] itens) =>
+            new GrupoLido<T> { Estado = EstadoLeitura.Lido, Itens = itens?.ToList() ?? new List<T>() };
+
+        public static GrupoLido<T> NaoLido(string motivo) =>
+            new GrupoLido<T> { Estado = EstadoLeitura.NaoLido, MotivoNaoLido = motivo ?? "não lido", Itens = new List<T>() };
+    }
+
+    public class TextoLido
+    {
+        public string ElementoId { get; set; } = "";
+        public string Texto { get; set; } = "";
+        public PontoMm PosicaoMm { get; set; }
+    }
+
+    public class CotaLida
+    {
+        public string ElementoId { get; set; } = "";
+        public double? ValorM { get; set; }
+        public int TotalSegmentos { get; set; } = 1;
+        public int ComTextoSubstituido { get; set; }
+        public int ComTextoVazio { get; set; }
+        public bool EhCotaTerreno { get; set; }
+        public bool EhCotaAltura { get; set; }
+        public string Exemplo { get; set; } = "";
+        public PontoMm PosicaoMm { get; set; }
+    }
+
+    public class AmbienteLido
+    {
+        public string ElementoId { get; set; } = "";
+        public string Nome { get; set; } = "";
+        public double AreaM2 { get; set; }
+        public bool EhPermeavel { get; set; }
+        public bool NaoComputavel { get; set; }
+        public PontoMm PosicaoMm { get; set; }
+    }
+
+    public class EsquadriaLida
+    {
+        public string ElementoId { get; set; } = "";
+        public bool EhPorta { get; set; }
+        public string Codigo { get; set; } = "";
+        public string TextoIdentificador { get; set; } = "";
+        public double? LarguraM { get; set; }
+        public double? AlturaM { get; set; }
+        public double? PeitorilM { get; set; }
+        public bool TemDimensoes { get; set; }
+        public PontoMm PosicaoMm { get; set; }
+    }
+
+    public class EscadaLida
+    {
+        public string ElementoId { get; set; } = "";
+        public int NumeroDegraus { get; set; }
+        public double AlturaDegrauM { get; set; }
+        public double PisoM { get; set; }
+        public double DesnivelM { get; set; }
+        public double? LarguraM { get; set; }
+        public PontoMm PosicaoMm { get; set; }
+    }
+
+    public class VinculoLido
+    {
+        public string ElementoId { get; set; } = "";
+        public string Tipo { get; set; } = "";
+        public string Nome { get; set; } = "";
+        public bool NaoEncontrado { get; set; }
+        public PontoMm PosicaoMm { get; set; }
+    }
+
+    public class MarcaVistaLida
+    {
+        public string ElementoId { get; set; } = "";
+        public string Nome { get; set; } = "";
+        public string FolhaDestino { get; set; } = "";
+        public string DetalheDestino { get; set; } = "";
+        public PontoMm PosicaoMm { get; set; }
+    }
+
+    public class RevisaoLida
+    {
+        public int Sequencia { get; set; }
+        public string Numero { get; set; } = "";
+        public string Data { get; set; } = "";
+        public string Descricao { get; set; } = "";
+    }
+
+    public class SeloLido
+    {
+        public string ElementoId { get; set; } = "";
+        public List<ParametroInventario> Parametros { get; set; } = new List<ParametroInventario>();
+        public List<string> TextosFixos { get; set; } = new List<string>();
+    }
+
+    public class VistaLida
+    {
+        public string VistaId { get; set; } = "";
+        public string Nome { get; set; } = "";
+        public string TituloNaFolha { get; set; } = "";
+        public TipoVistaLegal Tipo { get; set; } = TipoVistaLegal.Outro;
+        public int Escala { get; set; }
+        public double? AreaPermeavelRegioesM2 { get; set; }
+        public GrupoLido<TextoLido> Textos { get; set; } = new GrupoLido<TextoLido>();
+        public GrupoLido<CotaLida> Cotas { get; set; } = new GrupoLido<CotaLida>();
+        public GrupoLido<AmbienteLido> Ambientes { get; set; } = new GrupoLido<AmbienteLido>();
+        public GrupoLido<EsquadriaLida> Portas { get; set; } = new GrupoLido<EsquadriaLida>();
+        public GrupoLido<EsquadriaLida> Janelas { get; set; } = new GrupoLido<EsquadriaLida>();
+        public GrupoLido<EscadaLida> Escadas { get; set; } = new GrupoLido<EscadaLida>();
+        public GrupoLido<VinculoLido> Vinculos { get; set; } = new GrupoLido<VinculoLido>();
+        public GrupoLido<MarcaVistaLida> MarcasVista { get; set; } = new GrupoLido<MarcaVistaLida>();
+    }
+
+    public class FolhaLida
+    {
+        public string Id { get; set; } = "";
+        public string Numero { get; set; } = "";
+        public string Nome { get; set; } = "";
+        public bool Placeholder { get; set; }
+        public string EscalaFolha { get; set; } = "";
+        public string DataEmissao { get; set; } = "";
+        public string RevisaoAtual { get; set; } = "";
+        public List<ParametroInventario> ParametrosFolha { get; set; } = new List<ParametroInventario>();
+        public GrupoLido<SeloLido> Selos { get; set; } = new GrupoLido<SeloLido>();
+        public List<RevisaoLida> Revisoes { get; set; } = new List<RevisaoLida>();
+        public GrupoLido<VistaLida> Vistas { get; set; } = new GrupoLido<VistaLida>();
+        public GrupoLido<TextoLido> TextosNaFolha { get; set; } = new GrupoLido<TextoLido>();
+        public GrupoLido<CotaLida> CotasNaFolha { get; set; } = new GrupoLido<CotaLida>();
+        public GrupoLido<VinculoLido> VinculosNaFolha { get; set; } = new GrupoLido<VinculoLido>();
+    }
+
+    public class LinhaQuadroLida
+    {
+        public string Chave { get; set; } = "";
+        public string Nome { get; set; } = "";
+        public string Valor { get; set; } = "";
+    }
+
+    public class QuadroLido
+    {
+        public bool FoiLido { get; set; } = true;
+        public bool Presente { get; set; }
+        public bool EhDoPlugin { get; set; }
+        public bool QuadroAntigoTextosSoltos { get; set; }
+        public List<LinhaQuadroLida> Linhas { get; set; } = new List<LinhaQuadroLida>();
+
+        public string ObterValor(string chave) =>
+            Linhas?.FirstOrDefault(l => string.Equals(l.Chave, chave, StringComparison.OrdinalIgnoreCase))?.Valor ?? "";
+    }
+
+    public class DadosProjetoLegal
+    {
+        public TipoProjetoLegal TipoProjeto { get; set; } = TipoProjetoLegal.Casa;
+        public DateTime DataHoje { get; set; } = new DateTime(2026, 1, 1);
+        public DateTime? DataProjeto { get; set; }
+        public List<string> Proprietarios { get; set; } = new List<string>();
+        public List<string> DocumentosProprietarios { get; set; } = new List<string>();
+        public string Endereco { get; set; } = "";
+        public string NumeroEndereco { get; set; } = "";
+        public List<ParametroInventario> ParametrosProjeto { get; set; } = new List<ParametroInventario>();
+        public QuadroLido Quadro { get; set; }
+    }
+
+    public class ToleranciasProjetoLegal
+    {
+        public double DistanciaM { get; set; } = 0.01;
+        public double AreaM2 { get; set; } = 0.01;
+        public double Percentual { get; set; } = 0.01;
+        public double EscadaPorDegrauM { get; set; } = 0.001;
+    }
+
+    public class RegraProjetoLegal
+    {
+        public string Id { get; set; } = "";
+        public string Titulo { get; set; } = "";
+        public string Prioridade { get; set; } = "Normal";
+        public List<string> Tipos { get; set; } = new List<string>();
+        public string Modo { get; set; } = "A";
+        public string Artigo { get; set; } = "";
+        public bool ConferidoNaLei { get; set; }
+        public List<string> TermosBusca { get; set; } = new List<string>();
+        public string Mensagem { get; set; } = "";
+    }
+
+    public class ConfigProjetoLegal
+    {
+        public string CidadeId { get; set; } = "";
+        public ToleranciasProjetoLegal Tolerancias { get; set; } = new ToleranciasProjetoLegal();
+        public Dictionary<string, List<string>> Sinonimos { get; set; } = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        public List<string> TermosModeloPadrao { get; set; } = new List<string>();
+        public List<RegraProjetoLegal> Regras { get; set; } = new List<RegraProjetoLegal>();
+
+        private static readonly JsonSerializerOptions OpcoesJson = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
+        public static ConfigProjetoLegal LerArquivo(string caminho)
+        {
+            var texto = File.ReadAllText(caminho);
+            return JsonSerializer.Deserialize<ConfigProjetoLegal>(texto, OpcoesJson) ?? new ConfigProjetoLegal();
+        }
+
+        public static ConfigProjetoLegal LerPasta(string pasta, string cidadeId = "pelotas")
+        {
+            if (string.IsNullOrWhiteSpace(pasta) || !Directory.Exists(pasta))
+                return new ConfigProjetoLegal { CidadeId = cidadeId };
+            var arq = Path.Combine(pasta, $"{cidadeId}.projeto-legal.json");
+            return File.Exists(arq) ? LerArquivo(arq) : new ConfigProjetoLegal { CidadeId = cidadeId };
+        }
+    }
+
+    public class AchadoProjetoLegal
+    {
+        public string RegraId { get; set; } = "";
+        public string Titulo { get; set; } = "";
+        public PrioridadeRegra Prioridade { get; set; }
+        public SituacaoAchado Situacao { get; set; }
+        public List<string> Folhas { get; set; } = new List<string>();
+        public string Vista { get; set; } = "";
+        public string ElementoId { get; set; } = "";
+        public PontoMm PosicaoMm { get; set; }
+        public string Mensagem { get; set; } = "";
+        public string Encontrado { get; set; } = "";
+        public string Artigo { get; set; } = "";
+    }
+
+    public class ResultadoProjetoLegal
+    {
+        public List<AchadoProjetoLegal> Achados { get; set; } = new List<AchadoProjetoLegal>();
+        public int TotalOk => Achados.Count(a => a.Situacao == SituacaoAchado.Ok);
+        public int TotalCorrigir => Achados.Count(a => a.Situacao == SituacaoAchado.Corrigir);
+        public int TotalConferir => Achados.Count(a => a.Situacao == SituacaoAchado.ConferirAMao);
+    }
+}
