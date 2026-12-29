@@ -27,6 +27,7 @@ namespace Prancheta.Regras
         Cobertura,
         Corte,
         Fachada,
+        Legenda,
         Outro
     }
 
@@ -34,7 +35,8 @@ namespace Prancheta.Regras
     {
         Ok,
         Corrigir,
-        ConferirAMao
+        ConferirAMao,
+        NaoSeAplica
     }
 
     public enum PrioridadeRegra
@@ -222,6 +224,14 @@ namespace Prancheta.Regras
         public double AreaM2 { get; set; } = 0.01;
         public double Percentual { get; set; } = 0.01;
         public double EscadaPorDegrauM { get; set; } = 0.001;
+        public int DiasDataMuitoAnterior { get; set; } = 365;
+    }
+
+    public class LimitesEscadaProjetoLegal
+    {
+        public double EspelhoMaximoM { get; set; } = 0.18;
+        public double PisoMinimoM { get; set; } = 0.25;
+        public bool ConferidoNaLei { get; set; }
     }
 
     public class RegraProjetoLegal
@@ -241,6 +251,7 @@ namespace Prancheta.Regras
     {
         public string CidadeId { get; set; } = "";
         public ToleranciasProjetoLegal Tolerancias { get; set; } = new ToleranciasProjetoLegal();
+        public LimitesEscadaProjetoLegal Escada { get; set; } = new LimitesEscadaProjetoLegal();
         public Dictionary<string, List<string>> Sinonimos { get; set; } = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         public List<string> TermosModeloPadrao { get; set; } = new List<string>();
         public List<RegraProjetoLegal> Regras { get; set; } = new List<RegraProjetoLegal>();
@@ -265,6 +276,14 @@ namespace Prancheta.Regras
         }
     }
 
+    public class LocalAchado
+    {
+        public string Folha { get; set; } = "";
+        public string Vista { get; set; } = "";
+        public string ElementoId { get; set; } = "";
+        public PontoMm PosicaoMm { get; set; }
+    }
+
     public class AchadoProjetoLegal
     {
         public string RegraId { get; set; } = "";
@@ -272,6 +291,7 @@ namespace Prancheta.Regras
         public PrioridadeRegra Prioridade { get; set; }
         public SituacaoAchado Situacao { get; set; }
         public List<string> Folhas { get; set; } = new List<string>();
+        public List<LocalAchado> Locais { get; set; } = new List<LocalAchado>();
         public string Vista { get; set; } = "";
         public string ElementoId { get; set; } = "";
         public PontoMm PosicaoMm { get; set; }
@@ -286,5 +306,6 @@ namespace Prancheta.Regras
         public int TotalOk => Achados.Count(a => a.Situacao == SituacaoAchado.Ok);
         public int TotalCorrigir => Achados.Count(a => a.Situacao == SituacaoAchado.Corrigir);
         public int TotalConferir => Achados.Count(a => a.Situacao == SituacaoAchado.ConferirAMao);
+        public int TotalNaoSeAplica => Achados.Count(a => a.Situacao == SituacaoAchado.NaoSeAplica);
     }
 }

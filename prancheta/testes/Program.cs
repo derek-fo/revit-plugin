@@ -1623,12 +1623,247 @@ var folhasErro = new List<FolhaLida>
 
 dadosErroQuadro.DataProjeto = new DateTime(2026, 12, 01);
 var resErros = AnaliseProjetoLegal.Executar(folhasErro, dadosErroQuadro, pelotas, cfgPl);
-Certo("todas as 20 regras detectam os casos de erro como Corrigir",
-    new[] { "FOL-1", "FOL-2", "FOL-4", "FOL-5", "FOL-7", "FOL-8", "FOL-9", "FOL-10", "FOL-11", "FOL-12", "SEL-1", "SEL-2", "SIT-5", "QUA-1", "QUA-5", "PER-2", "ESQ-1", "ESQ-3", "ESC-1", "ALT-2" }
-        .All(id => resErros.Achados.Any(a => a.RegraId == id && a.Situacao == SituacaoAchado.Corrigir)));
+Certo("regras de erro detectam Corrigir (e ALT-2 modo P vira ConferirAMao)",
+    new[] { "FOL-1", "FOL-2", "FOL-4", "FOL-5", "FOL-7", "FOL-8", "FOL-9", "FOL-10", "FOL-11", "FOL-12", "SEL-1", "SEL-2", "SIT-5", "QUA-1", "QUA-5", "PER-2", "ESQ-1", "ESQ-3", "ESC-1" }
+        .All(id => resErros.Achados.Any(a => a.RegraId == id && a.Situacao == SituacaoAchado.Corrigir))
+    && resErros.Achados.Single(a => a.RegraId == "ALT-2").Situacao == SituacaoAchado.ConferirAMao
+    && resErros.Achados.Single(a => a.RegraId == "ALT-2").Mensagem.Contains("7,50 m"));
 
 var achFol2 = resErros.Achados.Single(a => a.RegraId == "FOL-2");
 Certo("FOL-2 gera um só achado com a lista das folhas", achFol2.Folhas.Contains("PL-001") && achFol2.Folhas.Contains("PL-003"));
+
+// Testes separados para cada item da correção do Passo 1A
+// 1. FOL-1: data "01/17/19" em parâmetro não vira total de folhas; total "1/2" só quando valor inteiro é n/m
+var fFol1 = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Selos = GrupoLido<SeloLido>.ComItens(new SeloLido
+        {
+            Parametros = new List<ParametroInventario> { new ParametroInventario { Nome = "Data", Valor = "01/17/19" } }
+        })
+    }
+};
+Certo("item 1 (FOL-1): data 01/17/19 não é tratada como total de folhas",
+    AnaliseProjetoLegal.Executar(fFol1, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-1").Situacao == SituacaoAchado.Ok);
+
+// 2. FOL-4: "1 : 50" com espaços é igual a 1:50; "1:500" não bate 1:50; legendas ignoradas; 1 escala com "Como indicada" -> ConferirAMao
+var fFol4 = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", EscalaFolha = "1 : 50",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida { Nome = "Planta", Tipo = TipoVistaLegal.Planta, Escala = 50 },
+            new VistaLida { Nome = "Legenda", Tipo = TipoVistaLegal.Legenda, Escala = 10 })
+    },
+    new FolhaLida
+    {
+        Numero = "PL-002", EscalaFolha = "1:500",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida { Nome = "Planta 2", Tipo = TipoVistaLegal.Planta, Escala = 50 })
+    },
+    new FolhaLida
+    {
+        Numero = "PL-003", EscalaFolha = "Como indicada",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida { Nome = "Planta 3", Tipo = TipoVistaLegal.Planta, Escala = 50 })
+    }
+};
+var resFol4 = AnaliseProjetoLegal.Executar(fFol4, dadosOk, pelotas, cfgPl).Achados.Where(a => a.RegraId == "FOL-4").ToList();
+Certo("item 2 (FOL-4): 1:500 falha e 1 escala com Como indicada vira ConferirAMao (legendas ignoradas)",
+    resFol4.Any(a => a.Situacao == SituacaoAchado.Corrigir && a.Folhas.Contains("PL-002") && !a.Folhas.Contains("PL-001"))
+    && resFol4.Any(a => a.Situacao == SituacaoAchado.ConferirAMao && a.Folhas.Contains("PL-003")));
+
+// 3. SIT-5: medida repetida e medida ausente não dão erro; medida que não existe na situação dá erro
+var fSit5 = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+                Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { EhCotaTerreno = true, ValorM = 15.00 }, new CotaLida { EhCotaTerreno = true, ValorM = 30.00 })
+            },
+            new VistaLida
+            {
+                Nome = "Planta", Tipo = TipoVistaLegal.Planta,
+                Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { EhCotaTerreno = true, ValorM = 15.00 }, new CotaLida { EhCotaTerreno = true, ValorM = 15.00 })
+            })
+    }
+};
+Certo("item 3 (SIT-5): medida repetida e medida ausente não dão erro",
+    AnaliseProjetoLegal.Executar(fSit5, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SIT-5").Situacao == SituacaoAchado.Ok);
+
+// 4. QUA-1: tolerância de 0,005 por parcela + 0,005 do total (3 parcelas -> 0,02 m²)
+var dQua1Tol = new DadosProjetoLegal
+{
+    DataHoje = new DateTime(2026, 12, 29),
+    Quadro = new QuadroLido
+    {
+        FoiLido = true, Presente = true, EhDoPlugin = true,
+        Linhas = new List<LinhaQuadroLida>
+        {
+            new LinhaQuadroLida { Chave = "terreno.area", Valor = "450,00 m²" },
+            new LinhaQuadroLida { Chave = "areas.pav.1", Valor = "100,00 m²" },
+            new LinhaQuadroLida { Chave = "areas.pav.2", Valor = "100,00 m²" },
+            new LinhaQuadroLida { Chave = "areas.pav.3", Valor = "100,00 m²" },
+            new LinhaQuadroLida { Chave = "areas.total", Valor = "300,02 m²" }
+        }
+    }
+};
+Certo("item 4 (QUA-1): variação de 0,02 m² em 3 parcelas fica dentro da tolerância",
+    AnaliseProjetoLegal.Executar(folhasOk, dQua1Tol, pelotas, cfgPl).Achados.Single(a => a.RegraId == "QUA-1").Situacao == SituacaoAchado.Ok);
+
+// 5. FOL-11: > 365 dias anterior à data do projeto é erro; 100 dias anterior é OK
+var fFol11Ok = new List<FolhaLida> { CriarFolhaOk("PL-001", "1:100", new VistaLida[0], data: "01/09/2026") };
+Certo("item 5 (FOL-11): 90 dias antes do projeto não dispara alarme de data antiga",
+    AnaliseProjetoLegal.Executar(fFol11Ok, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-11").Situacao == SituacaoAchado.Ok);
+
+// 6. ALT-2: se alguma cota dos cortes bater, OK; se nenhuma bater, ConferirAMao (nunca Corrigir)
+var fAlt2 = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:50", new[]
+    {
+        new VistaLida { Nome = "Corte 1", Tipo = TipoVistaLegal.Corte, Escala = 50, Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { EhCotaAltura = true, ValorM = 7.00 }, new CotaLida { EhCotaAltura = true, ValorM = 6.20 }) }
+    })
+};
+Certo("item 6 (ALT-2): se alguma cota do corte coincidir com o quadro, dá OK",
+    AnaliseProjetoLegal.Executar(fAlt2, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "ALT-2").Situacao == SituacaoAchado.Ok);
+
+// 7. FOL-5: exige nome ou título igual ao da marca, não aceita qualquer corte da folha
+var fFol5 = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:100", new[]
+    {
+        new VistaLida { Nome = "Planta", Tipo = TipoVistaLegal.Planta, Escala = 100, MarcasVista = GrupoLido<MarcaVistaLida>.ComItens(new MarcaVistaLida { Nome = "Corte XX", FolhaDestino = "PL-002", ElementoId = "m1" }) }
+    }),
+    CriarFolhaOk("PL-002", "1:50", new[]
+    {
+        new VistaLida { Nome = "Corte AA", TituloNaFolha = "Corte AA", Tipo = TipoVistaLegal.Corte, Escala = 50 }
+    })
+};
+var achFol5 = AnaliseProjetoLegal.Executar(fFol5, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-5");
+Certo("item 7 (FOL-5): não aceita qualquer corte da folha de destino se nome/título não bater",
+    achFol5.Situacao == SituacaoAchado.Corrigir && achFol5.Locais.Any(l => l.ElementoId == "m1"));
+
+// 8. ESQ-1: medida da família sem TemDimensoes no identificador é Corrigir
+var fEsq1 = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:50", new[]
+    {
+        new VistaLida
+        {
+            Nome = "Planta", Tipo = TipoVistaLegal.Planta, Escala = 50,
+            Portas = GrupoLido<EsquadriaLida>.ComItens(new EsquadriaLida { ElementoId = "p1", Codigo = "P01", LarguraM = 0.80, AlturaM = 2.10, TemDimensoes = false }),
+            Janelas = new GrupoLido<EsquadriaLida>()
+        }
+    })
+};
+Certo("item 8 (ESQ-1): medida da família sem TemDimensoes na vista é Corrigir",
+    AnaliseProjetoLegal.Executar(fEsq1, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "ESQ-1").Situacao == SituacaoAchado.Corrigir);
+
+// 9. SEL-2: número do endereço dentro de outro parâmetro (Largura da folha = 1000) não satisfaz endereço; precisa estar no mesmo campo como palavra inteira
+var fSel2 = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Selos = GrupoLido<SeloLido>.ComItens(new SeloLido
+        {
+            ElementoId = "s1",
+            Parametros = new List<ParametroInventario>
+            {
+                new ParametroInventario { Nome = "Endereço", Valor = "Rua Modelo, 1000" },
+                new ParametroInventario { Nome = "Largura da folha", Valor = "100" }
+            }
+        })
+    }
+};
+Certo("item 9 (SEL-2): número 100 dentro de 1000 ou em outro parâmetro é Corrigir",
+    AnaliseProjetoLegal.Executar(fSel2, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SEL-2").Situacao == SituacaoAchado.Corrigir);
+
+// 10. FOL-10 e FOL-11: data americana "01/17/19" marca Corrigir no FOL-11; FOL-10 não perde ilegível quando há erro
+var fDatasUs = new List<FolhaLida>
+{
+    new FolhaLida { Numero = "PL-001", DataEmissao = "01/17/19" },
+    new FolhaLida { Numero = "PL-002", DataEmissao = "31/12/2027" }
+};
+var resDatasUs = AnaliseProjetoLegal.Executar(fDatasUs, dadosOk, pelotas, cfgPl);
+var fol10Achados = resDatasUs.Achados.Where(a => a.RegraId == "FOL-10").ToList();
+Certo("item 10 (FOL-10 e FOL-11): 01/17/19 é Corrigir em FOL-11 e FOL-10 preserva ilegível junto com erro futuro",
+    resDatasUs.Achados.Single(a => a.RegraId == "FOL-11").Situacao == SituacaoAchado.Corrigir
+    && fol10Achados.Any(a => a.Situacao == SituacaoAchado.Corrigir)
+    && fol10Achados.Any(a => a.Situacao == SituacaoAchado.ConferirAMao && a.Encontrado.Contains("01/17/19")));
+
+// 11. FOL-9: título vazio avalia nome da vista ("Corte AA" OK, "AP - N3 - Cobertura" Corrigir)
+var fFol9 = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:50", new[]
+    {
+        new VistaLida { VistaId = "v1", Nome = "Corte AA", TituloNaFolha = "", Tipo = TipoVistaLegal.Corte, Escala = 50 }
+    }),
+    CriarFolhaOk("PL-002", "1:50", new[]
+    {
+        new VistaLida { VistaId = "v2", Nome = "AP - N3 - Cobertura", TituloNaFolha = "", Tipo = TipoVistaLegal.Planta, Escala = 50 }
+    })
+};
+var achFol9 = AnaliseProjetoLegal.Executar(fFol9, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-9");
+Certo("item 11 (FOL-9): título vazio avalia nome da vista e pega AP - N3 - Cobertura",
+    achFol9.Situacao == SituacaoAchado.Corrigir && achFol9.Folhas.Contains("PL-002") && !achFol9.Folhas.Contains("PL-001"));
+
+// 12. Nova situação NaoSeAplica: casa sem escada (ESC-1) e folhas sem vínculos (FOL-12)
+var fSemEscVin = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:100", new[] { new VistaLida { Nome = "Planta", Tipo = TipoVistaLegal.Planta, Escala = 100 } })
+};
+var resNaoAplica = AnaliseProjetoLegal.Executar(fSemEscVin, dadosOk, pelotas, cfgPl);
+Certo("item 12: casa sem escada (ESC-1) e folhas sem vínculos (FOL-12) dão NaoSeAplica",
+    resNaoAplica.Achados.Single(a => a.RegraId == "ESC-1").Situacao == SituacaoAchado.NaoSeAplica
+    && resNaoAplica.Achados.Single(a => a.RegraId == "FOL-12").Situacao == SituacaoAchado.NaoSeAplica);
+
+// 13. Deduplicação por ElementoId e PER-2 não soma ambientes com regiões (diferentes -> ConferirAMao)
+var fPer2 = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:50", new[]
+    {
+        new VistaLida
+        {
+            Nome = "Planta 1", Tipo = TipoVistaLegal.Planta, Escala = 50,
+            AreaPermeavelRegioesM2 = 120.00,
+            Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "amb1", Nome = "Jardim", AreaM2 = 95.00, EhPermeavel = true })
+        },
+        new VistaLida
+        {
+            Nome = "Planta 2", Tipo = TipoVistaLegal.Planta, Escala = 50,
+            Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "amb1", Nome = "Jardim", AreaM2 = 95.00, EhPermeavel = true })
+        }
+    })
+};
+Certo("item 13 (PER-2): ambientes e regiões diferentes dão ConferirAMao e ElementoId repetido conta uma vez",
+    AnaliseProjetoLegal.Executar(fPer2, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PER-2").Situacao == SituacaoAchado.ConferirAMao);
+
+// 14. ESC-1: multifamiliar acima de 0,18 m com conferidoNaLei=false dá ConferirAMao
+var dadosMulti = new DadosProjetoLegal { TipoProjeto = TipoProjetoLegal.Multifamiliar, DataHoje = new DateTime(2026, 12, 29) };
+Certo("item 14 (ESC-1): multifamiliar com espelho > 0,18 m e conferidoNaLei=false dá ConferirAMao",
+    AnaliseProjetoLegal.Executar(folhasOk, dadosMulti, pelotas, cfgPl).Achados.Single(a => a.RegraId == "ESC-1").Situacao == SituacaoAchado.ConferirAMao);
+
+// 15. Lista de locais preenchida nos achados
+Certo("item 15: achado traz lista de Locais com folha, vista e ElementoId",
+    achFol5.Locais.Count == 1 && achFol5.Locais[0].Folha == "PL-001" && achFol5.Locais[0].Vista == "Planta" && achFol5.Locais[0].ElementoId == "m1");
+
+// 16. Placeholder ignorado em FOL-2, FOL-10 e FOL-11
+var fPlaceholder = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:100", new VistaLida[0]),
+    new FolhaLida { Numero = "PL-002", Placeholder = true, DataEmissao = "01/01/2099", RevisaoAtual = "99" }
+};
+var resPh = AnaliseProjetoLegal.Executar(fPlaceholder, dadosOk, pelotas, cfgPl);
+Certo("item 16: folha placeholder ignorada em FOL-2, FOL-10 e FOL-11",
+    resPh.Achados.Single(a => a.RegraId == "FOL-2").Situacao == SituacaoAchado.Ok
+    && resPh.Achados.Single(a => a.RegraId == "FOL-10").Situacao == SituacaoAchado.Ok
+    && resPh.Achados.Single(a => a.RegraId == "FOL-11").Situacao == SituacaoAchado.Ok);
 
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

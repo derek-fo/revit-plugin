@@ -4,7 +4,13 @@
     "distanciaM": 0.01,
     "areaM2": 0.01,
     "percentual": 0.01,
-    "escadaPorDegrauM": 0.001
+    "escadaPorDegrauM": 0.001,
+    "diasDataMuitoAnterior": 365
+  },
+  "escada": {
+    "espelhoMaximoM": 0.18,
+    "pisoMinimoM": 0.25,
+    "conferidoNaLei": false
   },
   "sinonimos": {
     "passeio": ["calcada"],

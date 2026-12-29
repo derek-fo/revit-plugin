@@ -18,7 +18,7 @@ Implemente **um passo por vez**, na ordem. Não comece o seguinte antes de o ant
 |---|---|
 | O que é analisado | As folhas do Revit cujo número começa com **`PL-`** e o que está colocado nelas. Não analisa PDF |
 | Tipos de projeto | Casas e edifícios residenciais; às vezes, comerciais |
-| Resultado | **OK**, **Corrigir** ou **Conferir à mão** |
+| Resultado | **OK**, **Corrigir**, **Conferir à mão** ou **Não se aplica** (quando o grupo foi lido e não há nada a conferir) |
 | Item não lido | Nunca vira OK. Vira "Conferir à mão", com o motivo |
 | Marcações | O plugin pode pôr textos, linhas e círculos nas folhas para apontar possíveis erros |
 | Modelo | A análise não altera paredes, cotas, textos nem vistas do arquiteto |
@@ -115,7 +115,7 @@ Os artigos foram citados em pareceres. "CO" é o Código de Obras e "PD" o Plano
 
 | ID | Conferir | Fonte | Tipo | Modo |
 |---|---|---|---|---|
-| ALT-2 | Altura do quadro igual à cotada nos cortes. Se diferir, mostrar os dois valores e lembrar que o telhado pode não contar | parecer; CO 17 a 20 | T | P |
+| ALT-2 | Altura do quadro igual à cotada nos cortes. Se alguma cota dos cortes bater, OK; se nenhuma bater, "Conferir à mão" com os valores e lembrar que o telhado pode não contar | parecer; CO 17 a 20 | T | P |
 | ALT-1 | Altura da edificação dentro do limite da Viabilidade | PD, conforme o regime | T | A |
 | REC-1 | Recuos indicados e cotados, dentro dos limites | PD | T | P |
 | REC-2 | Construção no recuo de fundos com a altura indicada. Um parecer limitou a 4,00 m | parecer, a confirmar | T | P |
@@ -142,7 +142,7 @@ Os artigos foram citados em pareceres. "CO" é o Código de Obras e "PD" o Plano
 | FOL-1 | Numeração sem falha ou repetição e total correto, se o selo tiver total | A |
 | FOL-2 | Data e revisão iguais em todas as folhas `PL-` | A |
 | FOL-10 | Data de revisão ou de emissão no futuro, ou anterior à da revisão que ela sucede | A |
-| FOL-11 | Campo com o valor padrão do modelo: data de emissão muito anterior à do projeto, ou texto como "insira aqui" | A |
+| FOL-11 | Campo com o valor padrão do modelo: data de emissão mais de 365 dias anterior à do projeto, data no padrão americano (mês/dia) ou texto como "insira aqui" | A |
 | FOL-12 | Vínculo DWG, imagem ou PDF não encontrado em vista da folha: a base pode sair em branco na impressão | A |
 | FOL-3 | Título do selo cita as vistas da folha | P |
 | FOL-4 | Escala escrita igual à da vista. Várias escalas: "indicada" | A |
