@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -14,10 +15,11 @@ namespace Prancheta.Revit
     {
         private static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
 
-        public static (List<FolhaLida> Folhas, List<ParametroInventario> ParamsProjeto, bool ParamsProjetoNaoLidos, QuadroLido Quadro, bool ModificadoDuranteLeitura, string DataEmissaoProjeto, string StatusProjeto) Ler(
+        public static (List<FolhaLida> Folhas, List<ParametroInventario> ParamsProjeto, bool ParamsProjetoNaoLidos, QuadroLido Quadro, bool ModificadoDuranteLeitura, string DataEmissaoProjeto, string StatusProjeto, double? AlturaEstudoGravadoM, long TempoLeituraMs) Ler(
             Document doc,
             ConfigProjetoLegal config)
         {
+            var crono = Stopwatch.StartNew();
             var modificadoAntes = doc.IsModified;
 
             var todasFolhas = new FilteredElementCollector(doc)
@@ -35,6 +37,13 @@ namespace Prancheta.Revit
             var statusProjeto = doc.ProjectInformation != null
                 ? LerParametroTexto(doc.ProjectInformation, BuiltInParameter.PROJECT_STATUS)
                 : "";
+            double? alturaEstudoGravadoM = null;
+            try
+            {
+                var reg = EstudoGravado.Ler(doc)?.Limites?.Altura?.Regime;
+                if (reg.HasValue && reg.Value > 0) alturaEstudoGravadoM = reg.Value;
+            }
+            catch { }
 
             var prefsPerm = PermeavelGravado.Ler(doc);
             var tiposPisoPerm = new HashSet<string>(prefsPerm?.TiposPiso ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
@@ -51,8 +60,9 @@ namespace Prancheta.Revit
 
             var quadro = LerQuadroAreas(doc, todasFolhas, vistasColocadasEmPL);
             var modificadoDepois = doc.IsModified;
+            crono.Stop();
 
-            return (folhasLidas, paramsProjeto, paramsProjFalhou, quadro, !modificadoAntes && modificadoDepois, dataEmissaoProjeto, statusProjeto);
+            return (folhasLidas, paramsProjeto, paramsProjFalhou, quadro, !modificadoAntes && modificadoDepois, dataEmissaoProjeto, statusProjeto, alturaEstudoGravadoM, crono.ElapsedMilliseconds);
         }
 
         private static FolhaLida LerFolha(
@@ -204,11 +214,14 @@ namespace Prancheta.Revit
                 }
 
                 vista.Escadas = LerGrupo(() => LerEscadas(doc, view.Id, nivelId));
+                vista.Niveis = LerGrupo(() => LerNiveis(doc, view.Id, verificarGaragem: true));
                 vista.MarcasVista = LerGrupo(() => LerMarcasVista(doc, view.Id));
             }
             else if (tipoVista == TipoVistaLegal.Corte || tipoVista == TipoVistaLegal.Fachada)
             {
                 vista.Escadas = LerGrupo(() => LerEscadas(doc, view.Id, null));
+                if (tipoVista == TipoVistaLegal.Corte)
+                    vista.Niveis = LerGrupo(() => LerNiveis(doc, view.Id, verificarGaragem: false));
                 vista.MarcasVista = LerGrupo(() => LerMarcasVista(doc, view.Id));
             }
 
@@ -237,8 +250,9 @@ namespace Prancheta.Revit
             catch { return true; }
         }
 
-        private static List<TextoLido> LerTextos(Document doc, ElementId vistaId) =>
-            new FilteredElementCollector(doc, vistaId)
+        private static List<TextoLido> LerTextos(Document doc, ElementId vistaId)
+        {
+            var lista = new FilteredElementCollector(doc, vistaId)
                 .OfClass(typeof(TextNote))
                 .Cast<TextNote>()
                 .Select(t => new TextoLido
@@ -248,6 +262,107 @@ namespace Prancheta.Revit
                     PosicaoMm = PontoMm(t.Coord)
                 })
                 .ToList();
+
+            foreach (var tag in new FilteredElementCollector(doc, vistaId).OfClass(typeof(IndependentTag)).Cast<IndependentTag>())
+            {
+                if (!tag.HasTagText()) continue;
+                var txt = (tag.TagText ?? "").Trim();
+                if (txt.Length == 0) continue;
+                lista.Add(new TextoLido
+                {
+                    ElementoId = tag.Id.ToString(),
+                    Texto = txt,
+                    PosicaoMm = TentarPontoMm(() => tag.TagHeadPosition)
+                });
+            }
+
+            foreach (var sym in new FilteredElementCollector(doc, vistaId).OfClass(typeof(FamilyInstance)).OfType<AnnotationSymbol>())
+            {
+                var partes = new List<string>();
+                var fam = sym.Symbol?.Family?.Name ?? "";
+                var tipo = sym.Symbol?.Name ?? "";
+                if (!string.IsNullOrWhiteSpace(fam)) partes.Add(fam);
+                if (!string.IsNullOrWhiteSpace(tipo) && !string.Equals(tipo, fam, StringComparison.OrdinalIgnoreCase)) partes.Add(tipo);
+                var (pSim, _) = LerParametrosSimples(sym);
+                foreach (var p in pSim)
+                {
+                    if (!string.IsNullOrWhiteSpace(p.Valor)) partes.Add(p.Valor);
+                }
+                var txt = string.Join(" ", partes.Distinct(StringComparer.OrdinalIgnoreCase));
+                if (string.IsNullOrWhiteSpace(txt)) continue;
+                lista.Add(new TextoLido
+                {
+                    ElementoId = sym.Id.ToString(),
+                    Texto = txt,
+                    PosicaoMm = TentarPontoMm(() => (sym.Location as LocationPoint)?.Point)
+                });
+            }
+
+            return lista;
+        }
+
+        private static List<NivelAnotadoLido> LerNiveis(Document doc, ElementId vistaId, bool verificarGaragem)
+        {
+            var spots = new FilteredElementCollector(doc, vistaId)
+                .OfClass(typeof(SpotDimension))
+                .Cast<SpotDimension>()
+                .Where(s => s.Category?.BuiltInCategory == BuiltInCategory.OST_SpotElevations)
+                .ToList();
+
+            var garagens = new List<(string Id, Room Quarto, double MidZ)>();
+            if (verificarGaragem && spots.Count > 0)
+            {
+                foreach (var room in new FilteredElementCollector(doc, vistaId).OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType().OfType<Room>())
+                {
+                    if (room.Area <= 0) continue;
+                    var nomeNorm = AnaliseProjetoLegal.NormalizarTexto(room.Name ?? "");
+                    if (!nomeNorm.Contains("garagem") && !nomeNorm.Contains("estacionamento")) continue;
+                    var bb = room.get_BoundingBox(null);
+                    var midZ = bb != null ? (bb.Min.Z + bb.Max.Z) * 0.5 : ((room.Location as LocationPoint)?.Point.Z ?? 0);
+                    garagens.Add((room.Id.ToString(), room, midZ));
+                }
+            }
+
+            var lista = new List<NivelAnotadoLido>();
+            foreach (var s in spots)
+            {
+                double? valM = null;
+                try
+                {
+                    if (s.Value.HasValue) valM = Math.Round(Metros(s.Value.Value), 3);
+                }
+                catch { }
+
+                XYZ origem = null;
+                try { origem = s.Origin; } catch { }
+
+                var ambientesContem = new List<string>();
+                if (origem != null && garagens.Count > 0)
+                {
+                    foreach (var (id, quarto, midZ) in garagens)
+                    {
+                        try
+                        {
+                            if (quarto.IsPointInRoom(new XYZ(origem.X, origem.Y, midZ)))
+                                ambientesContem.Add(id);
+                        }
+                        catch { }
+                    }
+                }
+
+                lista.Add(new NivelAnotadoLido
+                {
+                    ElementoId = s.Id.ToString(),
+                    ValorM = valM,
+                    Texto = s.ValueString ?? "",
+                    EhSpotElevation = true,
+                    AmbientesQueContem = ambientesContem,
+                    PosicaoMm = PontoMm(origem)
+                });
+            }
+
+            return lista;
+        }
 
         private static PontoMm TentarPontoMm(Func<XYZ> obterPonto)
         {

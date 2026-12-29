@@ -245,6 +245,105 @@
       "conferidoNaLei": false,
       "termosBusca": [],
       "mensagem": "Vínculo DWG, imagem ou PDF não encontrado em vista da folha."
+    },
+    {
+      "id": "NIV-1",
+      "titulo": "Níveis nas plantas e iguais aos dos cortes",
+      "prioridade": "Alta",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["garagem", "estacionamento"],
+      "mensagem": "Níveis indicados em todas as plantas, inclusive garagem, e iguais aos dos cortes."
+    },
+    {
+      "id": "ESC-2",
+      "titulo": "Área de resgate na escada",
+      "prioridade": "Media",
+      "tipos": ["M"],
+      "modo": "P",
+      "artigo": "parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["area de resgate", "resgate", "espaco de resgate", "area de transferencia"],
+      "mensagem": "Área de resgate indicada e cotada junto à escada."
+    },
+    {
+      "id": "PAS-5",
+      "titulo": "Piso tátil direcional no passeio",
+      "prioridade": "Media",
+      "tipos": ["T"],
+      "modo": "P",
+      "artigo": "parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["piso tatil", "tatil direcional", "piso direcional", "sinalizacao tatil"],
+      "mensagem": "Piso tátil direcional indicado e cotado a 0,60 m do alinhamento (ou seguindo o dos lindeiros)."
+    },
+    {
+      "id": "VAG-2",
+      "titulo": "Vaga PcD com faixa de transição e dimensões",
+      "prioridade": "Media",
+      "tipos": ["M", "N"],
+      "modo": "P",
+      "artigo": "NBR 9050",
+      "conferidoNaLei": false,
+      "termosBusca": ["vaga pcd", "faixa de transicao", "faixa segura", "area de transferencia"],
+      "mensagem": "Vaga PcD indicada, com faixa de transição e dimensões."
+    },
+    {
+      "id": "PER-3",
+      "titulo": "Vegetação, arborização e piso drenante",
+      "prioridade": "Media",
+      "tipos": ["T"],
+      "modo": "V",
+      "artigo": "CO 21",
+      "conferidoNaLei": false,
+      "termosBusca": ["arborizacao", "arvore", "vegetacao", "piso drenante", "drenante", "pisograma"],
+      "mensagem": "Vegetação com arborização indicada; se houver piso drenante, lembrar do laudo do fabricante."
+    },
+    {
+      "id": "REC-4",
+      "titulo": "Recuo de fundos conforme altura do estudo",
+      "prioridade": "Media",
+      "tipos": ["T"],
+      "modo": "P",
+      "artigo": "PD 123, V; 124, §1º, a",
+      "conferidoNaLei": false,
+      "termosBusca": ["recuo", "fundos"],
+      "mensagem": "Conferir recuo de fundos conforme o regime de altura do lote."
+    },
+    {
+      "id": "ACE-2",
+      "titulo": "Acessibilidade",
+      "prioridade": "Normal",
+      "tipos": ["M", "N"],
+      "modo": "P",
+      "artigo": "NBR 9050",
+      "conferidoNaLei": false,
+      "termosBusca": ["wc pcd", "bwc pcd", "sanitario pcd", "banheiro pcd", "giro"],
+      "mensagem": "Sanitário PcD com giro de 1,50 m livre de louças."
+    },
+    {
+      "id": "ACE-3",
+      "titulo": "Corredor de uso comum e elevador",
+      "prioridade": "Normal",
+      "tipos": ["M", "N"],
+      "modo": "P",
+      "artigo": "NBR 9050; parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["corredor", "circulacao", "hall", "elevador"],
+      "mensagem": "Corredor de uso comum com mínimo de 1,20 m e 1,50 m em frente ao elevador."
+    },
+    {
+      "id": "ACE-4",
+      "titulo": "Unidades PcD identificadas e com mobiliário",
+      "prioridade": "Normal",
+      "tipos": ["M"],
+      "modo": "P",
+      "artigo": "parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["unidade pcd", "apartamento pcd", "apto pcd", "uh pcd"],
+      "mensagem": "Unidades PcD identificadas e com mobiliário."
     }
   ]
 }

@@ -140,6 +140,16 @@ namespace Prancheta.Regras
         NaoLido
     }
 
+    public class NivelAnotadoLido
+    {
+        public string ElementoId { get; set; } = "";
+        public double? ValorM { get; set; }
+        public string Texto { get; set; } = "";
+        public bool EhSpotElevation { get; set; }
+        public List<string> AmbientesQueContem { get; set; } = new List<string>();
+        public PontoMm PosicaoMm { get; set; }
+    }
+
     public class VinculoLido
     {
         public string ElementoId { get; set; } = "";
@@ -200,6 +210,7 @@ namespace Prancheta.Regras
         public GrupoLido<EsquadriaLida> Portas { get; set; } = new GrupoLido<EsquadriaLida>();
         public GrupoLido<EsquadriaLida> Janelas { get; set; } = new GrupoLido<EsquadriaLida>();
         public GrupoLido<EscadaLida> Escadas { get; set; } = new GrupoLido<EscadaLida>();
+        public GrupoLido<NivelAnotadoLido> Niveis { get; set; } = new GrupoLido<NivelAnotadoLido>();
         public GrupoLido<VinculoLido> Vinculos { get; set; } = new GrupoLido<VinculoLido>();
         public GrupoLido<MarcaVistaLida> MarcasVista { get; set; } = new GrupoLido<MarcaVistaLida>();
     }
@@ -281,6 +292,7 @@ namespace Prancheta.Regras
         public bool ParametrosProjetoNaoLidos { get; set; }
         public string DataEmissaoProjeto { get; set; } = "";
         public string StatusProjeto { get; set; } = "";
+        public double? AlturaEstudoGravadoM { get; set; }
         public OrigemDataSelo DataImpressaNoSelo { get; set; } = OrigemDataSelo.DoProjeto;
         public QuadroLido Quadro { get; set; }
     }

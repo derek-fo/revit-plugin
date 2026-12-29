@@ -447,16 +447,17 @@ namespace Prancheta.Revit
                 var pelotas = cidades.FirstOrDefault(c => c.Id == "pelotas") ?? cidades.FirstOrDefault();
                 var config = ConfigProjetoLegal.LerPasta(pastaCidades, "pelotas");
 
-                var (folhas, paramsProj, paramsProjNaoLidos, quadro, modificado, dataEmissaoProj, statusProj) = LeitorProjetoLegalRevit.Ler(doc, config);
+                var (folhas, paramsProj, paramsProjNaoLidos, quadro, modificado, dataEmissaoProj, statusProj, alturaEstudo, tempoMs) = LeitorProjetoLegalRevit.Ler(doc, config);
                 var dadosMotor = ProjetoLegalGravado.ConverterParaMotor(form, DateTime.Today);
                 dadosMotor.ParametrosProjeto = paramsProj;
                 dadosMotor.ParametrosProjetoNaoLidos = paramsProjNaoLidos;
                 dadosMotor.Quadro = quadro;
                 dadosMotor.DataEmissaoProjeto = dataEmissaoProj;
                 dadosMotor.StatusProjeto = statusProj;
+                dadosMotor.AlturaEstudoGravadoM = alturaEstudo;
 
                 var resultado = AnaliseProjetoLegal.Executar(folhas, dadosMotor, pelotas, config);
-                return (Folhas: folhas, Resultado: resultado, Modificado: modificado);
+                return (Folhas: folhas, Resultado: resultado, Modificado: modificado, TempoMs: tempoMs);
             }, (resObj, erro) =>
             {
                 Dispatcher.Invoke(() =>
@@ -467,14 +468,14 @@ namespace Prancheta.Revit
                         return;
                     }
                     LimparAvisoTopo();
-                    var (folhas, resultado, modificado) = ((List<FolhaLida>, ResultadoProjetoLegal, bool))resObj;
+                    var (folhas, resultado, modificado, tempoMs) = ((List<FolhaLida>, ResultadoProjetoLegal, bool, long))resObj;
                     _resultado = resultado;
                     PreencherFiltroFolhas(folhas);
                     AtualizarLista();
                     if (modificado)
                         MostrarAvisoTopo("Atenção: o documento foi marcado como modificado durante a leitura.");
                     else
-                        _statusBarra.Text = $"Análise concluída em {folhas.Count} folha(s) PL- (sem alterar o modelo).";
+                        _statusBarra.Text = $"Análise concluída em {folhas.Count} folha(s) PL- (leitura em {tempoMs / 1000.0:0.00} s, sem alterar o modelo).";
                 });
             });
         }
