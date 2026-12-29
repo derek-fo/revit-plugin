@@ -90,10 +90,10 @@ namespace Prancheta.Regras
                 "FOL-9" => Lista(AvaliarFol9(regra, folhas)),
                 "FOL-10" => AvaliarFol10(regra, folhas, dados),
                 "FOL-11" => Lista(AvaliarFol11(regra, folhas, dados, config)),
-                "FOL-12" => Lista(AvaliarFol12(regra, folhas)),
+                "FOL-12" => AvaliarFol12(regra, folhas),
                 "SEL-1" => Lista(AvaliarSel1(regra, folhas, dados)),
                 "SEL-2" => Lista(AvaliarSel2(regra, folhas, dados)),
-                "SIT-5" => Lista(AvaliarSit5(regra, folhas, config.Tolerancias)),
+                "SIT-5" => AvaliarSit5(regra, folhas, dados, config.Tolerancias),
                 "QUA-1" => Lista(AvaliarQua1(regra, dados, config.Tolerancias)),
                 "QUA-5" => Lista(AvaliarQua5(regra, dados, config.Tolerancias)),
                 "PER-2" => Lista(AvaliarPer2(regra, folhas, dados, cidade, config)),
@@ -422,7 +422,7 @@ namespace Prancheta.Regras
         {
             var vistas = new List<(string Folha, VistaLida Vista)>();
             foreach (var f in folhas.Where(x => !x.Placeholder && x.Vistas.FoiLido))
-                foreach (var v in f.Vistas.Itens)
+                foreach (var v in f.Vistas.Itens.Where(v => v.MostrarTituloNaFolha))
                     vistas.Add((f.Numero, v));
 
             if (vistas.Count == 0)
@@ -610,12 +610,12 @@ namespace Prancheta.Regras
             return CriarAchado(regra, SituacaoAchado.Ok, "Nenhum campo com texto padrão de modelo ou data antiga detectado.", "conferido", folhas.Where(x => !x.Placeholder).Select(f => Loc(f.Numero)));
         }
 
-        // FOL-12: Vínculo DWG, imagem ou PDF não encontrado; se tudo lido e 0 vínculos -> NaoSeAplica
-        private static AchadoProjetoLegal AvaliarFol12(RegraProjetoLegal regra, List<FolhaLida> folhas)
+        // FOL-12: Só situação, localização, plantas e a própria folha; um achado por vínculo; 0 vínculos lidos -> NaoSeAplica
+        private static List<AchadoProjetoLegal> AvaliarFol12(RegraProjetoLegal regra, List<FolhaLida> folhas)
         {
             var ativas = folhas.Where(x => !x.Placeholder).ToList();
             if (ativas.Count == 0)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma folha para conferir vínculos.", "0 folhas");
+                return Lista(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma folha para conferir vínculos.", "0 folhas"));
 
             var naoLidos = new List<LocalAchado>();
             var vinculos = new List<(string Folha, string Vista, VinculoLido V)>();
@@ -627,7 +627,7 @@ namespace Prancheta.Regras
 
                 if (f.Vistas.FoiLido)
                 {
-                    foreach (var v in f.Vistas.Itens)
+                    foreach (var v in f.Vistas.Itens.Where(v => v.Tipo == TipoVistaLegal.Situacao || v.Tipo == TipoVistaLegal.Localizacao || v.Tipo == TipoVistaLegal.Planta))
                     {
                         if (!v.Vinculos.FoiLido) naoLidos.Add(Loc(f.Numero, v.Nome));
                         else vinculos.AddRange(v.Vinculos.Itens.Select(vl => (f.Numero, v.Nome, vl)));
@@ -639,23 +639,36 @@ namespace Prancheta.Regras
                 }
             }
 
-            if (naoLidos.Count > 0 && vinculos.Count == 0)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, $"Vínculos não puderam ser lidos em: {string.Join(", ", naoLidos.Select(l => l.Folha).Distinct())}.", "não lido", naoLidos);
-
-            if (vinculos.Count == 0)
-                return CriarAchado(regra, SituacaoAchado.NaoSeAplica, "Folhas sem vínculos DWG, imagens ou PDFs.", "0 vínculos", ativas.Select(f => Loc(f.Numero)));
-
-            var faltando = vinculos.Where(x => x.V.NaoEncontrado).ToList();
-            if (faltando.Count > 0)
-                return CriarAchado(regra, SituacaoAchado.Corrigir,
-                    "Vínculo(s) não encontrado(s) — a base pode sair em branco na impressão.",
-                    string.Join("; ", faltando.Select(x => $"{x.Folha}: {x.V.Tipo} \"{x.V.Nome}\"")),
-                    faltando.Select(x => Loc(x.Folha, x.Vista, x.V.ElementoId, x.V.PosicaoMm)));
+            var res = new List<AchadoProjetoLegal>();
+            foreach (var (folha, vista, v) in vinculos)
+            {
+                var loc = new[] { Loc(folha, vista, v.ElementoId, v.PosicaoMm) };
+                if (v.NaoEncontrado)
+                {
+                    res.Add(CriarAchado(regra, SituacaoAchado.Corrigir,
+                        $"Vínculo não encontrado — a base pode sair em branco na impressão ({v.Tipo} \"{v.Nome}\").",
+                        $"{folha}: {v.Tipo} \"{v.Nome}\"", loc));
+                }
+                else
+                {
+                    res.Add(CriarAchado(regra, SituacaoAchado.Ok,
+                        $"Vínculo carregado ({v.Tipo} \"{v.Nome}\").",
+                        $"{folha}: {v.Tipo} \"{v.Nome}\"", loc));
+                }
+            }
 
             if (naoLidos.Count > 0)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, $"Vínculos lidos estão carregados, mas não foi possível ler: {string.Join(", ", naoLidos.Select(l => l.Folha).Distinct())}.", $"{vinculos.Count} vínculo(s)", naoLidos);
+            {
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                    $"Vínculos não puderam ser lidos em: {string.Join(", ", naoLidos.Select(l => string.IsNullOrEmpty(l.Vista) ? l.Folha : $"{l.Folha}/{l.Vista}").Distinct())}.",
+                    "não lido", naoLidos));
+            }
+            else if (res.Count == 0)
+            {
+                res.Add(CriarAchado(regra, SituacaoAchado.NaoSeAplica, "Folhas sem vínculos DWG, imagens ou PDFs.", "0 vínculos", ativas.Select(f => Loc(f.Numero))));
+            }
 
-            return CriarAchado(regra, SituacaoAchado.Ok, "Todos os vínculos DWG, imagens e PDFs estão carregados.", $"{vinculos.Count} vínculo(s)", vinculos.Select(v => Loc(v.Folha, v.Vista, v.V.ElementoId, v.V.PosicaoMm)));
+            return res;
         }
 
         // SEL-1: Selo de todas as pranchas com nome e CPF/CNPJ (lê parâmetros de proprietário/CPF e textos fixos do selo)
@@ -771,72 +784,116 @@ namespace Prancheta.Regras
                 locaisOk);
         }
 
-        // SIT-5: Comparar medidas distintas com a situação (repetida não é erro; ausente não é divergência)
-        private static AchadoProjetoLegal AvaliarSit5(RegraProjetoLegal regra, List<FolhaLida> folhas, ToleranciasProjetoLegal tol)
+        // SIT-5: Medidas informadas (matrícula) conferidas nas cotas (segmentos e total) da situação (Corrigir) e localização/plantas (ConferirAMao)
+        private static List<AchadoProjetoLegal> AvaliarSit5(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados, ToleranciasProjetoLegal tol)
         {
-            var situacoes = new List<(string Folha, VistaLida Vista, List<CotaLida> Cotas)>();
-            var outras = new List<(string Folha, VistaLida Vista, List<CotaLida> Cotas)>();
+            var medidas = dados.MedidasTerreno?.Where(m => m > 0).ToList() ?? new List<double>();
+            if (medidas.Count == 0)
+                return Lista(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Medidas do terreno (matrícula) não informadas na análise.", "sem medidas informadas"));
+
+            var situacoes = new List<(string Folha, VistaLida Vista, List<double> Valores)>();
+            var locEPlantas = new List<(string Folha, VistaLida Vista, List<double> Valores)>();
+            var naoLidas = new List<LocalAchado>();
 
             foreach (var f in folhas.Where(x => !x.Placeholder && x.Vistas.FoiLido))
             {
                 foreach (var v in f.Vistas.Itens.Where(v => v.Tipo == TipoVistaLegal.Situacao || v.Tipo == TipoVistaLegal.Localizacao || v.Tipo == TipoVistaLegal.Planta))
                 {
                     if (!v.Cotas.FoiLido)
-                        return CriarAchado(regra, SituacaoAchado.ConferirAMao, $"Cotas não lidas em {f.Numero}/{v.Nome}.", "não lido", new[] { Loc(f.Numero, v.Nome) });
-                    var cotasTer = v.Cotas.Itens.Where(c => c.EhCotaTerreno && c.ValorM.HasValue).ToList();
-                    if (cotasTer.Count == 0) continue;
-                    if (v.Tipo == TipoVistaLegal.Situacao) situacoes.Add((f.Numero, v, cotasTer));
-                    else outras.Add((f.Numero, v, cotasTer));
+                    {
+                        naoLidas.Add(Loc(f.Numero, v.Nome));
+                        continue;
+                    }
+                    var vals = ExtrairTodosValoresCotas(v.Cotas.Itens);
+                    if (v.Tipo == TipoVistaLegal.Situacao) situacoes.Add((f.Numero, v, vals));
+                    else locEPlantas.Add((f.Numero, v, vals));
                 }
             }
+
+            bool ContemMedida(List<double> vals, double m) =>
+                vals.Any(v => Math.Abs(v - m) <= tol.DistanciaM + 1e-9);
+
+            var res = new List<AchadoProjetoLegal>();
 
             if (situacoes.Count == 0)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Sem planta de situação com cotas do terreno para comparar.", "sem situação cotada");
-
-            if (outras.Count == 0)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Sem localização ou planta com cotas do terreno para comparar com a situação.", "sem localização/planta cotada", situacoes.Select(s => Loc(s.Folha, s.Vista.Nome)));
-
-            var medidasSit = new List<double>();
-            foreach (var val in situacoes.SelectMany(s => s.Cotas).Select(c => c.ValorM.Value))
             {
-                if (!medidasSit.Any(m => Math.Abs(m - val) <= tol.DistanciaM + 1e-9))
-                    medidasSit.Add(val);
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma planta de situação encontrada para conferir as medidas do terreno.", "sem situação", naoLidas));
             }
-
-            var divergencias = new List<string>();
-            var locaisErro = new List<LocalAchado>();
-            foreach (var item in outras)
+            else
             {
-                foreach (var cota in item.Cotas)
+                var faltouSit = medidas.Where(m => !situacoes.Any(s => ContemMedida(s.Valores, m))).ToList();
+                if (faltouSit.Count > 0)
                 {
-                    var val = cota.ValorM.Value;
-                    if (!medidasSit.Any(m => Math.Abs(m - val) <= tol.DistanciaM + 1e-9))
-                    {
-                        divergencias.Add(string.Format(Br, "{0}/{1}: {2:0.00} m não existe na situação", item.Folha, item.Vista.Nome, val));
-                        locaisErro.Add(Loc(item.Folha, item.Vista.Nome, cota.ElementoId, cota.PosicaoMm));
-                    }
+                    var txt = string.Join("; ", faltouSit.Select(m => string.Format(Br, "{0:0.00} m", m)));
+                    res.Add(CriarAchado(regra, SituacaoAchado.Corrigir,
+                        $"Medida(s) do terreno não encontrada(s) nas cotas da situação: {txt}.",
+                        txt, situacoes.Select(s => Loc(s.Folha, s.Vista.Nome))));
                 }
             }
 
-            if (divergencias.Count > 0)
-                return CriarAchado(regra, SituacaoAchado.Corrigir,
-                    "Cotas do terreno em localização ou planta não existem na planta de situação.",
-                    string.Join("; ", divergencias.Distinct()),
-                    locaisErro);
+            if (locEPlantas.Count > 0)
+            {
+                var todasValsLocPlanta = locEPlantas.SelectMany(x => x.Valores).ToList();
+                var faltouOutras = medidas.Where(m => !ContemMedida(todasValsLocPlanta, m)).ToList();
+                if (faltouOutras.Count > 0)
+                {
+                    var txt = string.Join("; ", faltouOutras.Select(m => string.Format(Br, "{0:0.00} m", m)));
+                    res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                        $"Medida(s) do terreno não encontrada(s) na localização ou plantas: {txt}.",
+                        txt, locEPlantas.Select(s => Loc(s.Folha, s.Vista.Nome))));
+                }
+            }
+            else if (situacoes.Count > 0)
+            {
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Sem localização ou planta baixa para conferir as medidas do terreno.", "sem localização/planta"));
+            }
 
-            return CriarAchado(regra, SituacaoAchado.Ok, "Todas as medidas do terreno em localização e plantas existem na situação.",
-                string.Format(Br, "{0} medida(s) distinta(s) na situação", medidasSit.Count),
-                situacoes.Select(s => Loc(s.Folha, s.Vista.Nome)).Concat(outras.Select(o => Loc(o.Folha, o.Vista.Nome))));
+            if (naoLidas.Count > 0 && res.Count == 0)
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Cotas não lidas em vistas de situação, localização ou planta.", "não lido", naoLidas));
+
+            if (res.Count == 0)
+            {
+                var locs = situacoes.Select(s => Loc(s.Folha, s.Vista.Nome)).Concat(locEPlantas.Select(o => Loc(o.Folha, o.Vista.Nome)));
+                res.Add(CriarAchado(regra, SituacaoAchado.Ok,
+                    "Todas as medidas informadas do terreno constam nas cotas da situação e das plantas/localização.",
+                    string.Join("; ", medidas.Select(m => string.Format(Br, "{0:0.00} m", m))), locs));
+            }
+
+            return res;
+        }
+
+        private static List<double> ExtrairTodosValoresCotas(IEnumerable<CotaLida> cotas)
+        {
+            var vals = new List<double>();
+            foreach (var c in cotas)
+            {
+                if (c.ValorM.HasValue && c.ValorM.Value > 0) vals.Add(c.ValorM.Value);
+                if (c.ValorTotalM.HasValue && c.ValorTotalM.Value > 0) vals.Add(c.ValorTotalM.Value);
+                if (c.ValoresSegmentosM != null)
+                {
+                    foreach (var s in c.ValoresSegmentosM)
+                        if (s > 0) vals.Add(s);
+                }
+            }
+            return vals;
+        }
+
+        private static AchadoProjetoLegal VerificarQuadroDisponivel(RegraProjetoLegal regra, DadosProjetoLegal dados)
+        {
+            if (dados.Quadro == null || !dados.Quadro.FoiLido || !dados.Quadro.Presente)
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Quadro de áreas do plugin não encontrado ou não lido.", "sem quadro");
+            if (dados.Quadro.QuadroForaDasFolhas)
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Quadro de áreas desenhado pelo plugin está fora das folhas PL-.", "quadro fora das folhas PL-");
+            if (dados.Quadro.QuadroAntigoTextosSoltos || !dados.Quadro.EhDoPlugin)
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Quadro antigo em textos soltos: conferir à mão ou desenhar pelo plugin.", "quadro antigo");
+            return null;
         }
 
         // QUA-1: Tolerância de 0,005 m² por parcela somada + 0,005 do total
         private static AchadoProjetoLegal AvaliarQua1(RegraProjetoLegal regra, DadosProjetoLegal dados, ToleranciasProjetoLegal tol)
         {
-            if (dados.Quadro == null || !dados.Quadro.FoiLido || !dados.Quadro.Presente)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Quadro de áreas do plugin não encontrado ou não lido.", "sem quadro");
-
-            if (dados.Quadro.QuadroAntigoTextosSoltos || !dados.Quadro.EhDoPlugin)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Quadro antigo em textos soltos: conferir à mão ou desenhar pelo plugin.", "quadro antigo");
+            var indisp = VerificarQuadroDisponivel(regra, dados);
+            if (indisp != null) return indisp;
 
             var terreno = ExtrairPrimeiroNumeroBr(dados.Quadro.ObterValor("terreno.area"));
             var projecao = ExtrairPrimeiroNumeroBr(dados.Quadro.ObterValor("projecao.area"));
@@ -884,11 +941,8 @@ namespace Prancheta.Regras
         // QUA-5: Limites do quadro coerentes: o valor em m² corresponde ao percentual sobre o terreno
         private static AchadoProjetoLegal AvaliarQua5(RegraProjetoLegal regra, DadosProjetoLegal dados, ToleranciasProjetoLegal tol)
         {
-            if (dados.Quadro == null || !dados.Quadro.FoiLido || !dados.Quadro.Presente)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Quadro de áreas não encontrado ou não lido.", "sem quadro");
-
-            if (dados.Quadro.QuadroAntigoTextosSoltos || !dados.Quadro.EhDoPlugin)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Quadro antigo em textos soltos: conferir à mão ou desenhar pelo plugin.", "quadro antigo");
+            var indisp = VerificarQuadroDisponivel(regra, dados);
+            if (indisp != null) return indisp;
 
             var terreno = ExtrairPrimeiroNumeroBr(dados.Quadro.ObterValor("terreno.area"));
             if (!terreno.HasValue || terreno.Value <= 0)
@@ -918,11 +972,8 @@ namespace Prancheta.Regras
         // PER-2: Deduplicar por ElementoId; não somar ambientes com regiões/pisos (se ambos existirem e diferirem -> ConferirAMao)
         private static AchadoProjetoLegal AvaliarPer2(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados, Cidade cidade, ConfigProjetoLegal config)
         {
-            if (dados.Quadro == null || !dados.Quadro.FoiLido || !dados.Quadro.Presente)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Quadro de áreas não encontrado ou não lido.", "sem quadro");
-
-            if (dados.Quadro.QuadroAntigoTextosSoltos || !dados.Quadro.EhDoPlugin)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Quadro antigo em textos soltos: conferir à mão ou desenhar pelo plugin.", "quadro antigo");
+            var indisp = VerificarQuadroDisponivel(regra, dados);
+            if (indisp != null) return indisp;
 
             var terreno = ExtrairPrimeiroNumeroBr(dados.Quadro.ObterValor("terreno.area"));
             var (_, permQuadro) = ExtrairPercentualEArea(dados.Quadro.ObterValor("indices.perm.exist"));
@@ -1140,11 +1191,8 @@ namespace Prancheta.Regras
         // ALT-2 (modo P): se alguma cota dos cortes bater com a do quadro -> OK; se nenhuma bater -> ConferirAMao (nunca Corrigir)
         private static AchadoProjetoLegal AvaliarAlt2(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados, ToleranciasProjetoLegal tol)
         {
-            if (dados.Quadro == null || !dados.Quadro.FoiLido || !dados.Quadro.Presente)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Quadro de áreas não encontrado ou não lido.", "sem quadro");
-
-            if (dados.Quadro.QuadroAntigoTextosSoltos || !dados.Quadro.EhDoPlugin)
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Quadro antigo em textos soltos: conferir à mão ou desenhar pelo plugin.", "quadro antigo");
+            var indisp = VerificarQuadroDisponivel(regra, dados);
+            if (indisp != null) return indisp;
 
             var altQuadro = ExtrairPrimeiroNumeroBr(dados.Quadro.ObterValor("altura.exist"));
             if (!altQuadro.HasValue)
@@ -1328,7 +1376,7 @@ namespace Prancheta.Regras
         private static string SomenteDigitos(string s) =>
             string.IsNullOrEmpty(s) ? "" : new string(s.Where(char.IsDigit).ToArray());
 
-        private static string NormalizarTexto(string s)
+        public static string NormalizarTexto(string s)
         {
             if (string.IsNullOrWhiteSpace(s)) return "";
             var norm = s.Normalize(NormalizationForm.FormD);
@@ -1339,6 +1387,79 @@ namespace Prancheta.Regras
                     sb.Append(char.ToLowerInvariant(c));
             }
             return sb.ToString().Normalize(NormalizationForm.FormC);
+        }
+
+        public static TipoVistaLegal ClassificarVista(string tituloNaFolha, string nomeVista, string viewTypeNome)
+        {
+            var texto = NormalizarTexto($"{tituloNaFolha} {nomeVista}");
+            if (texto.Contains("situacao")) return TipoVistaLegal.Situacao;
+            if (texto.Contains("localizacao")) return TipoVistaLegal.Localizacao;
+            if (texto.Contains("cobertura")) return TipoVistaLegal.Cobertura;
+
+            var vt = (viewTypeNome ?? "").Trim();
+            if (string.Equals(vt, "FloorPlan", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(vt, "AreaPlan", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(vt, "CeilingPlan", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(vt, "EngineeringPlan", StringComparison.OrdinalIgnoreCase))
+                return TipoVistaLegal.Planta;
+            if (string.Equals(vt, "Section", StringComparison.OrdinalIgnoreCase)) return TipoVistaLegal.Corte;
+            if (string.Equals(vt, "Elevation", StringComparison.OrdinalIgnoreCase)) return TipoVistaLegal.Fachada;
+            if (string.Equals(vt, "Legend", StringComparison.OrdinalIgnoreCase)) return TipoVistaLegal.Legenda;
+            return TipoVistaLegal.Outro;
+        }
+
+        private static readonly Regex RegexDimEsquadria = new Regex(
+            @"(?<l>\d+(?:[.,]\d+)?)\s*[xX×]\s*(?<h>\d+(?:[.,]\d+)?)(?:\s*/\s*(?<p>\d+(?:[.,]\d+)?))?",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RegexCodigoEsquadria = new Regex(
+            @"(?<cod>[PJpj]\s*\d+[A-Za-z]?)",
+            RegexOptions.Compiled);
+
+        public static (bool TemDimensoes, double? LarguraM, double? AlturaM, double? PeitorilM, string Codigo) InterpretarTextoIdentificadorEsquadria(string texto)
+        {
+            if (string.IsNullOrWhiteSpace(texto))
+                return (false, null, null, null, "");
+
+            var mCod = RegexCodigoEsquadria.Match(texto);
+            var codigo = mCod.Success ? Compactar(mCod.Groups["cod"].Value).ToUpperInvariant() : "";
+
+            var mDim = RegexDimEsquadria.Match(texto);
+            if (!mDim.Success)
+                return (false, null, null, null, codigo);
+
+            var larg = ExtrairPrimeiroNumeroBr(mDim.Groups["l"].Value);
+            var alt = ExtrairPrimeiroNumeroBr(mDim.Groups["h"].Value);
+            var peit = mDim.Groups["p"].Success ? ExtrairPrimeiroNumeroBr(mDim.Groups["p"].Value) : null;
+
+            // Converte cm para m quando >= 10 (ex.: "80,00x210,00" -> 0,80 x 2,10; peitoril "0,90" já está em m, "90" -> 0,90)
+            double? ParaMetros(double? v, bool peitoril = false)
+            {
+                if (!v.HasValue) return null;
+                if (peitoril) return v.Value >= 20 ? v.Value / 100.0 : v.Value;
+                return v.Value >= 10 ? v.Value / 100.0 : v.Value;
+            }
+
+            return (larg.HasValue && alt.HasValue, ParaMetros(larg), ParaMetros(alt), ParaMetros(peit, peitoril: true), codigo);
+        }
+
+        public static double? CalcularTotalCadeia(IEnumerable<double> segmentosM)
+        {
+            if (segmentosM == null) return null;
+            var lista = segmentosM.Where(v => v > 0).ToList();
+            return lista.Count > 0 ? lista.Sum() : (double?)null;
+        }
+
+        public static (bool EhPermeavel, bool NaoComputavel) ClassificarAmbientePermeavel(string nomeAmbiente, ConfigProjetoLegal config)
+        {
+            if (string.IsNullOrWhiteSpace(nomeAmbiente)) return (false, false);
+            var norm = NormalizarTexto(nomeAmbiente);
+            var naoComp = norm.Contains("nao computavel") || norm.Contains("nao-computavel");
+            var termos = new List<string> { "permeavel" };
+            if (config?.Sinonimos != null && config.Sinonimos.TryGetValue("permeavel", out var sin))
+                termos.AddRange(sin);
+            var ehPerm = termos.Any(t => !string.IsNullOrWhiteSpace(t) && norm.Contains(NormalizarTexto(t)));
+            return (ehPerm, naoComp);
         }
     }
 }

@@ -74,6 +74,8 @@ namespace Prancheta.Regras
     {
         public string ElementoId { get; set; } = "";
         public double? ValorM { get; set; }
+        public List<double> ValoresSegmentosM { get; set; } = new List<double>();
+        public double? ValorTotalM { get; set; }
         public int TotalSegmentos { get; set; } = 1;
         public int ComTextoSubstituido { get; set; }
         public int ComTextoVazio { get; set; }
@@ -157,6 +159,7 @@ namespace Prancheta.Regras
         public string TituloNaFolha { get; set; } = "";
         public TipoVistaLegal Tipo { get; set; } = TipoVistaLegal.Outro;
         public int Escala { get; set; }
+        public bool MostrarTituloNaFolha { get; set; } = true;
         public double? AreaPermeavelRegioesM2 { get; set; }
         public GrupoLido<TextoLido> Textos { get; set; } = new GrupoLido<TextoLido>();
         public GrupoLido<CotaLida> Cotas { get; set; } = new GrupoLido<CotaLida>();
@@ -199,6 +202,7 @@ namespace Prancheta.Regras
         public bool Presente { get; set; }
         public bool EhDoPlugin { get; set; }
         public bool QuadroAntigoTextosSoltos { get; set; }
+        public bool QuadroForaDasFolhas { get; set; }
         public List<LinhaQuadroLida> Linhas { get; set; } = new List<LinhaQuadroLida>();
 
         public string ObterValor(string chave) =>
@@ -214,6 +218,7 @@ namespace Prancheta.Regras
         public List<string> DocumentosProprietarios { get; set; } = new List<string>();
         public string Endereco { get; set; } = "";
         public string NumeroEndereco { get; set; } = "";
+        public List<double> MedidasTerreno { get; set; } = new List<double>();
         public List<ParametroInventario> ParametrosProjeto { get; set; } = new List<ParametroInventario>();
         public QuadroLido Quadro { get; set; }
     }

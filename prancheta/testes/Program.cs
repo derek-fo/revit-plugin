@@ -1515,6 +1515,7 @@ var dadosOk = new DadosProjetoLegal
     DocumentosProprietarios = new List<string> { "111.222.333-44" },
     Endereco = "Rua Modelo",
     NumeroEndereco = "100",
+    MedidasTerreno = new List<double> { 15.00, 30.00 },
     Quadro = new QuadroLido
     {
         FoiLido = true, Presente = true, EhDoPlugin = true,
@@ -1564,6 +1565,7 @@ var dadosErroQuadro = new DadosProjetoLegal
     DocumentosProprietarios = new List<string> { "999.888.777-66" },
     Endereco = "Rua Diferente",
     NumeroEndereco = "200",
+    MedidasTerreno = new List<double> { 15.00, 30.00 },
     Quadro = new QuadroLido
     {
         FoiLido = true, Presente = true, EhDoPlugin = true,
@@ -1674,7 +1676,7 @@ Certo("item 2 (FOL-4): 1:500 falha e 1 escala com Como indicada vira ConferirAMa
     resFol4.Any(a => a.Situacao == SituacaoAchado.Corrigir && a.Folhas.Contains("PL-002") && !a.Folhas.Contains("PL-001"))
     && resFol4.Any(a => a.Situacao == SituacaoAchado.ConferirAMao && a.Folhas.Contains("PL-003")));
 
-// 3. SIT-5: medida repetida e medida ausente não dão erro; medida que não existe na situação dá erro
+// 3. SIT-5: medidas da matrícula encontradas por segmento ou total da cadeia; faltou na situação -> Corrigir, faltou na planta -> ConferirAMao
 var fSit5 = new List<FolhaLida>
 {
     new FolhaLida
@@ -1684,17 +1686,18 @@ var fSit5 = new List<FolhaLida>
             new VistaLida
             {
                 Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
-                Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { EhCotaTerreno = true, ValorM = 15.00 }, new CotaLida { EhCotaTerreno = true, ValorM = 30.00 })
+                Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ValoresSegmentosM = new List<double> { 10.00, 5.00 }, ValorTotalM = 15.00 }, new CotaLida { ValorM = 30.00 })
             },
             new VistaLida
             {
                 Nome = "Planta", Tipo = TipoVistaLegal.Planta,
-                Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { EhCotaTerreno = true, ValorM = 15.00 }, new CotaLida { EhCotaTerreno = true, ValorM = 15.00 })
+                Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ValorM = 15.00 })
             })
     }
 };
-Certo("item 3 (SIT-5): medida repetida e medida ausente não dão erro",
-    AnaliseProjetoLegal.Executar(fSit5, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SIT-5").Situacao == SituacaoAchado.Ok);
+var resSit5 = AnaliseProjetoLegal.Executar(fSit5, dadosOk, pelotas, cfgPl).Achados.Where(a => a.RegraId == "SIT-5").ToList();
+Certo("item 3 (SIT-5): cadeia 10+5=15 bate na situação e medida faltante só na planta dá ConferirAMao (não Corrigir)",
+    resSit5.Count == 1 && resSit5[0].Situacao == SituacaoAchado.ConferirAMao && resSit5[0].Encontrado.Contains("30,00 m"));
 
 // 4. QUA-1: tolerância de 0,005 por parcela + 0,005 do total (3 parcelas -> 0,02 m²)
 var dQua1Tol = new DadosProjetoLegal
@@ -1864,6 +1867,39 @@ Certo("item 16: folha placeholder ignorada em FOL-2, FOL-10 e FOL-11",
     resPh.Achados.Single(a => a.RegraId == "FOL-2").Situacao == SituacaoAchado.Ok
     && resPh.Achados.Single(a => a.RegraId == "FOL-10").Situacao == SituacaoAchado.Ok
     && resPh.Achados.Single(a => a.RegraId == "FOL-11").Situacao == SituacaoAchado.Ok);
+
+// Helpers puros de leitura (Passo 2)
+var idEsq = AnaliseProjetoLegal.InterpretarTextoIdentificadorEsquadria("80,00x210,00/0,90P01");
+Certo("leitura de identificador de esquadria 80,00x210,00/0,90P01",
+    idEsq.TemDimensoes && Math.Abs((idEsq.LarguraM ?? 0) - 0.80) < 0.001 && Math.Abs((idEsq.AlturaM ?? 0) - 2.10) < 0.001 && Math.Abs((idEsq.PeitorilM ?? 0) - 0.90) < 0.001 && idEsq.Codigo == "P01");
+Certo("classificação de vista por título/nome e ViewType",
+    AnaliseProjetoLegal.ClassificarVista("Planta de Situação", "Vista 1", "FloorPlan") == TipoVistaLegal.Situacao
+    && AnaliseProjetoLegal.ClassificarVista("", "Localização", "DraftingView") == TipoVistaLegal.Localizacao
+    && AnaliseProjetoLegal.ClassificarVista("", "Cobertura", "FloorPlan") == TipoVistaLegal.Cobertura
+    && AnaliseProjetoLegal.ClassificarVista("", "Térreo", "FloorPlan") == TipoVistaLegal.Planta
+    && AnaliseProjetoLegal.ClassificarVista("", "Corte AA", "Section") == TipoVistaLegal.Corte);
+Igual("total de cadeia de cotas", 22.50, AnaliseProjetoLegal.CalcularTotalCadeia(new[] { 10.0, 5.0, 7.5 }) ?? 0, 0.001);
+var permTeste = AnaliseProjetoLegal.ClassificarAmbientePermeavel("Jardim não computável", cfgPl);
+Certo("classificação de ambiente permeável e não computável", permTeste.EhPermeavel && permTeste.NaoComputavel);
+
+var dadosQuadroFora = new DadosProjetoLegal
+{
+    DataHoje = new DateTime(2026, 12, 29),
+    Quadro = new QuadroLido { FoiLido = true, Presente = true, EhDoPlugin = true, QuadroForaDasFolhas = true }
+};
+Certo("quadro fora das folhas PL- dá ConferirAMao em QUA-1",
+    AnaliseProjetoLegal.Executar(folhasOk, dadosQuadroFora, pelotas, cfgPl).Achados.Single(a => a.RegraId == "QUA-1").Situacao == SituacaoAchado.ConferirAMao);
+
+var fFol9Oculto = new List<FolhaLida>
+{
+    CriarFolhaOk("PL-001", "1:50", new[]
+    {
+        new VistaLida { VistaId = "v1", Nome = "PL - N1 - Térreo", TituloNaFolha = "", MostrarTituloNaFolha = false, Tipo = TipoVistaLegal.Planta, Escala = 50 },
+        new VistaLida { VistaId = "v2", Nome = "Planta", TituloNaFolha = "Planta Baixa", MostrarTituloNaFolha = true, Tipo = TipoVistaLegal.Planta, Escala = 50 }
+    })
+};
+Certo("FOL-9 ignora viewport cujo tipo não mostra título",
+    AnaliseProjetoLegal.Executar(fFol9Oculto, dadosOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-9").Situacao == SituacaoAchado.Ok);
 
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

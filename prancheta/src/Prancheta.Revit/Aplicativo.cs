@@ -19,6 +19,7 @@ namespace Prancheta.Revit
         private PushButton _viabilidade;
         private PushButton _planosArea;
         private PushButton _atualizarQuadro;
+        private PushButton _projetoLegal;
         private PushButton _inventario;
 
         public Result OnStartup(UIControlledApplication app)
@@ -43,6 +44,12 @@ namespace Prancheta.Revit
                 ToolTip = "Mede os planos de área, projeção, permeabilidade e altura do projeto e mostra o relatório."
             };
             _atualizarQuadro = painel.AddItem(dadosQuadro) as PushButton;
+
+            var dadosProjetoLegal = new PushButtonData("Prancheta.ProjetoLegal", "Projeto legal", caminho, typeof(ComandoProjetoLegal).FullName)
+            {
+                ToolTip = "Confere as folhas PL- antes do envio à prefeitura."
+            };
+            _projetoLegal = painel.AddItem(dadosProjetoLegal) as PushButton;
 
             var dadosInventario = new PushButtonData("Prancheta.InventarioPL", "Inventário\nPL-", caminho, typeof(ComandoInventarioFolhas).FullName)
             {
@@ -86,6 +93,11 @@ namespace Prancheta.Revit
             {
                 _atualizarQuadro.LargeImage = Icone.AtualizarQuadro(32, escuro);
                 _atualizarQuadro.Image = Icone.AtualizarQuadro(16, escuro);
+            }
+            if (_projetoLegal != null)
+            {
+                _projetoLegal.LargeImage = Icone.Viabilidade(32, escuro);
+                _projetoLegal.Image = Icone.Viabilidade(16, escuro);
             }
             if (_inventario != null)
             {

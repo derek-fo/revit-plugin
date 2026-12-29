@@ -1,0 +1,505 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.UI;
+using Prancheta.Regras;
+using ComboBox = System.Windows.Controls.ComboBox;
+using Grid = System.Windows.Controls.Grid;
+using TextBox = System.Windows.Controls.TextBox;
+using Visibility = System.Windows.Visibility;
+
+namespace Prancheta.Revit
+{
+    /// <summary>Janela do Passo 3 do Projeto Legal: dados opcionais, análise das 20 regras do 1A e navegação para folhas/elementos.</summary>
+    internal class JanelaProjetoLegal : Window
+    {
+        private static readonly Brush Fundo = Cor(0x22, 0x29, 0x33);
+        private static readonly Brush Painel = Cor(0x2B, 0x34, 0x40);
+        private static readonly Brush Borda = Cor(0x3F, 0x4B, 0x5C);
+        private static readonly Brush Texto = Cor(0xE6, 0xEC, 0xF2);
+        private static readonly Brush TextoSuave = Cor(0x9A, 0xA7, 0xB8);
+        private static readonly Brush Azul = Cor(0x06, 0x96, 0xD7);
+        private static readonly Brush Vermelho = Cor(0xE5, 0x53, 0x4B);
+        private static readonly Brush Laranja = Cor(0xF0, 0xA8, 0x3C);
+        private static readonly Brush Verde = Cor(0x3F, 0xB9, 0x50);
+
+        private readonly TarefaRevit _tarefa;
+        private readonly ExternalEvent _evento;
+
+        private readonly ComboBox _comboTipo;
+        private readonly TextBox _txtProprietarios;
+        private readonly TextBox _txtDocumentos;
+        private readonly TextBox _txtEndereco;
+        private readonly TextBox _txtNumero;
+        private readonly TextBox _txtMedidas;
+
+        private readonly TextBlock _resumoTotais;
+        private readonly TextBlock _statusBarra;
+        private readonly ComboBox _filtroFolha;
+        private readonly ComboBox _filtroSituacao;
+        private readonly StackPanel _listaPendentes;
+        private readonly Expander _expanderResolvidos;
+        private readonly StackPanel _listaResolvidos;
+
+        private ResultadoProjetoLegal _resultado = new ResultadoProjetoLegal();
+
+        public JanelaProjetoLegal(TarefaRevit tarefa, ExternalEvent evento, DadosProjetoLegalSalvos iniciais)
+        {
+            _tarefa = tarefa;
+            _evento = evento;
+
+            Title = "Projeto legal — " + Identidade.Nome;
+            Width = 940;
+            Height = 760;
+            MinWidth = 720;
+            MinHeight = 560;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Background = Fundo;
+            Foreground = Texto;
+            Icon = Icone.Viabilidade(32, escuro: true);
+
+            var root = new Grid { Margin = new Thickness(16) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Dados
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Totais e filtros
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Lista
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Rodapé
+
+            // 1. Formulário de dados opcionais
+            var cardDados = new Border
+            {
+                Background = Painel,
+                BorderBrush = Borda,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(12),
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+
+            var gridDados = new Grid();
+            for (var i = 0; i < 6; i++) gridDados.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            gridDados.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            gridDados.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            gridDados.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            _comboTipo = CriarCombo(new[] { "Casa", "Multifamiliar", "Comercial" }, (int)(iniciais?.TipoProjeto ?? TipoProjetoLegal.Casa));
+            _txtProprietarios = CriarCaixa(iniciais?.Proprietarios);
+            _txtDocumentos = CriarCaixa(iniciais?.DocumentosProprietarios);
+            _txtEndereco = CriarCaixa(iniciais?.Endereco);
+            _txtNumero = CriarCaixa(iniciais?.NumeroEndereco);
+            _txtMedidas = CriarCaixa(iniciais?.MedidasTerreno);
+
+            AdicionarCampo(gridDados, 0, 0, 1, "Tipo de projeto", _comboTipo);
+            AdicionarCampo(gridDados, 0, 1, 3, "Proprietários (separar por ;)", _txtProprietarios);
+            AdicionarCampo(gridDados, 0, 4, 2, "CPF / CNPJ (separar por ;)", _txtDocumentos);
+            AdicionarCampo(gridDados, 1, 0, 3, "Endereço", _txtEndereco);
+            AdicionarCampo(gridDados, 1, 3, 1, "Número", _txtNumero);
+            AdicionarCampo(gridDados, 1, 4, 2, "Medidas do terreno (m, ex.: 15,00; 30,00)", _txtMedidas);
+
+            var barraBotoes = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
+            var btnSalvar = CriarBotao("Salvar dados", secundario: true);
+            btnSalvar.Margin = new Thickness(0, 0, 8, 0);
+            btnSalvar.Click += (s, e) => SalvarDados();
+            var btnAnalisar = CriarBotao("Analisar de novo", secundario: false);
+            btnAnalisar.Click += (s, e) => ExecutarAnalise();
+            barraBotoes.Children.Add(btnSalvar);
+            barraBotoes.Children.Add(btnAnalisar);
+            Grid.SetRow(barraBotoes, 2);
+            Grid.SetColumnSpan(barraBotoes, 6);
+            gridDados.Children.Add(barraBotoes);
+
+            cardDados.Child = gridDados;
+            Grid.SetRow(cardDados, 0);
+            root.Children.Add(cardDados);
+
+            // 2. Resumo e filtros
+            var barraResumo = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            barraResumo.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            barraResumo.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            barraResumo.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            _resumoTotais = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(_resumoTotais, 0);
+            barraResumo.Children.Add(_resumoTotais);
+
+            _filtroFolha = CriarCombo(new[] { "Todas as folhas" }, 0);
+            _filtroFolha.Width = 170;
+            _filtroFolha.Margin = new Thickness(8, 0, 8, 0);
+            _filtroFolha.SelectionChanged += (s, e) => AtualizarLista();
+            Grid.SetColumn(_filtroFolha, 1);
+            barraResumo.Children.Add(_filtroFolha);
+
+            _filtroSituacao = CriarCombo(new[] { "Pendentes (Corrigir e Conferir)", "Todas", "Corrigir", "Conferir à mão", "OK", "Não se aplica" }, 0);
+            _filtroSituacao.Width = 220;
+            _filtroSituacao.SelectionChanged += (s, e) => AtualizarLista();
+            Grid.SetColumn(_filtroSituacao, 2);
+            barraResumo.Children.Add(_filtroSituacao);
+
+            Grid.SetRow(barraResumo, 1);
+            root.Children.Add(barraResumo);
+
+            // 3. Lista de achados
+            var scroll = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Background = Painel,
+                BorderBrush = Borda,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10)
+            };
+            var containerListas = new StackPanel();
+            _listaPendentes = new StackPanel();
+            containerListas.Children.Add(_listaPendentes);
+
+            _listaResolvidos = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+            _expanderResolvidos = new Expander
+            {
+                Header = "OK e Não se aplica (0)",
+                Foreground = TextoSuave,
+                IsExpanded = false,
+                Margin = new Thickness(0, 10, 0, 0),
+                Content = _listaResolvidos
+            };
+            containerListas.Children.Add(_expanderResolvidos);
+            scroll.Content = containerListas;
+
+            Grid.SetRow(scroll, 2);
+            root.Children.Add(scroll);
+
+            // 4. Rodapé
+            var rodape = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+            rodape.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            rodape.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            _statusBarra = new TextBlock { Foreground = TextoSuave, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(_statusBarra, 0);
+            rodape.Children.Add(_statusBarra);
+
+            var avisoFixo = new TextBlock
+            {
+                Text = "Esta conferência não substitui a análise da prefeitura.",
+                Foreground = TextoSuave,
+                FontSize = 12,
+                FontStyle = FontStyles.Italic,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(avisoFixo, 1);
+            rodape.Children.Add(avisoFixo);
+
+            Grid.SetRow(rodape, 3);
+            root.Children.Add(rodape);
+
+            Content = root;
+            Loaded += (s, e) => ExecutarAnalise();
+            Closed += (s, e) => _evento.Dispose();
+        }
+
+        private DadosProjetoLegalSalvos LerFormulario() => new DadosProjetoLegalSalvos
+        {
+            TipoProjeto = (TipoProjetoLegal)Math.Max(0, _comboTipo.SelectedIndex),
+            Proprietarios = _txtProprietarios.Text ?? "",
+            DocumentosProprietarios = _txtDocumentos.Text ?? "",
+            Endereco = _txtEndereco.Text ?? "",
+            NumeroEndereco = _txtNumero.Text ?? "",
+            MedidasTerreno = _txtMedidas.Text ?? ""
+        };
+
+        private void SalvarDados()
+        {
+            var form = LerFormulario();
+            _statusBarra.Text = "Salvando dados no projeto…";
+            var ok = _tarefa.Preparar(app =>
+            {
+                var doc = app.ActiveUIDocument?.Document ?? throw new InvalidOperationException("Nenhum projeto aberto.");
+                using var t = new Transaction(doc, "Salvar dados do Projeto Legal");
+                t.Start();
+                ProjetoLegalGravado.Gravar(doc, form);
+                t.Commit();
+                return true;
+            }, (_, erro) =>
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    _statusBarra.Text = string.IsNullOrWhiteSpace(erro)
+                        ? "Dados salvos no projeto."
+                        : $"Erro ao salvar: {erro}";
+                });
+            });
+            if (ok) _evento.Raise();
+        }
+
+        private void ExecutarAnalise()
+        {
+            var form = LerFormulario();
+            _statusBarra.Text = "Analisando folhas PL-…";
+            var ok = _tarefa.Preparar(app =>
+            {
+                var doc = app.ActiveUIDocument?.Document ?? throw new InvalidOperationException("Nenhum projeto aberto.");
+                var pastaCidades = Path.Combine(Aplicativo.Pasta, "cidades");
+                var cidades = Cidade.LerPasta(pastaCidades);
+                var pelotas = cidades.FirstOrDefault(c => c.Id == "pelotas") ?? cidades.FirstOrDefault();
+                var config = ConfigProjetoLegal.LerPasta(pastaCidades, "pelotas");
+
+                var (folhas, paramsProj, quadro, modificado) = LeitorProjetoLegalRevit.Ler(doc, config);
+                var dadosMotor = ProjetoLegalGravado.ConverterParaMotor(form, DateTime.Today);
+                dadosMotor.ParametrosProjeto = paramsProj;
+                dadosMotor.Quadro = quadro;
+
+                var resultado = AnaliseProjetoLegal.Executar(folhas, dadosMotor, pelotas, config);
+                return (Folhas: folhas, Resultado: resultado, Modificado: modificado);
+            }, (resObj, erro) =>
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    if (!string.IsNullOrWhiteSpace(erro))
+                    {
+                        _statusBarra.Text = $"Erro na análise: {erro}";
+                        return;
+                    }
+                    var (folhas, resultado, modificado) = ((List<FolhaLida>, ResultadoProjetoLegal, bool))resObj;
+                    _resultado = resultado;
+                    PreencherFiltroFolhas(folhas);
+                    AtualizarLista();
+                    _statusBarra.Text = modificado
+                        ? "Atenção: o documento foi marcado como modificado durante a leitura."
+                        : $"Análise concluída em {folhas.Count} folha(s) PL- (sem alterar o modelo).";
+                });
+            });
+            if (ok) _evento.Raise();
+        }
+
+        private void NavegarParaAchado(AchadoProjetoLegal achado)
+        {
+            var local = achado.Locais?.FirstOrDefault();
+            var folhaNum = local?.Folha ?? achado.Folhas?.FirstOrDefault() ?? "";
+            var elemIdTexto = !string.IsNullOrWhiteSpace(local?.ElementoId) ? local.ElementoId : achado.ElementoId;
+
+            if (string.IsNullOrWhiteSpace(folhaNum) && string.IsNullOrWhiteSpace(elemIdTexto))
+            {
+                _statusBarra.Text = $"{achado.RegraId}: este item não tem folha nem elemento associado.";
+                return;
+            }
+
+            var ok = _tarefa.Preparar(app =>
+            {
+                var uidoc = app.ActiveUIDocument ?? throw new InvalidOperationException("Nenhum projeto aberto.");
+                var doc = uidoc.Document;
+
+                if (!string.IsNullOrWhiteSpace(folhaNum))
+                {
+                    var folha = new FilteredElementCollector(doc)
+                        .OfClass(typeof(ViewSheet))
+                        .Cast<ViewSheet>()
+                        .FirstOrDefault(s => !s.IsTemplate && string.Equals(s.SheetNumber, folhaNum, StringComparison.OrdinalIgnoreCase));
+                    if (folha == null)
+                        return $"Folha \"{folhaNum}\" não encontrada (pode ter sido renomeada ou apagada).";
+                    uidoc.ActiveView = folha;
+                }
+
+                if (!string.IsNullOrWhiteSpace(elemIdTexto) && long.TryParse(elemIdTexto, out var idNum))
+                {
+                    var eid = new ElementId(idNum);
+                    var elem = doc.GetElement(eid);
+                    if (elem == null || !elem.IsValidObject)
+                        return $"Folha {folhaNum} aberta, mas o elemento {elemIdTexto} não existe mais no projeto.";
+                    uidoc.Selection.SetElementIds(new List<ElementId> { eid });
+                    try { uidoc.ShowElements(eid); } catch { }
+                    return $"Folha {folhaNum} aberta e elemento {elemIdTexto} selecionado.";
+                }
+
+                return $"Folha {folhaNum} aberta.";
+            }, (msgObj, erro) =>
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    _statusBarra.Text = string.IsNullOrWhiteSpace(erro) ? (msgObj as string ?? "") : $"Não foi possível abrir: {erro}";
+                });
+            });
+            if (ok) _evento.Raise();
+        }
+
+        private void PreencherFiltroFolhas(List<FolhaLida> folhas)
+        {
+            var atual = _filtroFolha.SelectedItem as string;
+            _filtroFolha.Items.Clear();
+            _filtroFolha.Items.Add("Todas as folhas");
+            foreach (var f in folhas.Select(x => x.Numero).Distinct(StringComparer.OrdinalIgnoreCase))
+                _filtroFolha.Items.Add(f);
+            _filtroFolha.SelectedItem = atual != null && _filtroFolha.Items.Contains(atual) ? atual : "Todas as folhas";
+        }
+
+        private void AtualizarLista()
+        {
+            _resumoTotais.Text = $"Corrigir: {_resultado.TotalCorrigir}   |   Conferir à mão: {_resultado.TotalConferir}   |   OK: {_resultado.TotalOk}   |   Não se aplica: {_resultado.TotalNaoSeAplica}";
+
+            var folhaFiltro = _filtroFolha.SelectedItem as string;
+            var filtrarFolha = !string.IsNullOrWhiteSpace(folhaFiltro) && folhaFiltro != "Todas as folhas";
+            var sitIdx = _filtroSituacao.SelectedIndex;
+
+            var filtrados = _resultado.Achados.Where(a =>
+            {
+                if (filtrarFolha && !(a.Folhas != null && a.Folhas.Contains(folhaFiltro, StringComparer.OrdinalIgnoreCase)))
+                    return false;
+                return sitIdx switch
+                {
+                    2 => a.Situacao == SituacaoAchado.Corrigir,
+                    3 => a.Situacao == SituacaoAchado.ConferirAMao,
+                    4 => a.Situacao == SituacaoAchado.Ok,
+                    5 => a.Situacao == SituacaoAchado.NaoSeAplica,
+                    _ => true
+                };
+            }).ToList();
+
+            _listaPendentes.Children.Clear();
+            _listaResolvidos.Children.Clear();
+
+            var pendentes = filtrados.Where(a => a.Situacao == SituacaoAchado.Corrigir || a.Situacao == SituacaoAchado.ConferirAMao).ToList();
+            var resolvidos = filtrados.Where(a => a.Situacao == SituacaoAchado.Ok || a.Situacao == SituacaoAchado.NaoSeAplica).ToList();
+
+            if (sitIdx == 4 || sitIdx == 5)
+            {
+                foreach (var a in resolvidos) _listaPendentes.Children.Add(CriarCardAchado(a));
+                _expanderResolvidos.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                foreach (var a in pendentes) _listaPendentes.Children.Add(CriarCardAchado(a));
+                if (sitIdx == 0 && pendentes.Count == 0)
+                    _listaPendentes.Children.Add(new TextBlock { Text = "Nenhum item pendente para o filtro selecionado.", Foreground = TextoSuave, Margin = new Thickness(4) });
+
+                foreach (var a in resolvidos) _listaResolvidos.Children.Add(CriarCardAchado(a));
+                _expanderResolvidos.Header = $"OK e Não se aplica ({resolvidos.Count})";
+                _expanderResolvidos.Visibility = resolvidos.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private Border CriarCardAchado(AchadoProjetoLegal a)
+        {
+            var corSituacao = a.Situacao switch
+            {
+                SituacaoAchado.Corrigir => Vermelho,
+                SituacaoAchado.ConferirAMao => Laranja,
+                SituacaoAchado.Ok => Verde,
+                _ => TextoSuave
+            };
+            var rotuloSit = a.Situacao switch
+            {
+                SituacaoAchado.Corrigir => "CORRIGIR",
+                SituacaoAchado.ConferirAMao => "CONFERIR À MÃO",
+                SituacaoAchado.Ok => "OK",
+                _ => "NÃO SE APLICA"
+            };
+
+            var card = new Border
+            {
+                Background = Fundo,
+                BorderBrush = Borda,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(10, 8, 10, 8),
+                Margin = new Thickness(0, 0, 0, 6),
+                Cursor = Cursors.Hand
+            };
+            card.MouseLeftButtonUp += (s, e) => NavegarParaAchado(a);
+
+            var sp = new StackPanel();
+            var topo = new DockPanel();
+            var badge = new TextBlock
+            {
+                Text = rotuloSit,
+                Foreground = corSituacao,
+                FontWeight = FontWeights.Bold,
+                FontSize = 11,
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            DockPanel.SetDock(badge, Dock.Left);
+            topo.Children.Add(badge);
+
+            var titulo = new TextBlock
+            {
+                Text = $"{a.RegraId} — {a.Titulo}",
+                Foreground = Texto,
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 12.5
+            };
+            topo.Children.Add(titulo);
+            sp.Children.Add(topo);
+
+            sp.Children.Add(new TextBlock
+            {
+                Text = a.Mensagem,
+                Foreground = Texto,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12,
+                Margin = new Thickness(0, 3, 0, 0)
+            });
+
+            var folhasTxt = a.Folhas != null && a.Folhas.Count > 0 ? string.Join(", ", a.Folhas) : "—";
+            var encontradoTxt = string.IsNullOrWhiteSpace(a.Encontrado) ? "—" : a.Encontrado;
+            sp.Children.Add(new TextBlock
+            {
+                Text = $"Encontrado: {encontradoTxt}   |   Folhas: {folhasTxt}",
+                Foreground = TextoSuave,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 11,
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+
+            card.Child = sp;
+            return card;
+        }
+
+        private static void AdicionarCampo(Grid g, int row, int col, int colSpan, string rotulo, UIElement controle)
+        {
+            var sp = new StackPanel { Margin = new Thickness(4, 2, 4, 2) };
+            sp.Children.Add(new TextBlock { Text = rotulo, Foreground = TextoSuave, FontSize = 11, Margin = new Thickness(0, 0, 0, 2) });
+            sp.Children.Add(controle);
+            Grid.SetRow(sp, row);
+            Grid.SetColumn(sp, col);
+            Grid.SetColumnSpan(sp, colSpan);
+            g.Children.Add(sp);
+        }
+
+        private static TextBox CriarCaixa(string texto) => new TextBox
+        {
+            Text = texto ?? "",
+            Background = Fundo,
+            Foreground = Texto,
+            BorderBrush = Borda,
+            Padding = new Thickness(6, 4, 6, 4),
+            FontSize = 12
+        };
+
+        private static ComboBox CriarCombo(IEnumerable<string> itens, int selIndex)
+        {
+            var cb = new ComboBox { FontSize = 12, Padding = new Thickness(6, 4, 6, 4) };
+            foreach (var it in itens) cb.Items.Add(it);
+            cb.SelectedIndex = selIndex >= 0 && selIndex < cb.Items.Count ? selIndex : 0;
+            return cb;
+        }
+
+        private static Button CriarBotao(string texto, bool secundario) => new Button
+        {
+            Content = texto,
+            Padding = new Thickness(14, 6, 14, 6),
+            Background = secundario ? Fundo : Azul,
+            Foreground = secundario ? Texto : Brushes.White,
+            BorderBrush = Borda,
+            BorderThickness = new Thickness(secundario ? 1 : 0),
+            FontWeight = FontWeights.SemiBold,
+            Cursor = Cursors.Hand
+        };
+
+        private static SolidColorBrush Cor(byte r, byte g, byte b)
+        {
+            var br = new SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+            br.Freeze();
+            return br;
+        }
+    }
+}

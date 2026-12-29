@@ -82,7 +82,7 @@ Os artigos foram citados em pareceres. "CO" é o Código de Obras e "PD" o Plano
 | FEC-2 | Fechamento frontal e no recuo de ajardinamento: tipo indicado e, se for vazado, mínimo de 70 % de vazios. Sem fechamento, isso precisa estar escrito | CO 147 | T | P |
 | FEC-3 | Tipo de portão de veículos indicado. Basculante: recuo mínimo de 0,80 m do alinhamento | CO 130 §5º | T | P |
 | SIT-1 | Planta de situação com as medidas do lote iguais às da matrícula (valores informados) | parecer | T | P |
-| SIT-5 | Cotas do terreno na situação iguais às da localização e das plantas | parecer | T | A |
+| SIT-5 | Cotas do terreno na situação iguais às medidas informadas da matrícula; localização e plantas também conferidas | parecer | T | A |
 | SIT-2 | Distância até a esquina igual à da matrícula. Aceitar soma de trechos e pedir que o total esteja escrito | parecer | T | P |
 | SIT-3 | Três logradouros com nome e norte indicado | parecer | T | P |
 | SIT-4 | Limites do lote em todas as plantas baixas, coerentes com a planta de situação | parecer | T | P |
@@ -212,8 +212,10 @@ Lido em um projeto de casa. Falta repetir com um edifício, sem travar o Passo 1
 
 - Folhas `PL-`, ignorando espaços e maiúsculas. Nenhuma encontrada: avisar e parar.
 - Ler selo, textos, identificadores, cotas, ambientes, níveis, esquadrias, escadas, tabelas e legendas visíveis em cada vista.
+- Nesta primeira entrega (20 regras do 1A), lê só o necessário para essas 20 regras.
 - Imagem, PDF e DWG não são lidos: os itens que dependem deles viram "Conferir à mão".
 - Limites vêm do `EstudoGravado`. Sem estudo, as regras de lei viram "Conferir à mão", com o aviso "rode a Viabilidade".
+- `FOL-9`: ignora viewport cujo tipo não mostra título; `FOL-12`: só situação, localização, plantas e a própria folha, um achado por vínculo.
 
 **Pronto quando:** analisar não cria transação e não marca o arquivo como modificado.
 
@@ -221,10 +223,10 @@ Lido em um projeto de casa. Falta repetir com um edifício, sem travar o Passo 1
 
 Botão **"Projeto legal"**, no painel "Estudos".
 
-1. Antes de analisar: tipo de projeto, reforma ou obra nova, proprietários, endereço, medidas da matrícula, distância até a esquina e largura do passeio. Tudo é opcional; o que faltar deixa a regra em "Conferir à mão". Os dados pessoais ficam só no arquivo do projeto e não vão para log.
-2. Resultado: totais por situação e lista por prioridade, com filtro por folha. Cada item mostra o que foi encontrado, o que falta e o artigo.
-3. Clicar no item abre a folha e destaca o elemento, se houver.
-4. "Não se aplica", com motivo, gravado no projeto e reversível.
+1. Antes de analisar: tipo de projeto, proprietários, CPF/CNPJ, endereço, número e medidas do terreno (sugeridas pelo estudo gravado, se houver). Tudo é opcional; o que faltar deixa a regra em "Conferir à mão". Os dados pessoais ficam só no arquivo do projeto (gravados ao clicar em "Salvar dados") e não vão para log.
+2. Resultado: totais por situação e lista por prioridade ("Corrigir" primeiro), com filtro por folha e situação (`OK` e `Não se aplica` recolhidos). Cada item mostra o que foi encontrado e as folhas.
+3. Clicar no item abre a folha e seleciona o elemento, via `ExternalEvent`.
+4. (Próxima etapa) "Não se aplica" manual com motivo, gravado no projeto e reversível, e demais regras do 1B.
 5. Texto fixo: "Esta conferência não substitui a análise da prefeitura."
 
 ## Passo 4: marcações
@@ -265,5 +267,5 @@ Botão **"Projeto legal"**, no painel "Estudos".
 | 0 | Inventário das folhas | Arquiteto, com dois projetos |
 | 1A | Motor e regras de coerência, com testes | Dev |
 | 1B | Demais regras, com testes | Dev |
-| 2 e 3 | Leitura, botão e janela | Arquiteto, no Revit |
+| 2 e 3 | Leitura e janela (primeiro com as 20 regras do 1A; depois 1B e "Não se aplica" manual) | Arquiteto, no Revit |
 | 4 | Marcar e limpar | Arquiteto, numa cópia do projeto |
