@@ -4,8 +4,8 @@ Um botão que confere as folhas do projeto legal antes do envio à prefeitura e 
 
 | Item | Valor |
 |---|---|
-| Situação | Plano. Nada implementado |
-| Data | 23/12/2026 |
+| Situação | Passo 0 concluído com uma casa. Próximo: Passo 1A |
+| Data | 23/12/2026, revisto em 29/12/2026 |
 | Base | `derek-fo/projeto_legal` |
 
 Implemente **um passo por vez**, na ordem. Não comece o seguinte antes de o anterior estar aceito.
@@ -27,6 +27,10 @@ Implemente **um passo por vez**, na ordem. Não comece o seguinte antes de o ant
 | Padrão das folhas | O do escritório difere do projeto de referência. Organização diferente não é erro |
 | Assinatura | **Não é conferida.** É feita depois de gerar os PDFs. Campo de assinatura vazio não é erro |
 | Recuo de fundos | Até 10 m: 3,00 m (PD 123, V). Regime de 13 m: R = 0,4 × H / 2 (PD 124, §1º, a). Ver REC-4 |
+| Quadro de áreas | Só o quadro **desenhado pelo plugin** é conferido, pelos textos marcados. Quadro antigo, em linhas e textos soltos: "Conferir à mão", com a sugestão de desenhar pelo plugin |
+| Situação | O DWG é só fundo. O terreno é cotado com cotas do Revit, e essas medidas têm de bater com as das plantas |
+| Matrícula | Nunca vai nas folhas. As medidas são digitadas na janela |
+| Revisão e data | Iguais em todas as folhas `PL-`. Diferença é erro |
 | Integração | Viabilidade, quadro de áreas e projeto legal vão usar os mesmos dados, em outra etapa |
 
 ## Regras do módulo
@@ -78,13 +82,14 @@ Os artigos foram citados em pareceres. "CO" é o Código de Obras e "PD" o Plano
 | FEC-2 | Fechamento frontal e no recuo de ajardinamento: tipo indicado e, se for vazado, mínimo de 70 % de vazios. Sem fechamento, isso precisa estar escrito | CO 147 | T | P |
 | FEC-3 | Tipo de portão de veículos indicado. Basculante: recuo mínimo de 0,80 m do alinhamento | CO 130 §5º | T | P |
 | SIT-1 | Planta de situação com as medidas do lote iguais às da matrícula (valores informados) | parecer | T | P |
+| SIT-5 | Cotas do terreno na situação iguais às da localização e das plantas | parecer | T | A |
 | SIT-2 | Distância até a esquina igual à da matrícula. Aceitar soma de trechos e pedir que o total esteja escrito | parecer | T | P |
 | SIT-3 | Três logradouros com nome e norte indicado | parecer | T | P |
 | SIT-4 | Limites do lote em todas as plantas baixas, coerentes com a planta de situação | parecer | T | P |
 | SEL-1 | Selo de **todas** as pranchas com nome e CPF ou CNPJ de **todos** os proprietários | parecer | T | A |
 | SEL-2 | Endereço e número iguais aos informados e iguais entre pranchas. Em unificação, todos os lotes | parecer | T | A |
 | PER-1 | Áreas permeáveis em planta, com m² de cada uma e tipo de revestimento | CO 21 | T | P |
-| PER-2 | Soma das áreas permeáveis igual à do quadro e, no mínimo, 20 % do terreno | CO 21 | T | A |
+| PER-2 | Soma das áreas permeáveis das plantas (ambientes ou regiões, sem os marcados como não computáveis) igual à do quadro e, no mínimo, 20 % do terreno | CO 21 | T | A |
 | PER-3 | Vegetação com arborização indicada. Piso drenante: lembrar do laudo do fabricante | CO 21 | T | V |
 
 ### Prioridade média
@@ -94,10 +99,12 @@ Os artigos foram citados em pareceres. "CO" é o Código de Obras e "PD" o Plano
 | JAN-1 | Distância de cada janela voltada para a divisa até o terreno vizinho cotada | Código Civil 1301 | T | P |
 | SAC-1 | Altura da divisória da sacada voltada para o vizinho | CO 133; Código Civil 1301 | T | P |
 | QUA-1 | Quadro de áreas presente; somas, taxa de ocupação e índices fecham | parecer | T | A |
+| QUA-5 | Limites do quadro coerentes: o valor em m² corresponde ao percentual sobre o terreno | parecer | T | A |
 | QUA-2 | Unidades privativas, unidades PcD e vagas no quadro | CO 34 | M | A |
 | QUA-3 | Número de unidades comerciais, área privativa de cada uma e vagas no quadro | parecer | N | A |
 | QUA-4 | Reforma: existente com Habite-se, a regularizar, a demolir, a construir e total coerentes | parecer | T | A |
 | ESQ-1 | Todas as portas e janelas com dimensões na planta | parecer | T | A |
+| ESQ-3 | O mesmo código (ex.: `P01`) não pode identificar esquadrias de medidas diferentes | coerência | T | A |
 | ESQ-2 | Iluminação e ventilação mínimas por ambiente | parecer; fração a confirmar no CO | T | V |
 | VAG-1 | Vagas indicadas e cotadas, com comprimento mínimo de 5,00 m | CO 159 | M, N | P |
 | VAG-2 | Vaga PcD delimitada, com faixa de transição e dimensões | NBR 9050 | M, N | P |
@@ -134,6 +141,9 @@ Os artigos foram citados em pareceres. "CO" é o Código de Obras e "PD" o Plano
 |---|---|---|
 | FOL-1 | Numeração sem falha ou repetição e total correto, se o selo tiver total | A |
 | FOL-2 | Data e revisão iguais em todas as folhas `PL-` | A |
+| FOL-10 | Data de revisão ou de emissão no futuro, ou anterior à da revisão que ela sucede | A |
+| FOL-11 | Campo com o valor padrão do modelo: data de emissão muito anterior à do projeto, ou texto como "insira aqui" | A |
+| FOL-12 | Vínculo DWG, imagem ou PDF não encontrado em vista da folha: a base pode sair em branco na impressão | A |
 | FOL-3 | Título do selo cita as vistas da folha | P |
 | FOL-4 | Escala escrita igual à da vista. Várias escalas: "indicada" | A |
 | FOL-5 | Marcas de corte apontam para uma folha que existe e contém o corte | A |
@@ -165,14 +175,36 @@ O PDF mostra o resultado, mas não como ele foi feito no Revit (parâmetro, text
 
 **Pronto quando:** o arquiteto confere o relatório de uma casa e de um edifício, e fica definido onde está cada dado no padrão do escritório.
 
+### O que o Passo 0 mostrou
+
+Lido em um projeto de casa. Falta repetir com um edifício, sem travar o Passo 1.
+
+| Dado | Onde está | Como ler |
+|---|---|---|
+| Proprietário, endereço, status | Informações do projeto | Parâmetros. A API não mostra quais o selo imprime: campo preenchido não prova que ele aparece |
+| Revisões | Revisões da folha | API de revisões, não a tabela do selo |
+| Cotas | Cotas do Revit, em cadeia | Valor numérico interno em metros. O texto exibido mistura m e cm e não serve para comparar |
+| Portas e janelas | Identificadores | Conferir o texto do identificador, que é o impresso. A medida da família pode ter alguns centímetros a menos |
+| Fachada envidraçada | Parede cortina com identificador próprio | Tratar como esquadria |
+| Vegetação | Ambientes nomeados | Somar pelo nome, separando "não computável" |
+| Muros, recuos, calçada, inclinação | Textos | Busca com sinônimos |
+| Altura e níveis | Cotas de nível e cotas dos cortes | Valor numérico |
+
+**Cuidado com a visibilidade:** o coletor por vista devolve elementos de outros pavimentos, e nos cortes e fachadas devolve o que está escondido atrás de paredes. Para plantas, filtrar pelo nível do elemento. Em cortes e fachadas, usar só cotas, textos e identificadores. Famílias aninhadas (com `SuperComponent`) não contam como janela.
+
 ## Passo 1: motor
 
-1. Modelo neutro das folhas (`FolhaLida`, `VistaLida`, `TextoLido`, `CotaLida`, `AmbienteLido` etc.), sem tipos do Revit.
+**Entregar em duas partes.** O Passo 1A tem a base e as regras de coerência, que não dependem de interpretar a lei. O Passo 1B tem as demais.
+
+- **1A:** itens 1 a 6 abaixo e as regras FOL-1, 2, 4, 5, 7, 8, 9, 10, 11, 12; SEL-1, 2; SIT-5; QUA-1, 5; PER-2; ESQ-1, 3; ESC-1; ALT-2.
+- **1B:** as outras regras das tabelas.
+
+1. Modelo neutro das folhas (`FolhaLida`, `VistaLida`, `TextoLido`, `CotaLida`, `AmbienteLido` etc.), sem tipos do Revit. Cada grupo informa se foi lido, está vazio ou não pôde ser lido.
 2. Regras no JSON: id, título, prioridade, tipos de projeto, modo, artigo, `conferidoNaLei`, termos de busca e mensagem.
 3. `AnaliseProjetoLegal.Executar(folhas, dados, cidade)` devolve os achados: regra, situação, folha, vista, elemento, posição (se houver), mensagem e **o que foi encontrado**.
 4. Busca de texto sem acento e sem diferença entre maiúsculas, com sinônimos no JSON (passeio/calçada, PNE/PcD).
 5. Tolerâncias: 0,01 m, 0,01 m² e 0,01 ponto percentual, no JSON. Na escada, aceitar até 1 mm por degrau de arredondamento.
-6. Encontrar uma palavra não prova que a exigência foi atendida. Em modo P, só há OK quando o dado exigido foi lido, não apenas o termo.
+6. Encontrar uma palavra não prova que a exigência foi atendida. Em modo P, só há OK quando o dado exigido foi lido, não apenas o termo. Erro igual em várias folhas vira **um** achado, com a lista das folhas.
 
 **Testes:** cada regra A com um caso certo, um errado e um sem dado (que não pode dar OK); filtro por tipo de projeto; número brasileiro ("1.234,56 m²").
 
@@ -231,6 +263,7 @@ Botão **"Projeto legal"**, no painel "Estudos".
 | Passo | Entrega | Quem confere |
 |---|---|---|
 | 0 | Inventário das folhas | Arquiteto, com dois projetos |
-| 1 | Motor e regras, com testes | Dev |
+| 1A | Motor e regras de coerência, com testes | Dev |
+| 1B | Demais regras, com testes | Dev |
 | 2 e 3 | Leitura, botão e janela | Arquiteto, no Revit |
 | 4 | Marcar e limpar | Arquiteto, numa cópia do projeto |
