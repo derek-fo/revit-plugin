@@ -1,13 +1,12 @@
-# Prancheta: viabilidade no Revit
+# AIrchitect: viabilidade no Revit
 
-Versão 0.2.1. Compara cenários de construção para lotes de Pelotas e desenha a envoltória no Revit.
-"Prancheta" é um nome provisório.
+Versão 0.3.0. Compara cenários de construção para lotes de Pelotas e desenha a envoltória no Revit.
 
 ## Instalar
 1. Instale o .NET SDK 10: https://dotnet.microsoft.com/download
 2. Feche o Revit e dê dois cliques em `instalar.bat`.
-3. Abra o Revit. Se ele perguntar, permita carregar o suplemento "Prancheta".
-4. Na aba **Prancheta**, clique em **Viabilidade**.
+3. Abra o Revit. Se ele perguntar, permita carregar o suplemento "AIrchitect".
+4. Na aba **AIrchitect**, clique em **Viabilidade**.
 
 ### Terreno irregular
 1. Vincule ou importe o DWG/DXF do levantamento e deixe uma planta aberta.

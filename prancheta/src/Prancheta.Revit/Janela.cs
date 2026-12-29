@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -22,6 +24,8 @@ namespace Prancheta.Revit
         // Consultas rápidas, que não minimizam a janela nem disputam com a marcação.
         private readonly TarefaRevit _consulta;
         private readonly ExternalEvent _eventoConsulta;
+        private readonly Queue<(int Id, Func<UIApplication, object> Fn)> _filaConsultas = new Queue<(int, Func<UIApplication, object>)>();
+        private readonly object _travaFila = new object();
         private readonly Mensagens _mensagens;
         private bool _fechada;
 
@@ -34,7 +38,7 @@ namespace Prancheta.Revit
             var pastaCidades = Path.Combine(Aplicativo.Pasta, "cidades");
             _mensagens = new Mensagens(Cidade.LerPasta(pastaCidades), Mapa.LerPasta(pastaCidades));
             var v = Assembly.GetExecutingAssembly().GetName().Version;
-            Title = v != null ? $"Viabilidade {v.Major}.{v.Minor}.{v.Build}" : "Viabilidade";
+            Title = v != null ? $"Viabilidade — {Identidade.Nome} {v.Major}.{v.Minor}.{v.Build}" : $"Viabilidade — {Identidade.Nome}";
             Icon = Icone.Viabilidade(32, UIThemeManager.CurrentTheme == UITheme.Dark);
             Width = 1180; Height = 820; MinWidth = 700; MinHeight = 500;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -84,6 +88,11 @@ namespace Prancheta.Revit
                 id = pedido.Id;
                 if (pedido.Tipo == "marcar") NoRevit(pedido.Id, Terreno.Marcar);
                 else if (pedido.Tipo == "niveis") Consultar(pedido.Id, Terreno.Niveis);
+                else if (pedido.Tipo == "alturasNiveis")
+                {
+                    var args = Mensagens.Dados<PedidoAlturasNiveis>(pedido);
+                    Consultar(pedido.Id, app => Terreno.AlturasNiveis(app, args.BaseId, args.CotaTerreo));
+                }
                 else if (pedido.Tipo == "continuar") Consultar(pedido.Id, Terreno.Continuar);
                 else if (pedido.Tipo == "desenhar") Desenhar(pedido);
                 else if (pedido.Tipo == "abrir_maps")
@@ -98,20 +107,76 @@ namespace Prancheta.Revit
 
         private void Desenhar(Pedido pedido)
         {
-            // Recalcula em vez de confiar em medidas vindas da tela.
             var dados = Mensagens.Dados<PedidoDesenho>(pedido);
-            var cenario = _mensagens.Calcular(dados.Entrada).Cenarios.FirstOrDefault(c => c.Id == dados.CenarioId)
-                ?? throw new InvalidOperationException("Este cenário não existe mais. Escolha outro.");
-            NoRevit(pedido.Id, app => Terreno.Desenhar(app, dados.Entrada, cenario, dados.Nivel));
+            NoRevit(pedido.Id, app =>
+            {
+                var doc = app.ActiveUIDocument?.Document;
+                if (doc != null && dados.Entrada.UsarAlturasNiveis != false)
+                {
+                    var niveisRevit = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
+                    var baseNivel = (string.IsNullOrEmpty(dados.Nivel) ? null : doc.GetElement(dados.Nivel)) as Level;
+                    if (baseNivel != null)
+                    {
+                        var cotaBase = UnitUtils.ConvertFromInternalUnits(baseNivel.ProjectElevation, UnitTypeId.Meters) + dados.Entrada.CotaTerreo;
+                        dados.Entrada.AlturasPavimentos = MedicaoProjeto.AlturasEntreNiveis(
+                            niveisRevit.Select(n => (n.Name, UnitUtils.ConvertFromInternalUnits(n.ProjectElevation, UnitTypeId.Meters))),
+                            cotaBase);
+                    }
+                    if (dados.Entrada.UsarFolgasAlturaToda && !dados.Entrada.Platibanda.HasValue)
+                    {
+                        dados.Entrada.Platibanda = MedicaoProjeto.AlturaPlatibandaDosNiveis(
+                            niveisRevit.Select(n => (n.Name, UnitUtils.ConvertFromInternalUnits(n.ProjectElevation, UnitTypeId.Meters)))) ?? 0.75;
+                    }
+                }
+                else if (dados.Entrada.UsarAlturasNiveis == false)
+                {
+                    dados.Entrada.AlturasPavimentos = new List<double>();
+                }
+
+                var cenario = _mensagens.Calcular(dados.Entrada).Cenarios.FirstOrDefault(c => c.Id == dados.CenarioId)
+                    ?? throw new InvalidOperationException("Este cenário não existe mais. Escolha outro.");
+                return Terreno.Desenhar(app, dados.Entrada, cenario, dados.Nivel);
+            });
         }
 
         private void Consultar(int id, Func<UIApplication, object> consulta)
         {
-            if (!_consulta.Preparar(consulta, (resultado, erro) => Enviar(erro == null ? Mensagens.Sucesso(id, resultado) : Mensagens.Falha(id, erro))))
-                throw new InvalidOperationException("Consulta já em andamento.");
-            if (_eventoConsulta.Raise() == ExternalEventRequest.Accepted) return;
-            _consulta.Cancelar();
-            throw new InvalidOperationException("O Revit está ocupado.");
+            lock (_travaFila)
+            {
+                if (_consulta.Preparar(consulta, (resultado, erro) =>
+                {
+                    Enviar(erro == null ? Mensagens.Sucesso(id, resultado) : Mensagens.Falha(id, erro));
+                    ProximoDaFila();
+                }))
+                {
+                    if (_eventoConsulta.Raise() == ExternalEventRequest.Accepted) return;
+                    _consulta.Cancelar();
+                    throw new InvalidOperationException("O Revit está ocupado.");
+                }
+                _filaConsultas.Enqueue((id, consulta));
+            }
+        }
+
+        private void ProximoDaFila()
+        {
+            lock (_travaFila)
+            {
+                if (_filaConsultas.Count == 0) return;
+                var prox = _filaConsultas.Dequeue();
+                if (_consulta.Preparar(prox.Fn, (resultado, erro) =>
+                {
+                    Enviar(erro == null ? Mensagens.Sucesso(prox.Id, resultado) : Mensagens.Falha(prox.Id, erro));
+                    ProximoDaFila();
+                }))
+                {
+                    if (_eventoConsulta.Raise() != ExternalEventRequest.Accepted)
+                    {
+                        _consulta.Cancelar();
+                        Enviar(Mensagens.Falha(prox.Id, "O Revit está ocupado."));
+                        ProximoDaFila();
+                    }
+                }
+            }
         }
 
         /// <summary>Minimiza a janela, roda a tarefa no Revit e devolve o resultado para a tela.</summary>
@@ -132,6 +197,8 @@ namespace Prancheta.Revit
             }
             WindowState = WindowState.Minimized;
         }
+
+        private class PedidoAlturasNiveis { public string BaseId { get; set; } public double CotaTerreo { get; set; } }
 
         private void Enviar(string json)
         {

@@ -1,5 +1,6 @@
 using System;
 using Autodesk.Revit.UI;
+using Prancheta.Regras;
 
 namespace Prancheta.Revit
 {
@@ -9,7 +10,7 @@ namespace Prancheta.Revit
         private Func<UIApplication, object> _tarefa;
         private Action<object, string> _aoTerminar;
 
-        public string GetName() => "Prancheta";
+        public string GetName() => Identidade.Nome;
 
         public bool Preparar(Func<UIApplication, object> tarefa, Action<object, string> aoTerminar)
         {

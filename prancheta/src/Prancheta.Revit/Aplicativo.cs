@@ -14,9 +14,11 @@ namespace Prancheta.Revit
     /// <summary>Cria a aba no Revit. Cada módulo futuro (cotas, elétrica, hidráulica) entra aqui como mais um botão.</summary>
     public class Aplicativo : IExternalApplication
     {
-        public const string Aba = "Prancheta";
+        public const string Aba = Prancheta.Regras.Identidade.Nome;
         public static string Pasta => Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         private PushButton _viabilidade;
+        private PushButton _planosArea;
+        private PushButton _atualizarQuadro;
         private PushButton _inventario;
 
         public Result OnStartup(UIControlledApplication app)
@@ -29,6 +31,18 @@ namespace Prancheta.Revit
                 ToolTip = "Compara o que pode ser construído no lote e desenha a envoltória."
             };
             _viabilidade = painel.AddItem(dados) as PushButton;
+
+            var dadosArea = new PushButtonData("Prancheta.PlanosArea", "Planos de área", caminho, typeof(ComandoPlanosArea).FullName)
+            {
+                ToolTip = "Cria planos de área pela face externa das paredes para o quadro de áreas."
+            };
+            _planosArea = painel.AddItem(dadosArea) as PushButton;
+
+            var dadosQuadro = new PushButtonData("Prancheta.AtualizarQuadro", "Atualizar quadro", caminho, typeof(ComandoAtualizarQuadro).FullName)
+            {
+                ToolTip = "Mede os planos de área, projeção, permeabilidade e altura do projeto e mostra o relatório."
+            };
+            _atualizarQuadro = painel.AddItem(dadosQuadro) as PushButton;
 
             var dadosInventario = new PushButtonData("Prancheta.InventarioPL", "Inventário\nPL-", caminho, typeof(ComandoInventarioFolhas).FullName)
             {
@@ -62,6 +76,16 @@ namespace Prancheta.Revit
             {
                 _viabilidade.LargeImage = Icone.Viabilidade(32, escuro);
                 _viabilidade.Image = Icone.Viabilidade(16, escuro);
+            }
+            if (_planosArea != null)
+            {
+                _planosArea.LargeImage = Icone.PlanosArea(32, escuro);
+                _planosArea.Image = Icone.PlanosArea(16, escuro);
+            }
+            if (_atualizarQuadro != null)
+            {
+                _atualizarQuadro.LargeImage = Icone.AtualizarQuadro(32, escuro);
+                _atualizarQuadro.Image = Icone.AtualizarQuadro(16, escuro);
             }
             if (_inventario != null)
             {

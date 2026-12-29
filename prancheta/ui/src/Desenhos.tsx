@@ -11,7 +11,16 @@ export function Elevacao({ c, entrada, alturaMax }: { c: Cenario; entrada: Entra
   const topo = alturaMax + Math.max(0, cota) + 1.5;
   const W = terreno + margem * 2;
   const pisos: number[] = [];
-  for (let i = 0; i < c.pavimentos; i++) pisos.push(i === 0 ? c.alturaTerreo : c.alturaTerreo + i * c.alturaTipo);
+  if (c.alturasUsadas && c.alturasUsadas.length === c.pavimentos && c.pavimentos > 0) {
+    let soma = 0;
+    for (let i = 0; i < c.pavimentos; i++) {
+      soma += c.alturasUsadas[i];
+      pisos.push(soma);
+    }
+  } else {
+    for (let i = 0; i < c.pavimentos; i++) pisos.push(i === 0 ? c.alturaTerreo : c.alturaTerreo + i * c.alturaTipo);
+  }
+  const hTerreo = c.alturasUsadas?.[0] ?? c.alturaTerreo;
   const divisas = c.arranjo === 'separados' ? entrada.testadas.slice(0, -1).map((_, i) => entrada.testadas.slice(0, i + 1).reduce((a, b) => a + b, 0)) : [];
   return (
     <svg className={`elevacao r-${c.regime}`} preserveAspectRatio="xMidYMax meet" viewBox={`${inicio - margem} ${-topo} ${W} ${topo + 1.2 + Math.max(0, -cota)}`} aria-hidden="true">
@@ -22,7 +31,7 @@ export function Elevacao({ c, entrada, alturaMax }: { c: Cenario; entrada: Entra
           <g key={i}>
             <rect className="predio" x={v.x} y={-(b + h)} width={v.largura} height={h} />
             {pisos.slice(0, -1).map((p) => <line key={p} className="piso" x1={v.x} x2={v.x + v.largura} y1={-(b + p)} y2={-(b + p)} />)}
-            {c.fachadaAtiva && <rect className="vitrine" x={v.x + 0.5} y={-(b + c.alturaTerreo) + 0.7} width={Math.max(0, v.largura - 1)} height={c.alturaTerreo - 0.7} />}
+            {c.fachadaAtiva && <rect className="vitrine" x={v.x + 0.5} y={-(b + hTerreo) + 0.7} width={Math.max(0, v.largura - 1)} height={hTerreo - 0.7} />}
           </g>
         );
       })}

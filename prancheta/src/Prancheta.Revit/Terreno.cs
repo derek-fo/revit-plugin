@@ -26,12 +26,20 @@ namespace Prancheta.Revit
             var doc = uidoc.Document;
             var pontos = new List<XYZ>();
 
-            // As linhas de apoio só mostram o que já foi marcado. O grupo é desfeito no final.
+            // As linhas de apoio só mostram o que já foi marcado. O grupo é desfeito no final (restaura o plano anterior em 3D).
             using (var grupo = new TransactionGroup(doc, "Marcar terreno"))
             {
                 grupo.Start();
                 try
                 {
+                    if (doc.ActiveView is View3D)
+                    {
+                        var niveis = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(n => n.ProjectElevation).ToList();
+                        var sugerido = Chamado(niveis, "calcada", "passeio") ?? Chamado(niveis, "terreno")
+                            ?? niveis.OrderBy(n => Math.Abs(n.ProjectElevation)).FirstOrDefault();
+                        if (sugerido != null) DefinirPlanoTemporario(doc, sugerido.ProjectElevation);
+                    }
+
                     while (true)
                     {
                         var texto = pontos.Count == 0 ? "FRENTE do terreno: canto ESQUERDO, visto da rua"
@@ -86,6 +94,8 @@ namespace Prancheta.Revit
                 projeto = doc.Title,
                 sugerido = sugerido?.UniqueId ?? "",
                 niveis = niveis.Select(n => new { id = n.UniqueId, nome = n.Name, cota = Math.Round(Metros(n.ProjectElevation), 3) }).ToList(),
+                cotaTerreoNivel = MedicaoProjeto.AcharCotaTerreo(niveis.Select(n => (n.Name, Math.Round(Metros(n.ProjectElevation), 3)))),
+                platibandaNiveis = MedicaoProjeto.AlturaPlatibandaDosNiveis(niveis.Select(n => (n.Name, Metros(n.ProjectElevation)))),
                 estudoGravado = gravado?.Limites == null ? null : new
                 {
                     regime = gravado.Limites.RegimeNome,
@@ -94,6 +104,24 @@ namespace Prancheta.Revit
                     alturaMaxima = gravado.Limites.Altura?.Maxima ?? 0,
                     balanco = gravado.Limites.Balanco?.Valor
                 }
+            };
+        }
+
+        public static object AlturasNiveis(UIApplication app, string baseId, double cotaTerreo)
+        {
+            var doc = app.ActiveUIDocument?.Document;
+            if (doc == null || doc.IsFamilyDocument) return new { alturas = new List<double>(), detalhes = new object[0] };
+            var niveis = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
+            var baseNivel = niveis.FirstOrDefault(n => n.UniqueId == baseId);
+            if (baseNivel == null) return new { alturas = new List<double>(), detalhes = new object[0] };
+            var cotaBase = Metros(baseNivel.ProjectElevation) + cotaTerreo;
+            var detalhes = MedicaoProjeto.AlturasEntreNiveisDetalhe(
+                niveis.Select(n => (n.Name, Metros(n.ProjectElevation))),
+                cotaBase);
+            return new
+            {
+                alturas = detalhes.Select(d => d.Altura).ToList(),
+                detalhes = detalhes.Select(d => new { nome = d.NomeNivel, altura = d.Altura }).ToList()
             };
         }
 
@@ -141,8 +169,20 @@ namespace Prancheta.Revit
             var posicao = !string.IsNullOrEmpty(entrada.Marcacao) && _ultima != null && _ultima.Id == entrada.Marcacao && _ultima.Doc.IsValidObject && _ultima.Doc.Equals(doc) ? _ultima : null;
             if (posicao == null)
             {
-                var a = uidoc.Selection.PickPoint(ObjectSnapTypes.Endpoints | ObjectSnapTypes.Intersections, "FRENTE do terreno: canto ESQUERDO, visto da rua");
-                var b = uidoc.Selection.PickPoint(ObjectSnapTypes.Endpoints | ObjectSnapTypes.Intersections, "FRENTE do terreno: canto DIREITO, visto da rua");
+                XYZ a, b;
+                using (var grupo = new TransactionGroup(doc, "Marcar frente"))
+                {
+                    grupo.Start();
+                    try
+                    {
+                        if (doc.ActiveView is View3D)
+                            DefinirPlanoTemporario(doc, nivel.ProjectElevation);
+
+                        a = uidoc.Selection.PickPoint(ObjectSnapTypes.Endpoints | ObjectSnapTypes.Intersections, "FRENTE do terreno: canto ESQUERDO, visto da rua");
+                        b = uidoc.Selection.PickPoint(ObjectSnapTypes.Endpoints | ObjectSnapTypes.Intersections, "FRENTE do terreno: canto DIREITO, visto da rua");
+                    }
+                    finally { grupo.RollBack(); }
+                }
                 if (Plano(a, b) < Pes(0.5)) throw new InvalidOperationException("Os dois cantos estão muito próximos. Tente de novo.");
                 posicao = new Posicao { Doc = doc, Origem = a, Ex = new XYZ(b.X - a.X, b.Y - a.Y, 0).Normalize() };
                 var medida = Metros(Plano(a, b));
@@ -151,17 +191,34 @@ namespace Prancheta.Revit
             }
 
             posicao = new Posicao { Doc = doc, Ex = posicao.Ex, Origem = new XYZ(posicao.Origem.X, posicao.Origem.Y, nivel.ProjectElevation) };
+            var substituiu = false;
             using (var t = new Transaction(doc, "Desenhar envoltória"))
             {
                 t.Start();
                 // Troca só o desenho anterior do plugin. Nada mais do projeto é apagado.
                 var antigos = new FilteredElementCollector(doc).OfClass(typeof(DirectShape)).Cast<DirectShape>()
                     .Where(d => d.ApplicationId == Marca).Select(d => d.Id).ToList();
-                if (antigos.Count > 0) doc.Delete(antigos);
+                if (antigos.Count > 0)
+                {
+                    try { doc.Delete(antigos); }
+                    catch (Exception ex)
+                    {
+                        t.RollBack();
+                        throw new InvalidOperationException("Não foi possível apagar o volume anterior do plugin. Nenhum elemento novo foi criado.", ex);
+                    }
+                    if (antigos.Any(id => doc.GetElement(id) != null))
+                    {
+                        t.RollBack();
+                        throw new InvalidOperationException("Parte do volume anterior do plugin não pôde ser apagada. Nenhum elemento novo foi criado.");
+                    }
+                    substituiu = true;
+                }
 
                 Criar(doc, "Lote", Lotes(entrada, cenario).Select(l => Prisma(posicao, l, -0.05, 0.05)).ToList(), "Lote informado no estudo de viabilidade");
                 var nota = string.Format(Br, "{0}: até {1:N0} m² de projeção, {2} pavimentos, {3:N0} m² construídos. Estudo preliminar.",
                     cenario.Nome, cenario.Projecao, cenario.Pavimentos, cenario.AreaConstruida);
+                if (entrada.UsarFolgasAlturaToda)
+                    nota += " Folga usada na altura toda: prática já aprovada, mas o CO, art. 18, §4º, trata do térreo. Confirmar com a prefeitura.";
 
                 var vista = new OverrideGraphicSettings();
                 vista.SetSurfaceTransparency(60);
@@ -183,7 +240,20 @@ namespace Prancheta.Revit
             }
             var terreo = entrada.CotaTerreo == 0 ? "" : string.Format(Br, ", com o térreo {0:0.00} m {1} dele", Math.Abs(entrada.CotaTerreo), entrada.CotaTerreo > 0 ? "acima" : "abaixo");
             var avisoTo = string.IsNullOrEmpty(cenario.AvisoTaxaOcupacao) ? "" : " " + cenario.AvisoTaxaOcupacao;
-            return new { mensagem = string.Format(Br, "Envoltória desenhada com {0} pavimentos a partir do nível {1} ({2:0.00} m){3}. Limites gravados no projeto. Abra uma vista 3D para ver o volume.", cenario.Pavimentos, nivel.Name, Metros(nivel.ProjectElevation), terreo) + aviso + avisoTo };
+            var usaNiveis = cenario.UsouNiveis;
+            var origemAlt = usaNiveis ? "níveis do projeto" : string.Format(Br, "padrão de {0:0.00} m", cenario.AlturaTipo);
+            var detalhes = usaNiveis
+                ? MedicaoProjeto.AlturasEntreNiveisDetalhe(
+                    new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().Select(n => (n.Name, Metros(n.ProjectElevation))),
+                    Metros(nivel.ProjectElevation) + entrada.CotaTerreo)
+                : new List<(string NomeNivel, double Altura)>();
+            var listaAlt = string.Join(", ", cenario.AlturasUsadas.Select((h, idx) =>
+            {
+                var rotulo = idx < detalhes.Count ? detalhes[idx].NomeNivel : $"{idx + 1}º pav.";
+                return string.Format(Br, "{0}: {1:0.00} m", rotulo, h);
+            }));
+            var prefixoSub = substituiu ? "Volume anterior substituído. " : "";
+            return new { mensagem = prefixoSub + string.Format(Br, "Envoltória desenhada com {0} pavimentos a partir do nível {1} ({2:0.00} m){3}. Alturas ({4}): {5}. Limites gravados no projeto.", cenario.Pavimentos, nivel.Name, Metros(nivel.ProjectElevation), terreo, origemAlt, listaAlt) + aviso + avisoTo };
         }
 
         private static List<Ponto> ContornoLoteMundo(Posicao o, Entrada e)
@@ -219,8 +289,25 @@ namespace Prancheta.Revit
             var doc = uidoc.Document;
             if (doc.IsFamilyDocument) throw new InvalidOperationException("Abra um projeto. O arquivo atual é uma família.");
             if (doc.IsReadOnly) throw new InvalidOperationException("Este projeto está aberto só para leitura.");
-            if (!(doc.ActiveView is ViewPlan)) throw new InvalidOperationException("Abra uma planta, como a de implantação, e tente de novo.");
-            return uidoc;
+            if (doc.ActiveView is View3D v3d)
+            {
+                if (v3d.IsPerspective)
+                    throw new InvalidOperationException("Esta vista 3D está em perspectiva. Abra uma vista 3D ortogonal ou uma planta.");
+                return uidoc;
+            }
+            if (doc.ActiveView is ViewPlan) return uidoc;
+            throw new InvalidOperationException("Não é possível marcar ou desenhar em folha, corte ou elevação. Abra uma planta ou uma vista 3D ortogonal.");
+        }
+
+        private static void DefinirPlanoTemporario(Document doc, double elevacaoPes)
+        {
+            using (var t = new Transaction(doc, "Plano de trabalho temporário"))
+            {
+                t.Start();
+                var sp = SketchPlane.Create(doc, Plane.CreateByNormalAndOrigin(XYZ.BasisZ, new XYZ(0, 0, elevacaoPes)));
+                doc.ActiveView.SketchPlane = sp;
+                t.Commit();
+            }
         }
 
         private static void Apoio(Document doc, XYZ a, XYZ b)
@@ -228,7 +315,15 @@ namespace Prancheta.Revit
             using (var t = new Transaction(doc, "Linha de apoio"))
             {
                 t.Start();
-                try { doc.Create.NewDetailCurve(doc.ActiveView, Line.CreateBound(a, new XYZ(b.X, b.Y, a.Z))); t.Commit(); }
+                try
+                {
+                    var seg = Line.CreateBound(a, new XYZ(b.X, b.Y, a.Z));
+                    if (doc.ActiveView is View3D)
+                        doc.Create.NewModelCurve(seg, doc.ActiveView.SketchPlane);
+                    else
+                        doc.Create.NewDetailCurve(doc.ActiveView, seg);
+                    t.Commit();
+                }
                 catch (Exception) { if (t.HasStarted() && !t.HasEnded()) t.RollBack(); } // é só visual: a marcação continua sem a linha
             }
         }

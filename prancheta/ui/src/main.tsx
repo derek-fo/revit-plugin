@@ -59,6 +59,12 @@ function App() {
   const [marcacao, setMarcacao] = useState<{ ocupado: boolean; erro?: string }>({ ocupado: false });
   const [niveis, setNiveis] = useState<Niveis>();
   const [base, setBase] = useState('');
+  const [usarAlturasNiveis, setUsarAlturasNiveis] = useState(true);
+  const [alturasDosNiveis, setAlturasDosNiveis] = useState<number[]>([]);
+  const [alturasDetalhes, setAlturasDetalhes] = useState<{ nome: string; altura: number }[]>([]);
+  const [alturasErro, setAlturasErro] = useState<string>();
+  const [usarFolgasAlturaToda, setUsarFolgasAlturaToda] = useState(false);
+  const [platibanda, setPlatibanda] = useState('0,75');
   const [locInfo, setLocInfo] = useState<ResultadoLocalizacao>();
   const [outorgaAberta, setOutorgaAberta] = useState(false);
   const [outorgaPav, setOutorgaPav] = useState<number>();
@@ -67,6 +73,7 @@ function App() {
   const pularAutoLoc = useRef(false);
   const ultimoAutoLoc = useRef<{ zona: string; microrregiao: string; distanciaEixo: string }>({ zona: '', microrregiao: '', distanciaEixo: '' });
   const rodada = useRef(0);
+  const rodadaAlturas = useRef(0);
   const rodadaLoc = useRef(0);
   const rodadaOut = useRef(0);
 
@@ -145,20 +152,43 @@ function App() {
   }, [campos.localizacao, campos.cidade, inicio]);
 
   useEffect(() => {
+    if (!inicio?.noRevit || !base) { setAlturasDosNiveis([]); setAlturasDetalhes([]); setAlturasErro(undefined); return; }
+    const n = ++rodadaAlturas.current;
+    pedir<{ alturas: number[]; detalhes: { nome: string; altura: number }[] }>('alturasNiveis', { baseId: base, cotaTerreo: ler(campos.cotaTerreo) ?? 0 })
+      .then((res) => {
+        if (n !== rodadaAlturas.current) return;
+        setAlturasDosNiveis(res?.alturas ?? []);
+        setAlturasDetalhes(res?.detalhes ?? []);
+        setAlturasErro(undefined);
+      })
+      .catch((e: Error) => {
+        if (n !== rodadaAlturas.current) return;
+        setAlturasErro(e.message || 'Falha ao ler alturas dos níveis.');
+      });
+  }, [inicio, base, campos.cotaTerreo, niveis]);
+
+  useEffect(() => {
     if (!inicio) return;
     const n = ++rodada.current;
     const espera = setTimeout(() => {
-      const entrada = paraEntrada(campos);
+      const entrada = {
+        ...paraEntrada(campos),
+        usarAlturasNiveis,
+        alturasPavimentos: usarAlturasNiveis ? alturasDosNiveis : [],
+        usarFolgasAlturaToda,
+        platibanda: usarFolgasAlturaToda ? (niveis?.platibandaNiveis ?? ler(platibanda) ?? 0.75) : undefined,
+      };
       pedir<Estudo>('calcular', entrada)
-        .then((estudo) => { if (n === rodada.current) { setResultado({ entrada, estudo }); setFalha(undefined); setDesenho({ ocupado: false }); } })
+        .then((estudo) => { if (n === rodada.current) { setResultado({ entrada, estudo }); setFalha(undefined); } })
         .catch((e: Error) => { if (n === rodada.current) setFalha(e.message); });
     }, 150);
     return () => clearTimeout(espera);
-  }, [campos, inicio]);
+  }, [campos, inicio, usarAlturasNiveis, alturasDosNiveis, usarFolgasAlturaToda, platibanda, niveis]);
 
   useEffect(() => {
     setOutorgaPav(undefined);
-  }, [campos.cidade, campos.zona, campos.forma, campos.testadas, campos.profundidade, campos.larguraVia, campos.distanciaEixo, campos.terreno, campos.localizacao]);
+    setDesenho({ ocupado: false });
+  }, [campos.cidade, campos.zona, campos.forma, campos.testadas, campos.profundidade, campos.larguraVia, campos.distanciaEixo, campos.terreno, campos.localizacao, campos.cotaTerreo, campos.uso, escolhido]);
 
   useEffect(() => {
     if (!resultado || resultado.estudo.erros.length > 0) {
@@ -179,7 +209,7 @@ function App() {
   useEffect(() => {
     if (!inicio?.noRevit) return;
     const ler = () => { pedir<Niveis>('niveis').then((n) => {
-      setNiveis(n);
+      setNiveis((ant) => (JSON.stringify(ant) === JSON.stringify(n) ? ant : n));
       setBase((b) => (n.niveis.some((x) => x.id === b) ? b : n.sugerido));
     }).catch(() => { /* o Revit está ocupado: tenta de novo no próximo foco */ }); };
     ler();
@@ -216,6 +246,9 @@ function App() {
       if (r.entrada.localizacao || temCoord)
         pularAutoLoc.current = true;
       setCampos(entradaParaCampos(r.entrada, r.marcacao ?? ''));
+      setUsarAlturasNiveis(r.entrada.usarAlturasNiveis ?? true);
+      setUsarFolgasAlturaToda(Boolean(r.entrada.usarFolgasAlturaToda));
+      if (r.entrada.platibanda != null) setPlatibanda(paraNumeroTexto(r.entrada.platibanda));
       setEscolhido(r.cenarioId || undefined);
       setTocou(true);
       setDesenho({ ocupado: false });
@@ -290,11 +323,55 @@ function App() {
                   {inicio.noRevit && (
                     <div className="desenhar">
                       <label className="campo"><span>Nível da calçada</span>
-                        <select value={base} disabled={!niveis?.niveis.length} onChange={(e) => setBase(e.target.value)}>
+                        <select value={base} disabled={!niveis?.niveis.length} onChange={(e) => { setBase(e.target.value); setDesenho({ ocupado: false }); }}>
                           {!niveis?.niveis.length && <option value="">Abra um projeto no Revit</option>}
                           {niveis?.niveis.map((n) => <option key={n.id} value={n.id}>{n.nome} ({n.cota.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m)</option>)}
                         </select>
                         <small>É o zero do estudo. O volume começa no piso acabado do térreo{resultado.entrada.cotaTerreo ? `, ${num(Math.abs(resultado.entrada.cotaTerreo))} m ${resultado.entrada.cotaTerreo > 0 ? 'acima' : 'abaixo'} dele` : ''}.</small>
+                        {(() => {
+                          const baseNivel = niveis?.niveis.find((n) => n.id === base);
+                          if (niveis?.cotaTerreoNivel == null || !baseNivel) return null;
+                          const cotaDoNivel = Math.round((niveis.cotaTerreoNivel - baseNivel.cota) * 1000) / 1000;
+                          const digitado = resultado.entrada.cotaTerreo ?? 0;
+                          if (Math.abs(digitado - cotaDoNivel) <= 0.05 + 1e-4) return null;
+                          return (
+                            <small className="obs confirmar">
+                              {`Piso do térreo digitado (${num(digitado)} m) difere do nível do térreo (${num(cotaDoNivel)} m). `}
+                              <button type="button" className="link" onClick={() => setCampos((c) => ({ ...c, cotaTerreo: paraNumeroTexto(cotaDoNivel) }))}>
+                                Usar valor do nível
+                              </button>
+                            </small>
+                          );
+                        })()}
+                        {alturasErro && <small className="erro">{alturasErro}</small>}
+                        {(cenario.usouNiveis || alturasDosNiveis.length > 0 || !usarAlturasNiveis) && (
+                          <small>
+                            {cenario.usouNiveis
+                              ? `Alturas (${cenario.alturasUsadas?.map((h, idx) => `${alturasDetalhes[idx]?.nome ?? `${idx + 1}º pav.`}: ${num(h)} m`).join(', ') ?? ''}) — níveis do projeto. `
+                              : `Alturas (${cenario.alturasUsadas?.map((h, idx) => `${idx + 1}º pav.: ${num(h)} m`).join(', ') ?? ''}) — padrão de ${num(cenario.alturaTipo)} m. `}
+                            {alturasDosNiveis.length > 0 && (
+                              <button type="button" className="link" onClick={() => { setUsarAlturasNiveis((v) => !v); setDesenho({ ocupado: false }); }}>
+                                {usarAlturasNiveis ? 'Voltar ao padrão' : 'Usar níveis do projeto'}
+                              </button>
+                            )}
+                          </small>
+                        )}
+                        <label className="check" style={{ marginTop: 6 }}>
+                          <input type="checkbox" checked={usarFolgasAlturaToda} onChange={(e) => { setUsarFolgasAlturaToda(e.target.checked); setDesenho({ ocupado: false }); }} />
+                          <span>Usar as folgas na altura toda</span>
+                        </label>
+                        {usarFolgasAlturaToda && (
+                          <>
+                            {niveis?.platibandaNiveis != null ? (
+                              <small>Platibanda descontada: {num(niveis.platibandaNiveis)} m (níveis de cobertura e platibanda).</small>
+                            ) : (
+                              <label className="campo" style={{ marginTop: 4 }}><span>Platibanda (m)</span>
+                                <input type="text" value={platibanda} onChange={(e) => { setPlatibanda(e.target.value); setDesenho({ ocupado: false }); }} />
+                              </label>
+                            )}
+                            <small className="obs confirmar">Folga usada na altura toda: prática já aprovada, mas o CO, art. 18, §4º, trata do térreo. Confirmar com a prefeitura.</small>
+                          </>
+                        )}
                       </label>
                       <button type="button" className="principal" disabled={desenho.ocupado || !base} onClick={desenhar}>Desenhar no Revit</button>
                     </div>

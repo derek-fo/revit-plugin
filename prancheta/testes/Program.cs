@@ -510,5 +510,812 @@ var jsonInv = InventarioFolhas.FormatarJson(relFicticio);
 var lido = System.Text.Json.JsonSerializer.Deserialize<RelatorioInventario>(jsonInv, Json.Opcoes);
 Certo("JSON do inventário serializa e desserializa corretamente", lido != null && lido.TituloProjeto == "Projeto Fictício 01" && lido.Folhas.Count == 2 && lido.Folhas.Any(x => x.Numero == "PL-001" && x.Vistas.Count == 1 && x.Vistas[0].Conteudo.Portas.Total == 2 && x.Vistas[0].Conteudo.Escadas.Total == 1 && x.Vistas[0].Conteudo.VinculosRvt.Total == 2 && x.Selos[0].TextosFixosFamilia.Count == 2));
 
+Console.WriteLine("\nQuadro Passo 3A: contorno das paredes com Clipper2");
+ParedeEixo Pw(double x1, double y1, double x2, double y2, double esp = 0.20) =>
+    new ParedeEixo(new Ponto(x1, y1), new Ponto(x2, y2), esp);
+
+// Retângulo 10 x 8 externo (eixos deslocados meia espessura para dentro: 0,1 .. 9,9 e 0,1 .. 7,9)
+var ret10x8 = ContornoParedes.Calcular(new[] { Pw(0.1, 0.1, 9.9, 0.1), Pw(9.9, 0.1, 9.9, 7.9), Pw(9.9, 7.9, 0.1, 7.9), Pw(0.1, 7.9, 0.1, 0.1) });
+Certo("retângulo 10 × 8 gera 1 contorno de 4 vértices sem avisos", ret10x8.Contornos.Count == 1 && ret10x8.Contornos[0].Pontos.Count == 4 && ret10x8.Avisos.Count == 0);
+Igual("retângulo 10 × 8 dá 80,00 m²", 80.0, ret10x8.Contornos[0].Area, 0.01);
+
+// Espessuras diferentes: sul/norte 0,30 (meia=0,15), leste/oeste 0,15 (meia=0,075)
+var retEspDif = ContornoParedes.Calcular(new[] { Pw(0.075, 0.15, 9.925, 0.15, 0.30), Pw(9.925, 0.15, 9.925, 7.85, 0.15), Pw(9.925, 7.85, 0.075, 7.85, 0.30), Pw(0.075, 7.85, 0.075, 0.15, 0.15) });
+Igual("espessuras diferentes ainda dão 80,00 m²", 80.0, retEspDif.Contornos.Single().Area, 0.01);
+
+// Planta em L: (0,0)-(10,0)-(10,4)-(5,4)-(5,8)-(0,8) -> área = 40 + 20 = 60 m²
+var emL = ContornoParedes.Calcular(new[] {
+    Pw(0.1, 0.1, 9.9, 0.1), Pw(9.9, 0.1, 9.9, 3.9), Pw(9.9, 3.9, 4.9, 3.9),
+    Pw(4.9, 3.9, 4.9, 7.9), Pw(4.9, 7.9, 0.1, 7.9), Pw(0.1, 7.9, 0.1, 0.1)
+});
+Igual("planta em L dá 60,00 m²", 60.0, emL.Contornos.Single().Area, 0.01);
+Certo("ponto interno da planta em L cai dentro do polígono", Dentro(emL.Contornos[0].PontoInterno, emL.Contornos[0].Pontos));
+
+// Paredes internas não mudam a área
+var comInternas = ContornoParedes.Calcular(new[] {
+    Pw(0.1, 0.1, 9.9, 0.1), Pw(9.9, 0.1, 9.9, 7.9), Pw(9.9, 7.9, 0.1, 7.9), Pw(0.1, 7.9, 0.1, 0.1),
+    Pw(5.0, 0.1, 5.0, 7.9, 0.15), Pw(0.1, 4.0, 5.0, 4.0, 0.15)
+});
+Igual("paredes internas não mudam a área (80,00 m²)", 80.0, comInternas.Contornos.Single().Area, 0.01);
+
+// Parede solta é ignorada (sem área e sem aviso)
+var comSolta = ContornoParedes.Calcular(new[] {
+    Pw(0.1, 0.1, 9.9, 0.1), Pw(9.9, 0.1, 9.9, 7.9), Pw(9.9, 7.9, 0.1, 7.9), Pw(0.1, 7.9, 0.1, 0.1),
+    Pw(15.0, 0.0, 15.0, 5.0)
+});
+Certo("parede solta é ignorada", comSolta.Contornos.Count == 1 && comSolta.Avisos.Count == 0);
+
+// Dois blocos dão dois contornos
+var doisBlocos = ContornoParedes.Calcular(new[] {
+    Pw(0.1, 0.1, 4.9, 0.1), Pw(4.9, 0.1, 4.9, 3.9), Pw(4.9, 3.9, 0.1, 3.9), Pw(0.1, 3.9, 0.1, 0.1),
+    Pw(10.1, 0.1, 14.9, 0.1), Pw(14.9, 0.1, 14.9, 3.9), Pw(14.9, 3.9, 10.1, 3.9), Pw(10.1, 3.9, 10.1, 0.1)
+});
+Certo("dois blocos dão dois contornos de 20,00 m² cada", doisBlocos.Contornos.Count == 2 && Math.Abs(doisBlocos.Contornos[0].Area - 20) < 0.05 && Math.Abs(doisBlocos.Contornos[1].Area - 20) < 0.05);
+
+// Lado faltando dá aviso, sem área
+var aberto = ContornoParedes.Calcular(new[] { Pw(0.1, 0.1, 9.9, 0.1), Pw(9.9, 0.1, 9.9, 7.9), Pw(9.9, 7.9, 0.1, 7.9) });
+Certo("lado faltando dá aviso e nenhuma área", aberto.Contornos.Count == 0 && aberto.Avisos.Count > 0);
+
+// Fresta de 4 cm fecha; fresta de 8 cm dá aviso
+var fresta4 = ContornoParedes.Calcular(new[] { Pw(0.1, 0.1, 9.76, 0.1), Pw(9.9, 0.1, 9.9, 7.9), Pw(9.9, 7.9, 0.1, 7.9), Pw(0.1, 7.9, 0.1, 0.1) });
+Igual("fresta de 4 cm (<= 5 cm) fecha e dá 80,00 m²", 80.0, fresta4.Contornos.Single().Area, 0.02);
+var fresta8 = ContornoParedes.Calcular(new[] { Pw(0.1, 0.1, 9.72, 0.1), Pw(9.9, 0.1, 9.9, 7.9), Pw(9.9, 7.9, 0.1, 7.9), Pw(0.1, 7.9, 0.1, 0.1) });
+Certo("fresta de 8 cm (> 5 cm) dá aviso e nenhuma área", fresta8.Contornos.Count == 0 && fresta8.Avisos.Count > 0);
+
+// Planta girada 30° dá a mesma área
+double ang30 = 30.0 * Math.PI / 180.0, cos30 = Math.Cos(ang30), sin30 = Math.Sin(ang30);
+Ponto Girar(double x, double y) => new Ponto(x * cos30 - y * sin30, x * sin30 + y * cos30);
+var girada = ContornoParedes.Calcular(new[] {
+    new ParedeEixo(Girar(0.1, 0.1), Girar(9.9, 0.1), 0.2),
+    new ParedeEixo(Girar(9.9, 0.1), Girar(9.9, 7.9), 0.2),
+    new ParedeEixo(Girar(9.9, 7.9), Girar(0.1, 7.9), 0.2),
+    new ParedeEixo(Girar(0.1, 7.9), Girar(0.1, 0.1), 0.2),
+});
+Igual("planta girada 30° dá 80,00 m²", 80.0, girada.Contornos.Single().Area, 0.01);
+
+// ============================================================
+// Quadro de áreas (Passo 4): agrupamento, projeção, permeável e altura
+// ============================================================
+
+static List<Ponto> Retangulo(double x0, double y0, double x1, double y1) => new List<Ponto>
+{
+    new Ponto(x0, y0), new Ponto(x1, y0), new Ponto(x1, y1), new Ponto(x0, y1)
+};
+
+// Agrupamento de tipos consecutivos (<= 0,01 m²) e subsolo separado
+var agrupados = MedicaoProjeto.AgruparPavimentos(new[]
+{
+    new PavimentoMedido { Nome = "Subsolo", Elevacao = -3.0, Area = 400.00 },
+    new PavimentoMedido { Nome = "Térreo", Elevacao = 0.0, Area = 180.00 },
+    new PavimentoMedido { Nome = "1º Pavimento", Elevacao = 3.0, Area = 400.00 },
+    new PavimentoMedido { Nome = "Pav. tipo 1", Elevacao = 6.0, Area = 400.005 },
+    new PavimentoMedido { Nome = "Pav. tipo 2", Elevacao = 9.0, Area = 400.00 },
+    new PavimentoMedido { Nome = "Cobertura", Elevacao = 12.0, Area = 50.00 },
+}, cotaTerreo: 0.0);
+// Subsolo não agrupa com Térreo nem com 1º Pavimento; 1º Pavimento + Pav. tipo 1 + Pav. tipo 2 (3 pavimentos consecutivos com ~400 m²) agrupam
+Certo("agrupamento separa subsolo dos demais pavimentos", agrupados.Count == 4 && agrupados[0].EhSubsolo);
+Certo("agrupamento junta consecutivos com diferença <= 0,01 m²", agrupados[2].Quantidade == 3 && agrupados[2].Nome.Contains("(x3)"));
+Igual("soma da área do grupo", 1200.005, agrupados[2].Area, 0.001);
+
+// União com sobreposição + beiral + subsolo fora da projeção
+var loteMedicao = Retangulo(0, 0, 20, 40); // 800 m²
+var med1 = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    LoteMundo = loteMedicao,
+    AreaTerrenoRI = 800.0,
+    CotaTerreo = 0.35,
+    CotaCalcada = 0.0,
+    CotaPlatibanda = 14.90,
+    RecuoFrente = 4.0,
+    AlturaLimite = 14.95,
+    Pavimentos = new List<PavimentoMedido>
+    {
+        // Subsolo maior que os tipos (não entra na projeção, mas entra na área construída)
+        new PavimentoMedido { Nome = "Subsolo", Elevacao = -2.8, Area = 600.0, Contornos = new List<List<Ponto>> { Retangulo(2, 2, 18, 39.5) } },
+        new PavimentoMedido { Nome = "Térreo", Elevacao = 0.35, Area = 200.0, Contornos = new List<List<Ponto>> { Retangulo(4, 6, 14, 26) } },
+        new PavimentoMedido { Nome = "Pav. tipo 1", Elevacao = 3.35, Area = 300.0, Contornos = new List<List<Ponto>> { Retangulo(3, 5, 18, 25) } },
+        new PavimentoMedido { Nome = "Pav. tipo 2", Elevacao = 6.35, Area = 300.0, Contornos = new List<List<Ponto>> { Retangulo(3, 5, 18, 25) } },
+    },
+    // Beiral/telhado estende 1 m para a frente (y de 4 a 25) sem alterar área construída
+    Telhados = new List<List<List<Ponto>>>
+    {
+        new List<List<Ponto>> { Retangulo(3, 4, 18, 25) } // 15 x 21 = 315 m² (sobrepõe 300 m² dos tipos)
+    }
+});
+Igual("área construída inclui subsolo e não inclui beiral", 1400.0, med1.AreaConstruidaTotal, 0.01);
+Igual("projeção une sobreposições, inclui térreo e beiral e exclui subsolo", 325.0, med1.AreaProjecao ?? -1, 0.01);
+Igual("taxa de ocupação usa projeção / terreno", 325.0 / 800.0 * 100.0, med1.TaxaOcupacao ?? -1, 0.01);
+Igual("índice de aproveitamento usa área construída / terreno", 1400.0 / 800.0, med1.IndiceAproveitamento ?? -1, 0.001);
+Igual("altura com recuo mede a partir do térreo", 14.55, med1.AlturaProjeto ?? -1, 0.001);
+Certo("altura abaixo do limite não sinaliza excesso", !med1.AlturaPassouLimite);
+
+// Sem AreaTerrenoRI usa área do LoteMundo com aviso
+var semRI = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    LoteMundo = Retangulo(0, 0, 20, 40),
+    Pavimentos = new List<PavimentoMedido>
+    {
+        new PavimentoMedido { Nome = "Térreo", Elevacao = 0.0, Area = 200.0, Contornos = new List<List<Ponto>> { Retangulo(2, 5, 12, 25) } }
+    }
+});
+Igual("sem R.I. usa área do lote marcado (800 m²)", 800.0, semRI.AreaTerrenoReferencia ?? -1, 0.01);
+Certo("sem R.I. marca UsouAreaLoteMedida e avisa", semRI.UsouAreaLoteMedida && semRI.Avisos.Any(a => a.Contains("R.I.")));
+Igual("sem R.I. calcula TO pelo lote marcado", 25.0, semRI.TaxaOcupacao ?? -1, 0.01);
+
+// Sem AreaTerrenoRI e sem LoteMundo deixa índices não medidos
+var semTerreno = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = new List<PavimentoMedido>
+    {
+        new PavimentoMedido { Nome = "Térreo", Elevacao = 0.0, Area = 200.0, Contornos = new List<List<Ponto>> { Retangulo(2, 5, 12, 25) } }
+    }
+});
+Certo("sem terreno nem R.I. deixa índices nulos (não medido)",
+    semTerreno.AreaTerrenoReferencia == null
+    && semTerreno.TaxaOcupacao == null
+    && semTerreno.IndiceAproveitamento == null
+    && semTerreno.PermeabilidadePercentual == null);
+
+// Permeável recortado pelo lote e sem duplicar sobreposição entre parcelas
+var perm = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    LoteMundo = Retangulo(0, 0, 20, 40), // 800 m²
+    AreaTerrenoRI = 800.0,
+    ParcelasPermeaveis = new List<ParcelaPermeavel>
+    {
+        // Passa 2 m para fora do lote à esquerda (x de -2 a 8, y de 0 a 10 -> dentro do lote: 8 x 10 = 80 m²)
+        new ParcelaPermeavel { Nome = "Grama", Poligonos = new List<List<Ponto>> { Retangulo(-2, 0, 8, 10) } },
+        // Sobrepõe 2 m em x com a anterior (x de 6 a 16, y de 0 a 10 -> novo: 8 x 10 = 80 m²)
+        new ParcelaPermeavel { Nome = "Piso drenante", Poligonos = new List<List<Ponto>> { Retangulo(6, 0, 16, 10) } }
+    }
+});
+Igual("permeável recorta fora do lote e não duplica sobreposição", 160.0, perm.AreaPermeavel ?? -1, 0.01);
+Igual("permeabilidade percentual correta (20%)", 20.0, perm.PermeabilidadePercentual ?? -1, 0.01);
+
+// Altura no alinhamento (recuo frente = 0) mede da calçada; sem platibanda usa topo das paredes
+var altAlinhamento = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    CotaTerreo = 0.35,
+    CotaCalcada = 0.0,
+    TopoMaximoParedes = 15.20,
+    RecuoFrente = 0.0,
+    AlturaLimite = 15.0
+});
+Igual("altura no alinhamento mede da calçada", 15.20, altAlinhamento.AlturaProjeto ?? -1, 0.001);
+Certo("sem platibanda usa topo das paredes e marca base na calçada", altAlinhamento.AlturaMedidaNasParedes && altAlinhamento.AlturaBaseNaCalcada);
+Certo("altura acima do limite marca excesso", altAlinhamento.AlturaPassouLimite && Math.Abs((altAlinhamento.AlturaExcesso ?? 0) - 0.20) < 0.001);
+
+// Furo na área permeável (20 x 20 m com furo 10 x 10 m = 300 m²)
+var permComFuro = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    AreaTerrenoRI = 800.0,
+    ParcelasPermeaveis = new List<ParcelaPermeavel>
+    {
+        new ParcelaPermeavel
+        {
+            Nome = "Grama",
+            Elementos = new List<List<List<Ponto>>>
+            {
+                new List<List<Ponto>> { Retangulo(0, 0, 20, 20), Retangulo(5, 5, 15, 15) }
+            }
+        }
+    }
+});
+Igual("permeável 20×20 com furo 10×10 dá 300 m²", 300.0, permComFuro.AreaPermeavel ?? -1, 0.01);
+
+// Dois elementos do mesmo tipo, um deles com furo
+var permDoisElem = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    AreaTerrenoRI = 800.0,
+    ParcelasPermeaveis = new List<ParcelaPermeavel>
+    {
+        new ParcelaPermeavel
+        {
+            Nome = "Grama",
+            Elementos = new List<List<List<Ponto>>>
+            {
+                new List<List<Ponto>> { Retangulo(0, 0, 20, 20), Retangulo(5, 5, 15, 15) }, // 300 m²
+                new List<List<Ponto>> { Retangulo(20, 0, 25, 10) } // 50 m²
+            }
+        }
+    }
+});
+Igual("dois elementos permeáveis do mesmo tipo, um com furo, somam 350 m²", 350.0, permDoisElem.AreaPermeavel ?? -1, 0.01);
+
+// Áreas redundantes: conta uma vez, avisa IDs, e bloco dentro de pátio (furo) não é redundante
+var anelComPatio = new List<List<Ponto>> { Retangulo(5, 5, 15, 15), Retangulo(0, 0, 20, 20) }; // furo listado primeiro para testar escolha pelo maior contorno
+var red = MedicaoProjeto.DetectarAreasRedundantes(new[]
+{
+    new AreaMedidaInput { Id = "101", Area = 300.0, Ponto = new Ponto(2, 2), Contornos = anelComPatio },
+    new AreaMedidaInput { Id = "102", Area = 300.0, Ponto = new Ponto(18, 18), Contornos = anelComPatio }, // mesmo espaço que 101
+    new AreaMedidaInput { Id = "103", Area = 100.0, Ponto = new Ponto(10, 10), Contornos = new List<List<Ponto>> { Retangulo(5, 5, 15, 15) } }, // dentro do pátio (furo)
+});
+Igual("áreas redundantes contam o espaço uma vez (101 + 103 = 2 áreas)", 2, red.AreasValidas.Count, 0);
+Igual("área total mantém 300 + 100 = 400 m²", 400.0, red.AreasValidas.Sum(x => x.Area), 0.01);
+Certo("grupo redundante registra IDs 101 e 102", red.GruposRedundantes.Count == 1 && red.GruposRedundantes[0].Contains("101") && red.GruposRedundantes[0].Contains("102"));
+
+// Limites em fração (0,70 e 0,20) e avisos de TO > máximo e permeabilidade < mínimo
+var foraLimites = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    AreaTerrenoRI = 100.0,
+    TaxaOcupacaoMaxima = 0.70,
+    PermeabilidadeMinima = 0.20,
+    TopoMaximoParedes = 10.0,
+    CotaTerreo = 0.0,
+    Pavimentos = new List<PavimentoMedido>
+    {
+        new PavimentoMedido { Nome = "Térreo", Elevacao = 0.0, Area = 80.0, Contornos = new List<List<Ponto>> { Retangulo(0, 0, 8, 10) } }
+    },
+    ParcelasPermeaveis = new List<ParcelaPermeavel>
+    {
+        new ParcelaPermeavel { Nome = "Grama", Poligonos = new List<List<Ponto>> { Retangulo(8, 0, 10, 5) } } // 10 m² = 10%
+    }
+});
+Certo("TO 80% > 0,70 (70%) sinaliza TaxaOcupacaoPassou e avisa", foraLimites.TaxaOcupacaoPassou && foraLimites.Avisos.Any(a => a.Contains("70,00 %")));
+Certo("permeabilidade 10% < 0,20 (20%) sinaliza PermeabilidadeAbaixoMinimo e avisa", foraLimites.PermeabilidadeAbaixoMinimo && foraLimites.Avisos.Any(a => a.Contains("20,00 %")));
+Certo("topo nas paredes emite aviso da caixa d'água", foraLimites.Avisos.Any(a => a.Contains("caixa d'água")));
+
+// ============================================================
+// Quadro de áreas (Passo 5): padrão 3 colunas com células unidas
+// ============================================================
+
+var entQuadro = E(new[] { 20.0 }, 40, 18, "geral", "misto");
+entQuadro.AreaTerrenoRI = 800.0;
+entQuadro.Microrregiao = "XX.0.0";
+var estQuadro = C(entQuadro);
+var limQuadro = Ce(estQuadro, "h13-unico").Limites;
+
+// Medição com 2 subsolos, térreo e 7 pavimentos tipo
+var medEdificio = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    AreaTerrenoRI = 800.0,
+    TaxaOcupacaoMaxima = 0.70,
+    PermeabilidadeMinima = 0.20,
+    CotaTerreo = 0.0,
+    CotaPlatibanda = 24.0,
+    AlturaLimite = 14.95,
+    Pavimentos = new List<PavimentoMedido>
+    {
+        new PavimentoMedido { Id = "s1", Nome = "Subsolo", Elevacao = -6.0, Area = 600.0 },
+        new PavimentoMedido { Id = "s2", Nome = "Subsolo", Elevacao = -3.0, Area = 600.0 },
+        new PavimentoMedido { Id = "t1", Nome = "Térreo", Elevacao = 0.0, Area = 300.0, Contornos = new List<List<Ponto>> { Retangulo(0, 0, 15, 20) } },
+        new PavimentoMedido { Id = "p1", Nome = "Pavimento tipo", Elevacao = 3.0, Area = 440.0, Contornos = new List<List<Ponto>> { Retangulo(0, 0, 20, 22) } },
+        new PavimentoMedido { Id = "p2", Nome = "Pavimento tipo", Elevacao = 6.0, Area = 440.0 },
+        new PavimentoMedido { Id = "p3", Nome = "Pavimento tipo", Elevacao = 9.0, Area = 440.0 },
+        new PavimentoMedido { Id = "p4", Nome = "Pavimento tipo", Elevacao = 12.0, Area = 440.0 },
+        new PavimentoMedido { Id = "p5", Nome = "Pavimento tipo", Elevacao = 15.0, Area = 440.0 },
+        new PavimentoMedido { Id = "p6", Nome = "Pavimento tipo", Elevacao = 18.0, Area = 440.0 },
+        new PavimentoMedido { Id = "p7", Nome = "Pavimento tipo", Elevacao = 21.0, Area = 440.0 }
+    },
+    ParcelasPermeaveis = new List<ParcelaPermeavel>
+    {
+        new ParcelaPermeavel { Nome = "Grama", Poligonos = new List<List<Ponto>> { Retangulo(0, 22, 20, 32) } } // 200 m² = 25%
+    }
+});
+
+var tabela = QuadroAreas.Montar(
+    medEdificio,
+    entQuadro,
+    limQuadro,
+    nomesPersonalizados: new Dictionary<string, string> { ["areas.pav.t1"] = "Térreo (pilotis)" });
+
+var linhasQ = tabela.TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("quadro traz os grupos padrão na ordem esperada (opcionais padrão ligados)",
+    tabela.Grupos.Select(g => g.Nome).SequenceEqual(new[]
+    {
+        "Área do terreno",
+        "Área de projeção",
+        "Área construída",
+        "Taxa de ocupação",
+        "Índice de aproveitamento",
+        "Coeficiente de permeabilidade",
+        "Altura",
+        "Recuos",
+        "Microrregião",
+        "Uso do solo"
+    }));
+Certo("grupos sem subitens ocupam duas colunas (GrupoUnido)",
+    tabela.Grupos.First(g => g.Chave == "grupo.terreno").GrupoUnido
+    && tabela.Grupos.First(g => g.Chave == "grupo.projecao").GrupoUnido
+    && !tabela.Grupos.First(g => g.Chave == "grupo.areas").GrupoUnido);
+Certo("subsolo (x2) e pavimento tipo (x7) no formato '(xN)'",
+    linhasQ["areas.pav.s1|s2"].Linha == "Subsolo (x2)"
+    && linhasQ["areas.pav.p1|p2|p3|p4|p5|p6|p7"].Linha == "Pavimento tipo (x7)");
+Certo("preserva nome personalizado do pavimento", linhasQ["areas.pav.t1"].Linha == "Térreo (pilotis)");
+Certo("total e negritos corretos",
+    linhasQ["areas.total"].Linha == "Total"
+    && linhasQ["areas.total"].NegritoLinha && linhasQ["areas.total"].NegritoValor
+    && linhasQ["terreno.area"].NegritoValor && linhasQ["projecao.area"].NegritoValor
+    && linhasQ["indices.to.exist"].NegritoLinha && linhasQ["indices.to.exist"].NegritoValor);
+Certo("TO máxima mostra percentual e m² sem artigo",
+    linhasQ["indices.to.max"].Valor == "70,00 % (560,00 m²)"
+    && !linhasQ["indices.to.max"].Valor.Contains("art."));
+Certo("altura máxima mostra conta sem artigo e existente marca excesso",
+    linhasQ["altura.max"].Valor.Contains("14,95 m") && !linhasQ["altura.max"].Valor.Contains("art.")
+    && linhasQ["altura.exist"].Excesso);
+
+// Linhas opcionais desligadas/ligadas
+var opcoesCustom = new OpcoesQuadro
+{
+    IncluirTaxaOcupacao = false,
+    IncluirIndiceAproveitamento = false,
+    IncluirAltura = false,
+    IncluirTestada = true,
+    IncluirZonaRegime = true,
+    IncluirBalancoMaximo = true
+};
+var tabOpc = QuadroAreas.Montar(medEdificio, entQuadro, limQuadro, opcoes: opcoesCustom);
+Certo("linhas opcionais desligadas somem e ligadas aparecem",
+    tabOpc.Grupos.All(g => g.Chave != "grupo.to" && g.Chave != "grupo.ia" && g.Chave != "grupo.altura")
+    && tabOpc.Grupos.Any(g => g.Chave == "grupo.testada")
+    && tabOpc.Grupos.Any(g => g.Chave == "grupo.zona")
+    && tabOpc.TodasLinhas.Any(l => l.Chave == "recuos.balanco" && !l.Valor.Contains("art.")));
+
+// Sem estudo gravado: limites viram "—"
+var tabelaSemEstudo = QuadroAreas.Montar(semTerreno);
+var linhasSem = tabelaSemEstudo.TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("sem estudo gravado, limites e itens não medidos viram '—'",
+    linhasSem["terreno.area"].Valor == "—"
+    && linhasSem["indices.to.max"].Valor == "—"
+    && linhasSem["indices.to.exist"].Valor == "—"
+    && linhasSem["altura.exist"].Valor == "—");
+
+// Recuos em 10 m (sem FatorRecuo: separa em Laterais "isento" e Fundos "3,00 m") e 13 m (uma linha com conta)
+var lim10 = Ce(estQuadro, "h10-unico").Limites;
+var tab10 = QuadroAreas.Montar(medEdificio, entQuadro, lim10).TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("13 m mantém uma linha 'Lateral e fundos' com a conta e sem artigo",
+    linhasQ["recuos.laterais"].Linha == "Lateral e fundos"
+    && linhasQ["recuos.laterais"].Valor.Contains("2,60 m")
+    && !linhasQ["recuos.laterais"].Valor.Contains("art.")
+    && !linhasQ.ContainsKey("recuos.fundos"));
+Certo("10 m separa Laterais ('isento') e Fundos ('3,00 m') sem artigo",
+    tab10["recuos.laterais"].Linha == "Laterais" && tab10["recuos.laterais"].Valor == "isento"
+    && tab10["recuos.fundos"].Linha == "Fundos" && tab10["recuos.fundos"].Valor == "3,00 m");
+
+// Frontal e fundos isentos viram "isento"
+var limIsento = new Limites { RecuoFrente = 0, RecuoLateral = 0, RecuoFundos = 0, RecuoLateralFundosArtigo = "art. teste" };
+var tabIsento = QuadroAreas.Montar(medEdificio, entQuadro, limIsento).TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("frontal 0, laterais 0 e fundos 0 viram 'isento' sem artigo",
+    tabIsento["recuos.frontal"].Valor == "isento"
+    && tabIsento["recuos.laterais"].Valor == "isento"
+    && tabIsento["recuos.fundos"].Valor == "isento");
+
+// Valores manuais: mantido quando item é "—" e substituído quando medido
+var entSemMicro = E(new[] { 20.0 }, 40, 18, "geral", "misto");
+var tabManual = QuadroAreas.Montar(
+    medEdificio,
+    entSemMicro,
+    limQuadro,
+    valoresManuais: new Dictionary<string, string>
+    {
+        ["terreno.microrregiao"] = "YY.1.2",
+        ["areas.total"] = "999,00 m²"
+    }).TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("valor manual é mantido quando item não é medido ('—')",
+    tabManual["terreno.microrregiao"].Valor == "YY.1.2" && tabManual["terreno.microrregiao"].NaoMedido);
+Certo("valor medido pelo plugin prevalece sobre valor manual antigo",
+    tabManual["areas.total"].Valor != "999,00 m²" && !tabManual["areas.total"].NaoMedido);
+
+// Chave dos pavimentos usa Id (UniqueId) para não misturar nomes repetidos
+var medIdsRepetidos = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = new List<PavimentoMedido>
+    {
+        new PavimentoMedido { Id = "uid-1", Nome = "Pavimento", Elevacao = 3.0, Area = 200.0 },
+        new PavimentoMedido { Id = "uid-2", Nome = "Pavimento", Elevacao = 6.0, Area = 250.0 }
+    }
+});
+Certo("chave de grupo usa Id do nível, diferenciando nomes repetidos",
+    medIdsRepetidos.PavimentosAgrupados[0].ChaveGrupo == "areas.pav.uid-1"
+    && medIdsRepetidos.PavimentosAgrupados[1].ChaveGrupo == "areas.pav.uid-2");
+
+// Prefixo interno e par ES/AC
+Certo("LimparNomePavimento tira prefixo N1-AC-TÉRREO -> Térreo",
+    MedicaoProjeto.LimparNomePavimento("N1-AC-TÉRREO") == "Térreo"
+    && MedicaoProjeto.LimparNomePavimento("N2-ES-PAVIMENTO TIPO") == "Pavimento tipo"
+    && MedicaoProjeto.LimparNomePavimento("1º Pavimento") == "1º Pavimento");
+
+var medComPrefixo = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = new List<PavimentoMedido>
+    {
+        new PavimentoMedido { Id = "u1", Nome = "N1-AC-TÉRREO", Elevacao = 0.0, Area = 250.0 },
+        new PavimentoMedido { Id = "u2", Nome = "N2-AC-PAVIMENTO TIPO", Elevacao = 3.0, Area = 400.0 },
+        new PavimentoMedido { Id = "u3", Nome = "N3-AC-PAVIMENTO TIPO", Elevacao = 6.0, Area = 400.0 }
+    }
+});
+var tabPrefixo = QuadroAreas.Montar(medComPrefixo).TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("quadro mostra nomes limpos preservando a chave por UniqueId",
+    tabPrefixo["areas.pav.u1"].Linha == "Térreo"
+    && tabPrefixo["areas.pav.u2|u3"].Linha == "Pavimento tipo (x2)");
+
+var paresEsAc = MedicaoProjeto.NiveisDuplicadosEsAc(new[]
+{
+    "N1-ES-TÉRREO",
+    "N1-AC-TÉRREO",
+    "N2-ES-COBERTURA" // ES sem par AC
+});
+Certo("par ES/AC detecta N1-ES-TÉRREO e N1-AC-TÉRREO, ignorando ES sem par",
+    paresEsAc.Count == 1
+    && paresEsAc[0].NomeES == "N1-ES-TÉRREO"
+    && paresEsAc[0].NomeAC == "N1-AC-TÉRREO");
+
+// Sacadas pelas muretas (saliente e recuada), sem duplicar linha em comum
+var paredesSacada = new[]
+{
+    new ParedeEixo(new Ponto(0.1, 0.1), new Ponto(9.9, 0.1), 0.2),
+    new ParedeEixo(new Ponto(9.9, 0.1), new Ponto(9.9, 7.9), 0.2),
+    new ParedeEixo(new Ponto(9.9, 7.9), new Ponto(0.1, 7.9), 0.2),
+    new ParedeEixo(new Ponto(0.1, 7.9), new Ponto(0.1, 0.1), 0.2),
+};
+var muretasSacada = new[]
+{
+    new ParedeEixo(new Ponto(2.1, 7.9), new Ponto(2.1, 9.9), 0.2),
+    new ParedeEixo(new Ponto(2.1, 9.9), new Ponto(7.9, 9.9), 0.2),
+    new ParedeEixo(new Ponto(7.9, 9.9), new Ponto(7.9, 7.9), 0.2),
+};
+var resSac = ContornoParedes.CalcularComSacadas(paredesSacada, muretasSacada);
+Igual("contorno principal com muretas mantém 80,00 m²", 80.0, resSac.Principal.Contornos.Single().Area, 0.01);
+Certo("sacada fechada por muretas gera 1 área própria >= 0,50 m²", resSac.Sacadas.Count == 1 && resSac.Sacadas[0].Area > 10.0);
+Certo("linha em comum da sacada com o contorno principal é detectada para não duplicar",
+    ContornoParedes.SegmentoSobreContornos(new Ponto(2.0, 8.0), new Ponto(8.0, 8.0), resSac.Principal.Contornos));
+
+// Vazio interno >= 1 m² detectado em EspacosInternos; cercado à mão sem área dentro sai da soma
+var comVazio = ContornoParedes.Calcular(new[]
+{
+    new ParedeEixo(new Ponto(0.1, 0.1), new Ponto(9.9, 0.1), 0.2),
+    new ParedeEixo(new Ponto(9.9, 0.1), new Ponto(9.9, 7.9), 0.2),
+    new ParedeEixo(new Ponto(9.9, 7.9), new Ponto(0.1, 7.9), 0.2),
+    new ParedeEixo(new Ponto(0.1, 7.9), new Ponto(0.1, 0.1), 0.2),
+    // Shaft interno 2 x 2 m (paredes de 0,20 m -> furo ~1,8 x 1,8 m > 1 m²)
+    new ParedeEixo(new Ponto(4.0, 3.0), new Ponto(6.0, 3.0), 0.2),
+    new ParedeEixo(new Ponto(6.0, 3.0), new Ponto(6.0, 5.0), 0.2),
+    new ParedeEixo(new Ponto(6.0, 5.0), new Ponto(4.0, 5.0), 0.2),
+    new ParedeEixo(new Ponto(4.0, 5.0), new Ponto(4.0, 3.0), 0.2),
+});
+Certo("espaço interno sem laje >= 1 m² é listado em EspacosInternos",
+    comVazio.EspacosInternos.Count == 1 && comVazio.EspacosInternos[0].Area >= 1.0);
+var medComVazio = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = new List<PavimentoMedido>
+    {
+        // Área lida do Revit de um pavimento com vazio cercado à mão (sem Area dentro do vazio: 80 - 4 = 76 m²)
+        new PavimentoMedido { Id = "v1", Nome = "Tipo", Elevacao = 3.0, Area = 76.0 }
+    }
+});
+Igual("vazio cercado à mão sem área dentro sai da soma (76,00 m²)", 76.0, medComVazio.AreaConstruidaTotal, 0.01);
+
+// Nomes: "N2 - Primeiro Pavimento" e ordinais diferentes viram "Pavimento tipo (x3)"
+Certo("N2 - Primeiro Pavimento vira Primeiro pavimento",
+    MedicaoProjeto.LimparNomePavimento("N2 - Primeiro Pavimento") == "Primeiro pavimento");
+var medOrdinais = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = new List<PavimentoMedido>
+    {
+        new PavimentoMedido { Id = "o1", Nome = "N2 - Primeiro Pavimento", Elevacao = 3.0, Area = 300.0 },
+        new PavimentoMedido { Id = "o2", Nome = "N3 - Segundo Pavimento", Elevacao = 6.0, Area = 300.0 },
+        new PavimentoMedido { Id = "o3", Nome = "N4 - Terceiro Pavimento", Elevacao = 9.0, Area = 300.0 }
+    }
+});
+Certo("grupo de pavimentos iguais com ordinais diferentes vira Pavimento tipo (x3)",
+    medOrdinais.PavimentosAgrupados.Count == 1 && medOrdinais.PavimentosAgrupados[0].Nome == "Pavimento tipo (x3)");
+
+// Permeável maior que o terreno e sem lote gravado
+var permMaior = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    AreaTerrenoRI = 100.0,
+    ParcelasPermeaveis = new List<ParcelaPermeavel>
+    {
+        new ParcelaPermeavel { Nome = "Grama", Poligonos = new List<List<Ponto>> { Retangulo(0, 0, 15, 10) } } // 150 m² > 100 m²
+    }
+});
+Certo("permeável maior que o terreno sinaliza PermeavelMaiorQueTerreno e avisa não recortada sem lote",
+    permMaior.PermeavelMaiorQueTerreno
+    && permMaior.Avisos.Any(a => a.Contains("maior que a área do terreno"))
+    && permMaior.Avisos.Any(a => a.Contains("não foi recortada")));
+
+// ============================================================
+// Viabilidade: volume e pavimentos pelas alturas dos níveis
+// ============================================================
+
+var alturasNiveisTeste = MedicaoProjeto.AlturasEntreNiveis(new[]
+{
+    ("N0-AC-CALÇADA", 0.0),
+    ("N0-ES-FUNDAÇÃO", -1.5),
+    ("N1-ES-TÉRREO", 0.30),
+    ("N1-AC-TÉRREO", 0.35),
+    ("N2-ES-TIPO", 4.50),
+    ("N2-AC-TIPO", 4.55),
+    ("N3-AC-TIPO", 7.95),
+    ("N4-AC-COBERTURA", 11.35),
+    ("N5-CASA DE MÁQUINAS", 14.0)
+}, cotaTerreo: 0.35);
+// Acima de 0,35 m (excluindo N2-ES-TIPO por ter par AC, usando N4-AC-COBERTURA em 11,35 m só para fechar o último pavimento, ignorando Casa de máquinas):
+// N2-AC-TIPO: 4,55 - 0,35 = 4,20 m; N3-AC-TIPO: 7,95 - 4,55 = 3,40 m; Cobertura fecha N3: 11,35 - 7,95 = 3,40 m
+Certo("AcharCotaTerreo escolhe N1-AC-TÉRREO (0,35) em vez do N1-ES-TÉRREO (0,30)",
+    Math.Abs((MedicaoProjeto.AcharCotaTerreo(new[] { ("N1-ES-TÉRREO", 0.30), ("N1-AC-TÉRREO", 0.35) }) ?? -1) - 0.35) < 0.001);
+Certo("AlturasEntreNiveis filtra desmarcados, mantém só AC e fecha último pavimento na cobertura",
+    alturasNiveisTeste.Count == 3
+    && Math.Abs(alturasNiveisTeste[0] - 4.20) < 0.001
+    && Math.Abs(alturasNiveisTeste[1] - 3.40) < 0.001
+    && Math.Abs(alturasNiveisTeste[2] - 3.40) < 0.001);
+
+// Laje furada em PontoEmElementos2D: ponto na laje = true, ponto no furo = false
+var lajeFurada = new[] { new List<List<Ponto>> { Retangulo(0, 0, 20, 20), Retangulo(8, 8, 12, 12) } };
+Certo("PontoEmElementos2D distingue laje (true) de furo na laje (false)",
+    MedicaoProjeto.PontoEmElementos2D(new Ponto(2, 2), lajeFurada)
+    && !MedicaoProjeto.PontoEmElementos2D(new Ponto(10, 10), lajeFurada));
+
+// AlturasUsadas no cenário e na outorga
+var entOutNiveis = E(new[] { 20.0 }, 40, 18, "art126", "misto");
+entOutNiveis.AlturasPavimentos = new List<double> { 4.20, 3.40 };
+var estOutNiveis = C(entOutNiveis);
+var cenOutBase = Ce(estOutNiveis, "h25-unico");
+Certo("cenário expõe AlturasUsadas com níveis e padrão acima do último",
+    cenOutBase.AlturasUsadas.Count == cenOutBase.Pavimentos
+    && Math.Abs(cenOutBase.AlturasUsadas[0] - 4.20) < 0.001
+    && Math.Abs(cenOutBase.AlturasUsadas[1] - 3.40) < 0.001
+    && Math.Abs(cenOutBase.AlturasUsadas[2] - 3.00) < 0.001);
+var outComNiveis = Outorga.Calcular(pelotas, entOutNiveis, estOutNiveis, 9);
+Igual("outorga usa AlturasPavimentos e padrão acima do último (9 pav = 4,20 + 3,40 + 7×3,00 = 28,60 m)",
+    4.20 + 3.40 + 7 * 3.00, outComNiveis.Altura, 0.001);
+
+var entSemNiveis = E(new[] { 20.0 }, 40, 18, "geral", "residencial");
+var cenSemNiveis = Ce(C(entSemNiveis), "h13-unico");
+Igual("sem níveis, resultado atual intacto (4 pavimentos em h13)", 4, cenSemNiveis.Pavimentos, 0);
+
+// Níveis diferentes: térreo 4,20 m + 3,40 + 3,40 + 3,40 = 14,40 (com folga do térreo: 4,20 - 1,20 = 3,00; 3,00 + 3*3,40 = 13,20 > 13,00 -> 3 pavimentos!)
+var entNiveisDif = E(new[] { 20.0 }, 40, 18, "geral", "residencial");
+entNiveisDif.AlturasPavimentos = new List<double> { 4.20, 3.40, 3.40, 3.40 };
+var cenNiveisDif = Ce(C(entNiveisDif), "h13-unico");
+Igual("níveis mais altos reduzem contagem para 3 pavimentos em h13", 3, cenNiveisDif.Pavimentos, 0);
+Igual("primeiro bloco usa altura do nível (4,20 m) e segundo 3,40 m", 4.20, cenNiveisDif.Blocos[0].Altura, 0.001);
+Igual("segundo bloco usa altura do nível (3,40 m)", 3.40, cenNiveisDif.Blocos[1].Altura, 0.001);
+Igual("limites da lei não mudam com níveis diferentes (altura física 14,95 m)", 14.95, cenNiveisDif.Limites.Altura.Maxima, 0.001);
+
+// Níveis só até a metade: 2 níveis informados (4,00 m e 3,20 m), acima do último continua padrão (3,00 m) -> cabe 4,00-1,00 + 3,20 + 3,00 + 3,00 = 12,20 <= 13,00 -> 4 pavimentos
+var entMeio = E(new[] { 20.0 }, 40, 18, "geral", "residencial");
+entMeio.AlturasPavimentos = new List<double> { 4.00, 3.20 };
+var cenMeio = Ce(C(entMeio), "h13-unico");
+Igual("níveis só até a metade continuam com altura padrão (4 pavimentos)", 4, cenMeio.Pavimentos, 0);
+Igual("terceiro pavimento após último nível usa padrão (3,00 m)", 3.00, cenMeio.Blocos[2].Altura, 0.001);
+
+// Níveis próximos (< 1,50 m): prefere AC; depois palavra pavimento/pav/tipo/térreo; depois o mais alto
+var alturasProximos = MedicaoProjeto.AlturasEntreNiveis(new[]
+{
+    ("N1-AC-TÉRREO", 0.00),
+    ("N2-Mezanino", 3.10),
+    ("N2-AC-TIPO", 4.10), // 1,00 m do mezanino (< 1,50 m): ganha AC + tipo (4,10 m)
+    ("N3-Viga", 7.20),
+    ("N3-Pavimento", 8.00) // 0,80 m da viga (< 1,50 m): ganha "Pavimento" (8,00 m)
+}, cotaTerreo: 0.00);
+Certo("níveis próximos (< 1,50 m) preferem AC e palavra pavimento/tipo",
+    alturasProximos.Count == 2
+    && Math.Abs(alturasProximos[0] - 4.10) < 0.001
+    && Math.Abs(alturasProximos[1] - 3.90) < 0.001);
+
+// Agrupamento com tolerância de 0,10 m² mantendo soma real
+var ag010 = MedicaoProjeto.AgruparPavimentos(new[]
+{
+    new PavimentoMedido { Id = "a1", Nome = "Tipo 1", Elevacao = 3.0, Area = 200.00 },
+    new PavimentoMedido { Id = "a2", Nome = "Tipo 2", Elevacao = 6.0, Area = 200.08 },
+    new PavimentoMedido { Id = "a3", Nome = "Tipo 3", Elevacao = 9.0, Area = 199.95 }
+});
+Certo("pavimentos com diferença <= 0,10 m² agrupam e mantêm a soma real (600,03 m²)",
+    ag010.Count == 1 && ag010[0].Quantidade == 3 && Math.Abs(ag010[0].Area - 600.03) < 0.001);
+
+// Estudo antigo sem UsarAlturasNiveis (null) assume uso dos níveis
+var entAntiga = new Entrada();
+Certo("estudo antigo sem UsarAlturasNiveis (null) não desabilita os níveis", entAntiga.UsarAlturasNiveis == null);
+
+// Opção "Usar as folgas na altura toda"
+var entFolga280 = E(new[] { 20.0 }, 40, 18, "geral", "residencial");
+entFolga280.AlturasPavimentos = new List<double> { 2.80, 2.80, 2.80, 2.80, 2.80 };
+entFolga280.Platibanda = 0.75;
+entFolga280.UsarFolgasAlturaToda = false;
+var cen280Desl = Ce(C(entFolga280), "h13-unico");
+entFolga280.UsarFolgasAlturaToda = true;
+var cen280Lig = Ce(C(entFolga280), "h13-unico");
+Igual("13 m com 5 pav. de 2,80 m e platibanda 0,75 m: desligada dá 4 pav.", 4, cen280Desl.Pavimentos, 0);
+Igual("13 m com 5 pav. de 2,80 m e platibanda 0,75 m: ligada dá 5 pav.", 5, cen280Lig.Pavimentos, 0);
+Certo("ligada inclui observação confirmar do CO art. 18 §4º",
+    cen280Lig.Observacoes.Any(o => o.Tipo == "confirmar" && o.Texto.Contains("CO, art. 18, §4º")));
+Igual("recuos e limites do quadro não mudam com folga na altura toda",
+    cen280Desl.Limites.RecuoLateral, cen280Lig.Limites.RecuoLateral, 0.001);
+
+var entFolga300 = E(new[] { 20.0 }, 40, 18, "geral", "residencial");
+entFolga300.Platibanda = 0.75;
+entFolga300.UsarFolgasAlturaToda = false;
+var cen300Desl = Ce(C(entFolga300), "h13-unico");
+entFolga300.UsarFolgasAlturaToda = true;
+var cen300Lig = Ce(C(entFolga300), "h13-unico");
+Igual("13 m com pav. de 3,00 m e platibanda 0,75 m: desligada dá 4 pav.", 4, cen300Desl.Pavimentos, 0);
+Igual("13 m com pav. de 3,00 m e platibanda 0,75 m: ligada dá 4 pav.", 4, cen300Lig.Pavimentos, 0);
+
+// AlturaPlatibandaDosNiveis
+var platDosNiveis = MedicaoProjeto.AlturaPlatibandaDosNiveis(new[]
+{
+    ("N3-AC-TIPO", 8.00),
+    ("N4-ES-COBERTURA", 11.15),
+    ("N4-AC-COBERTURA", 11.20),
+    ("N5-PLATIBANDA", 12.00)
+});
+Igual("AlturaPlatibandaDosNiveis calcula entre cobertura AC e platibanda", 0.80, platDosNiveis ?? -1, 0.001);
+
+// Cópia completa da Entrada ao normalizar lote irregular (reflexão em todas as propriedades)
+var entOrig = new Entrada
+{
+    Cidade = "outra",
+    Zona = "art126",
+    Testadas = new List<double> { 12.0 },
+    Profundidade = 30.0,
+    LarguraVia = 22.0,
+    DistanciaEixo = 45.5,
+    Esquina = false,
+    AtravessaQuarteirao = false,
+    Poligono = new List<Ponto> { new Ponto(0, 0), new Ponto(20, 0), new Ponto(20, 40), new Ponto(10, 45), new Ponto(0, 40) },
+    Lados = new List<string> { "frente", "esquina", "ruaFundos", "fundos", "lateral" },
+    Marcacao = "marc-1",
+    CotaTerreo = 0.45,
+    Aeroporto = true,
+    Patrimonio = true,
+    AreaTerrenoRI = 815.0,
+    Microrregiao = "XX.1.2",
+    Latitude = -31.75,
+    Longitude = -52.34,
+    Localizacao = "-31.75, -52.34",
+    Uso = "misto",
+    AlturasPavimentos = new List<double> { 3.50, 2.80 },
+    UsarAlturasNiveis = false,
+    UsarFolgasAlturaToda = true,
+    Platibanda = 0.85
+};
+var entCopiada = Calculadora.NormalizarIrregular(entOrig);
+var derivadas = new HashSet<string> { "Poligono", "Testadas", "Profundidade", "Esquina", "AtravessaQuarteirao" };
+var todasCopiadas = true;
+foreach (var prop in typeof(Entrada).GetProperties().Where(p => p.CanRead && p.CanWrite && !derivadas.Contains(p.Name)))
+{
+    var v1 = prop.GetValue(entOrig);
+    var v2 = prop.GetValue(entCopiada);
+    if (v1 is System.Collections.IList l1 && v2 is System.Collections.IList l2)
+    {
+        if (ReferenceEquals(l1, l2) || l1.Count != l2.Count) { todasCopiadas = false; break; }
+    }
+    else if (!Equals(v1, v2)) { todasCopiadas = false; break; }
+}
+Certo("CopiarEntradaParaPoligono copia todas as propriedades de Entrada sem compartilhar listas",
+    todasCopiadas
+    && !ReferenceEquals(entOrig.Poligono, entCopiada.Poligono)
+    && !ReferenceEquals(entOrig.Testadas, entCopiada.Testadas));
+
+// Lote irregular de 5 lados: alturas dos níveis, folga ligada (5 pav) e desligada (4), e outorga com níveis
+var entIrr5 = new Entrada
+{
+    Cidade = "pelotas",
+    Zona = "geral",
+    LarguraVia = 18.0,
+    Uso = "residencial",
+    Poligono = new List<Ponto> { new Ponto(0, 0), new Ponto(20, 0), new Ponto(20, 40), new Ponto(10, 45), new Ponto(0, 40) },
+    Lados = new List<string> { "frente", "lateral", "fundos", "fundos", "lateral" },
+    AlturasPavimentos = new List<double> { 2.80, 2.80, 2.80, 2.80, 2.80 },
+    Platibanda = 0.75,
+    UsarFolgasAlturaToda = false
+};
+var cenIrr5Desl = Ce(C(entIrr5), "h13-unico");
+entIrr5.UsarFolgasAlturaToda = true;
+var cenIrr5Lig = Ce(C(entIrr5), "h13-unico");
+Igual("lote irregular 5 lados com 2,80 m e folga desligada dá 4 pavimentos", 4, cenIrr5Desl.Pavimentos, 0);
+Igual("lote irregular 5 lados com 2,80 m e folga ligada dá 5 pavimentos", 5, cenIrr5Lig.Pavimentos, 0);
+Certo("lote irregular 5 lados expõe UsouNiveis = true e AlturasUsadas = 2,80 m",
+    cenIrr5Lig.UsouNiveis && cenIrr5Lig.AlturasUsadas.All(h => Math.Abs(h - 2.80) < 0.001));
+
+var entIrr5Out = new Entrada
+{
+    Cidade = "pelotas",
+    Zona = "art126",
+    LarguraVia = 18.0,
+    DistanciaEixo = 20.0,
+    Uso = "misto",
+    Poligono = new List<Ponto> { new Ponto(0, 0), new Ponto(20, 0), new Ponto(20, 40), new Ponto(10, 45), new Ponto(0, 40) },
+    Lados = new List<string> { "frente", "lateral", "fundos", "fundos", "lateral" },
+    AlturasPavimentos = new List<double> { 4.20, 3.40 }
+};
+var estIrr5Out = C(entIrr5Out);
+var outIrr5 = Outorga.Calcular(pelotas, entIrr5Out, estIrr5Out, 9);
+Igual("outorga em lote irregular 5 lados usa alturas dos níveis (4,20 + 3,40 + 7×3,00 = 28,60 m)",
+    4.20 + 3.40 + 7 * 3.00, outIrr5.Altura, 0.001);
+
+// Separar pavimentos que hoje são agrupados
+var pavsSeparacao = new List<PavimentoMedido>
+{
+    new PavimentoMedido { Id = "ter", Nome = "Térreo", Elevacao = 0.0, Area = 150.00 },
+    new PavimentoMedido { Id = "p1", Nome = "Primeiro pavimento", Elevacao = 3.0, Area = 300.00 },
+    new PavimentoMedido { Id = "p2", Nome = "Segundo pavimento", Elevacao = 6.0, Area = 300.02 },
+    new PavimentoMedido { Id = "p3", Nome = "Terceiro pavimento", Elevacao = 9.0, Area = 300.01 },
+    new PavimentoMedido { Id = "p4", Nome = "Quarto pavimento", Elevacao = 12.0, Area = 300.03 }
+};
+
+var sepNada = MedicaoProjeto.Calcular(new EntradaMedicao { Pavimentos = pavsSeparacao });
+Certo("separar pavimentos: nada marcado dá Térreo + Pavimento tipo (x4)",
+    sepNada.PavimentosAgrupados.Count == 2
+    && sepNada.PavimentosAgrupados[0].Nome == "Térreo"
+    && sepNada.PavimentosAgrupados[1].Nome == "Pavimento tipo (x4)");
+Igual("separar pavimentos: nada marcado soma 1.350,06", 1350.06, sepNada.AreaConstruidaTotal, 0.001);
+
+var sepPrimeiro = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = pavsSeparacao,
+    PavimentosSeparados = new List<string> { "p1" }
+});
+Certo("separar pavimentos: primeiro marcado dá Térreo, Primeiro pavimento (300,00) e Pavimento tipo (x3) (900,06)",
+    sepPrimeiro.PavimentosAgrupados.Count == 3
+    && sepPrimeiro.PavimentosAgrupados[0].Nome == "Térreo"
+    && sepPrimeiro.PavimentosAgrupados[1].Nome == "Primeiro pavimento"
+    && Math.Abs(sepPrimeiro.PavimentosAgrupados[1].Area - 300.00) < 0.001
+    && sepPrimeiro.PavimentosAgrupados[2].Nome == "Pavimento tipo (x3)"
+    && Math.Abs(sepPrimeiro.PavimentosAgrupados[2].Area - 900.06) < 0.001);
+Igual("separar pavimentos: primeiro marcado soma 1.350,06", 1350.06, sepPrimeiro.AreaConstruidaTotal, 0.001);
+
+var sepPrimETerc = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = pavsSeparacao,
+    PavimentosSeparados = new List<string> { "p1", "p3" }
+});
+Certo("separar pavimentos: primeiro e terceiro marcados mantêm grupo (x2) com 600,05 sem quebrar o grupo",
+    sepPrimETerc.PavimentosAgrupados.Count == 4
+    && sepPrimETerc.PavimentosAgrupados[0].Nome == "Térreo"
+    && sepPrimETerc.PavimentosAgrupados[1].Nome == "Primeiro pavimento"
+    && sepPrimETerc.PavimentosAgrupados[2].Nome == "Pavimento tipo (x2)"
+    && Math.Abs(sepPrimETerc.PavimentosAgrupados[2].Area - 600.05) < 0.001
+    && sepPrimETerc.PavimentosAgrupados[3].Nome == "Terceiro pavimento");
+Igual("separar pavimentos: primeiro e terceiro marcados somam 1.350,06", 1350.06, sepPrimETerc.AreaConstruidaTotal, 0.001);
+
+var sepTodos = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = pavsSeparacao,
+    PavimentosSeparados = new List<string> { "ter", "p1", "p2", "p3", "p4" }
+});
+Certo("separar pavimentos: todos marcados dão cinco linhas", sepTodos.PavimentosAgrupados.Count == 5);
+Igual("separar pavimentos: todos marcados somam 1.350,06", 1350.06, sepTodos.AreaConstruidaTotal, 0.001);
+
+var sepInexistente = MedicaoProjeto.Calcular(new EntradaMedicao
+{
+    Pavimentos = pavsSeparacao,
+    PavimentosSeparados = new List<string> { "id-inexistente" }
+});
+Certo("separar pavimentos: id inexistente dá resultado igual a nada marcado",
+    sepInexistente.PavimentosAgrupados.Count == 2
+    && sepInexistente.PavimentosAgrupados[1].Nome == "Pavimento tipo (x4)");
+Igual("separar pavimentos: id inexistente soma 1.350,06", 1350.06, sepInexistente.AreaConstruidaTotal, 0.001);
+
+// Escolha do esquema de área (AIrchitect vs Prancheta em projetos existentes)
+var esqSoNovo = MedicaoProjeto.EscolherEsquemaArea(new[] { ("AIrchitect - Área construída", true) });
+Certo("esquema: só novo usa AIrchitect sem aviso",
+    esqSoNovo.Nome == "AIrchitect - Área construída" && esqSoNovo.Aviso == null);
+
+var esqSoAntigo = MedicaoProjeto.EscolherEsquemaArea(new[] { ("Prancheta - Área construída", true) });
+Certo("esquema: só antigo usa Prancheta sem aviso",
+    esqSoAntigo.Nome == "Prancheta - Área construída" && esqSoAntigo.Aviso == null);
+
+var esqAmbosSoAntigo = MedicaoProjeto.EscolherEsquemaArea(new[]
+{
+    ("AIrchitect - Área construída", false),
+    ("Prancheta - Área construída", true)
+});
+Certo("esquema: ambos com planos só no antigo usa Prancheta sem aviso",
+    esqAmbosSoAntigo.Nome == "Prancheta - Área construída" && esqAmbosSoAntigo.Aviso == null);
+
+var esqAmbosComPlanos = MedicaoProjeto.EscolherEsquemaArea(new[]
+{
+    ("AIrchitect - Área construída", true),
+    ("Prancheta - Área construída", true)
+});
+Certo("esquema: ambos com planos usa AIrchitect e avisa",
+    esqAmbosComPlanos.Nome == "AIrchitect - Área construída" && !string.IsNullOrWhiteSpace(esqAmbosComPlanos.Aviso));
+
+var esqNenhum = MedicaoProjeto.EscolherEsquemaArea(new[] { ("Outro esquema", true) });
+Certo("esquema: nenhum retorna nulo sem aviso",
+    esqNenhum.Nome == null && esqNenhum.Aviso == null);
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;
