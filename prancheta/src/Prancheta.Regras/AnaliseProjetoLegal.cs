@@ -30,6 +30,9 @@ namespace Prancheta.Regras
             RegexOptions.Compiled);
         private static readonly Regex RegexAreaM2Texto = new Regex(@"(?i)(?:\d+(?:[.,]\d+)?\s*m(?:²|2)|(?<![\p{L}\p{N}])m(?:²|2))(?![\p{L}\p{N}])", RegexOptions.Compiled);
         private static readonly Regex RegexBoxVaga = new Regex(@"(?i)(?<![\p{L}\p{N}])box(?:es)?\s*(?:n[º°o]?\.?\s*)?(?:\d+[a-z]?|[a-z]\d*)(?![\p{L}\p{N}])", RegexOptions.Compiled);
+        private static readonly Regex RegexNumeroVaga = new Regex(@"(?i)(?<![\p{L}\p{N}])(?:vaga|box)\s*(?:(?:n[º°o]?\.?|pcd|pne|comum|coberta|descoberta|simples|dupla|auto|carro)\s+)*0*(\d{1,4})(?!\s*[.,xX×])(?![\p{L}\p{N}])", RegexOptions.Compiled);
+        private static readonly Regex RegexMedidasVaga = new Regex(@"(?i)(?<![\p{L}\p{N}])(?<a>\d{1,3}(?:[.,]\d{1,2})?)\s*(?<ua>cm|m)?\s*[xX×]\s*(?<b>\d{1,3}(?:[.,]\d{1,2})?)\s*(?<ub>cm|m)?(?![\p{L}\p{N}])", RegexOptions.Compiled);
+        private static readonly Regex RegexMedidaLinearTexto = new Regex(@"(?i)(?<!(?:art\.?|pd|co|lei|§|n[º°]?\.?)\s*)(?<![\p{L}\p{N}])(?<v>\d{1,3}(?:[.,]\d{1,2})?)\s*(?<u>cm|m)?(?![\p{L}\p{N}%²])", RegexOptions.Compiled);
         private static readonly Regex RegexParenteses = new Regex(@"\(([^)]*)\)", RegexOptions.Compiled);
         private static readonly Regex RegexParentesesIgnorarRua = new Regex(
             @"(?i)(?<![\p{L}\p{N}])(?:lote|lt\.?|quadra|qd\.?|bloco|bl\.?|apto\.?|apartamento|casa|sala|loja|condominio|cond\.?|bairro|centro|zona|setor|cep|matricula|esquina|fundos|frente|n[º°o]?\.?|numero|s\s*/\s*n)(?![\p{L}\p{N}])",
@@ -2600,6 +2603,63 @@ namespace Prancheta.Regras
             return s;
         }
 
+        private static (int? Numero, double? ComprimentoM, double? LarguraM, bool EhPcd) InterpretarTextoVaga(string texto, ConfigProjetoLegal config)
+        {
+            if (string.IsNullOrWhiteSpace(texto)) return (null, null, null, false);
+            var ehPcd = ContemTermoPalavraInteira(texto, new[] { "pcd", "pne" }, config);
+
+            int? numero = null;
+            var mNum = RegexNumeroVaga.Match(texto);
+            if (mNum.Success && int.TryParse(mNum.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0)
+                numero = n;
+
+            double? compM = null;
+            double? largM = null;
+            var mMed = RegexMedidasVaga.Match(texto);
+            if (mMed.Success)
+            {
+                var sa = mMed.Groups["a"].Value.Replace('.', ',');
+                var sb = mMed.Groups["b"].Value.Replace('.', ',');
+                var ua = mMed.Groups["ua"].Value;
+                var ub = mMed.Groups["ub"].Value;
+                if (double.TryParse(sa, NumberStyles.Number, Br, out var va)
+                    && double.TryParse(sb, NumberStyles.Number, Br, out var vb))
+                {
+                    var parEmCm = string.Equals(ua, "cm", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(ub, "cm", StringComparison.OrdinalIgnoreCase);
+                    if (parEmCm || va >= 20.0) va /= 100.0;
+                    if (parEmCm || vb >= 20.0) vb /= 100.0;
+                    if (va >= 1.0 && va <= 15.0 && vb >= 1.0 && vb <= 15.0)
+                    {
+                        compM = Math.Max(va, vb);
+                        largM = Math.Min(va, vb);
+                    }
+                }
+            }
+
+            return (numero, compM, largM, ehPcd);
+        }
+
+        private static List<double> ExtrairMedidasLinearesM(string texto, double minM = 0.10, double maxM = 30.0)
+        {
+            var vals = new List<double>();
+            if (string.IsNullOrWhiteSpace(texto)) return vals;
+            // Remove referências a artigos/leis (ex.: "art. 124", "PD 123", "CO 132") para não confundir com medidas
+            var limpo = Regex.Replace(texto, @"(?i)\b(?:art(?:igo)?\.?|pd|co|lei|nbr|cc|c[oó]digo\s+civil)\s*\d+(?:[.,]\d+)?", " ");
+            foreach (Match m in RegexMedidaLinearTexto.Matches(limpo))
+            {
+                var vs = m.Groups["v"].Value;
+                var u = m.Groups["u"].Value;
+                if (string.IsNullOrEmpty(u) && !vs.Contains(",") && !vs.Contains("."))
+                    continue; // número inteiro solto sem unidade (ex.: "1" ou "2") não é medida confiável
+                if (!double.TryParse(vs.Replace('.', ','), NumberStyles.Number, Br, out var val)) continue;
+                if (string.Equals(u, "cm", StringComparison.OrdinalIgnoreCase)) val /= 100.0;
+                if (val >= minM && val <= maxM)
+                    vals.Add(Math.Round(val, 2));
+            }
+            return vals;
+        }
+
         private static bool TextoIndicaVaga(string texto, IEnumerable<string> termosVaga, ConfigProjetoLegal config)
         {
             if (string.IsNullOrWhiteSpace(texto)) return false;
@@ -3734,6 +3794,10 @@ namespace Prancheta.Regras
             if (vistas.Count == 0 || vistas.Any(v => !v.Vista.Textos.FoiLido || !v.Vista.Anotacoes.FoiLido || !v.Vista.Cotas.FoiLido || !v.Vista.Ambientes.FoiLido))
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Textos, anotações, ambientes ou cotas não lidos para conferir vaga PcD.", "não lido");
 
+            var cfgVag = config.Vagas ?? new LimitesVagasProjetoLegal();
+            var largPcdComFaixaMin = cfgVag.LarguraPcdComFaixaMinM > 0 ? cfgVag.LarguraPcdComFaixaMinM : 3.60;
+            var largFaixa = cfgVag.LarguraFaixaTransicaoM > 0 ? cfgVag.LarguraFaixaTransicaoM : 1.20;
+            var tolDist = tol?.DistanciaM ?? 0.01;
             var distMaxMm = (tol?.DistanciaCotaProximaM > 0 ? tol.DistanciaCotaProximaM : 5.0) * 1000.0;
             var locais = new List<LocalAchado>();
             var baseAssinatura = new List<string>();
@@ -3741,13 +3805,15 @@ namespace Prancheta.Regras
             var temFaixa = false;
             var temDimensoes = false;
             var semPosicao = false;
+            var pcdLarguraIncluiFaixa = false;
 
             static bool EhTextoVagaPcd(string texto, bool dentroDeGaragem, ConfigProjetoLegal cfg)
             {
                 var temPcd = ContemComSinonimos(texto, new[] { "pcd", "pne" }, cfg);
                 if (!temPcd) return false;
                 if (dentroDeGaragem) return true;
-                return ContemComSinonimos(texto, new[] { "vaga", "estacionamento" }, cfg);
+                return ContemComSinonimos(texto, new[] { "vaga", "estacionamento" }, cfg)
+                    || RegexBoxVaga.IsMatch(NormalizarTexto(texto));
             }
 
             var termosFaixa = new[] { "faixa de transicao", "faixa segura", "area de transferencia", "embarque" };
@@ -3758,7 +3824,18 @@ namespace Prancheta.Regras
                 foreach (var t in vista.Textos.Itens.Concat(vista.Anotacoes.Itens))
                 {
                     var achou = false;
-                    if (EhTextoVagaPcd(t.Texto, t.DentroDeGaragem, config)) { temVaga = true; achou = true; }
+                    if (EhTextoVagaPcd(t.Texto, t.DentroDeGaragem, config))
+                    {
+                        temVaga = true;
+                        achou = true;
+                        var parsed = InterpretarTextoVaga(t.Texto, config);
+                        if (parsed.LarguraM.HasValue)
+                        {
+                            baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "pcd_med:{0}|{1:0.00}x{2:0.00}", t.ElementoId, parsed.ComprimentoM, parsed.LarguraM));
+                            if (parsed.LarguraM.Value >= largPcdComFaixaMin - tolDist - 1e-9)
+                                pcdLarguraIncluiFaixa = true;
+                        }
+                    }
                     if (ContemComSinonimos(t.Texto, termosFaixa, config)) { temFaixa = true; achou = true; }
                     if (achou)
                     {
@@ -3770,7 +3847,18 @@ namespace Prancheta.Regras
                 foreach (var a in vista.Ambientes.Itens)
                 {
                     var achou = false;
-                    if (EhTextoVagaPcd(a.Nome, dentroDeGaragem: false, config)) { temVaga = true; achou = true; }
+                    if (EhTextoVagaPcd(a.Nome, dentroDeGaragem: false, config))
+                    {
+                        temVaga = true;
+                        achou = true;
+                        var parsed = InterpretarTextoVaga(a.Nome, config);
+                        if (parsed.LarguraM.HasValue)
+                        {
+                            baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "pcd_amb_med:{0}|{1:0.00}x{2:0.00}", a.ElementoId, parsed.ComprimentoM, parsed.LarguraM));
+                            if (parsed.LarguraM.Value >= largPcdComFaixaMin - tolDist - 1e-9)
+                                pcdLarguraIncluiFaixa = true;
+                        }
+                    }
                     if (ContemComSinonimos(a.Nome, termosFaixa, config)) { temFaixa = true; achou = true; }
                     if (achou)
                     {
@@ -3790,8 +3878,16 @@ namespace Prancheta.Regras
                     if (proximas.Count > 0)
                     {
                         temDimensoes = true;
+                        var valsProximos = new List<double>();
                         foreach (var c in proximas)
-                            baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "cota:{0}|{1}|{2}|{3:0.00}", folha, vista.VistaId, c.ElementoId, c.ValorM ?? c.ValorTotalM ?? 0));
+                        {
+                            var valRef = c.ValorM ?? c.ValorTotalM ?? 0;
+                            baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "cota:{0}|{1}|{2}|{3:0.00}", folha, vista.VistaId, c.ElementoId, valRef));
+                            valsProximos.AddRange(ExtrairTodosValoresCotas(new[] { c }).Where(v => v >= 1.15));
+                        }
+                        var distintos = valsProximos.Select(v => Math.Round(v, 2)).Distinct().OrderBy(v => v).ToList();
+                        if (distintos.Count >= 2 && distintos[0] >= largPcdComFaixaMin - tolDist - 1e-9 && distintos[distintos.Count - 1] >= (cfgVag.ComprimentoMinM > 0 ? cfgVag.ComprimentoMinM : 5.0) - tolDist - 1e-9)
+                            pcdLarguraIncluiFaixa = true;
                     }
                     if (sPos) semPosicao = true;
                 }
@@ -3802,20 +3898,37 @@ namespace Prancheta.Regras
             if (temFaixa) encontrados.Add("faixa de transição");
             if (temDimensoes) encontrados.Add("dimensões");
 
+            var possiveis = new List<string>();
             var faltam = new List<string>();
             if (!temVaga) faltam.Add("indicação da vaga PcD");
-            if (!temFaixa) faltam.Add("faixa de transição");
+            if (!temFaixa)
+            {
+                if (pcdLarguraIncluiFaixa)
+                    possiveis.Add(string.Format(Br, "a largura pode já incluir a faixa de {0:0.00} m; confirme se ela está desenhada", largFaixa));
+                else
+                    faltam.Add("faixa de transição");
+            }
             if (!temDimensoes)
                 faltam.Add(semPosicao ? "não foi possível relacionar a cota de dimensões por falta de posição" : "dimensões");
 
+            baseAssinatura.Add($"inclui_faixa:{pcdLarguraIncluiFaixa}");
+            baseAssinatura.AddRange(possiveis.Select(x => "poss:" + x));
+            baseAssinatura.AddRange(faltam.Select(x => "falta:" + x));
+
             var txtEnc = encontrados.Count > 0 ? string.Join(", ", encontrados) : "nenhum item localizado";
-            if (faltam.Count == 0)
+            var blocoPoss = possiveis.Count > 0 ? $" Possível: {string.Join("; ", possiveis)}." : "";
+            if (faltam.Count == 0 && possiveis.Count == 0)
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao,
                     $"Encontrado: {txtEnc}. Conferir à mão as medidas da NBR 9050.",
                     "3 partes encontradas", locais, baseAssinatura: baseAssinatura);
 
+            if (faltam.Count == 0)
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                    $"Encontrado: {txtEnc}.{blocoPoss} Conferir à mão as medidas da NBR 9050.",
+                    "faixa possível", locais, baseAssinatura: baseAssinatura);
+
             return CriarAchado(regra, SituacaoAchado.ConferirAMao,
-                $"Encontrado: {txtEnc}. Falta: {string.Join(", ", faltam)}.",
+                $"Encontrado: {txtEnc}.{blocoPoss} Falta: {string.Join(", ", faltam)}.",
                 $"Falta: {string.Join(", ", faltam)}", locais, baseAssinatura: baseAssinatura);
         }
 
@@ -3911,6 +4024,16 @@ namespace Prancheta.Regras
             var temPergoladoComSemCob = false;
             var temPergoladoSemAviso = false;
             var temConstrucaoFundos = false;
+            var recuosFrontais = new HashSet<double>();
+            var recuosLaterais = new HashSet<double>();
+            var recuosFundos = new HashSet<double>();
+            var recuosSemPos = new HashSet<double>();
+            var recuosBalancoDivisa = new HashSet<double>();
+            var tolDist = config?.Tolerancias?.DistanciaM ?? 0.01;
+
+            var termosFrontal = new[] { "frontal", "frente", "ajardinamento", "alinhamento" };
+            var termosLateral = new[] { "lateral", "laterais", "direito", "esquerdo", "direita", "esquerda" };
+            var termosFundos = new[] { "fundos", "fundo", "posterior" };
 
             if (folhas.Where(f => !f.Placeholder && !EhCapa(f)).Any(f => !f.Vistas.FoiLido))
                 naoLidos.Add("vistas");
@@ -3933,12 +4056,40 @@ namespace Prancheta.Regras
                         temRecuo = true;
                         achou = true;
                         baseAssinatura.Add($"rec:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+
+                        var segmentos = t.Texto.Split(new[] { "\r\n", "\n", "\r", ";", "/" }, StringSplitOptions.RemoveEmptyEntries);
+                        foreach (var seg in segmentos)
+                        {
+                            var temPosFrontal = ContemTermoPalavraInteira(seg, termosFrontal, config);
+                            var temPosLateral = ContemTermoPalavraInteira(seg, termosLateral, config);
+                            var temPosFundos = ContemTermoPalavraInteira(seg, termosFundos, config);
+                            var temRecSeg = ContemTermoPalavraInteira(seg, termosRecuo, config);
+                            if (!temRecSeg && !temPosFrontal && !temPosLateral && !temPosFundos) continue;
+
+                            var meds = ExtrairMedidasLinearesM(seg);
+                            foreach (var val in meds)
+                            {
+                                if (temPosFrontal) { recuosFrontais.Add(val); baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "rec_frente:{0:0.00}", val)); }
+                                if (temPosLateral) { recuosLaterais.Add(val); baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "rec_lat:{0:0.00}", val)); }
+                                if (temPosFundos) { recuosFundos.Add(val); baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "rec_fundos:{0:0.00}", val)); }
+                                if (!temPosFrontal && !temPosLateral && !temPosFundos) { recuosSemPos.Add(val); baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "rec_sempos:{0:0.00}", val)); }
+                            }
+                        }
                     }
                     if (ContemTermoPalavraInteira(t.Texto, termosBalanco, config))
                     {
                         temBalanco = true;
                         achou = true;
                         baseAssinatura.Add($"bal:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+
+                        if (ContemTermoPalavraInteira(t.Texto, new[] { "balanco permitido" }, config))
+                        {
+                            foreach (var valBal in ExtrairMedidasLinearesM(t.Texto))
+                            {
+                                recuosBalancoDivisa.Add(valBal);
+                                baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "rec_bal_div:{0:0.00}", valBal));
+                            }
+                        }
                     }
                     if (ContemTermoPalavraInteira(t.Texto, termosPergolado, config))
                     {
@@ -3968,16 +4119,19 @@ namespace Prancheta.Regras
 
             // REC-4: mantém sempre 2,60 m e 3,00 m; em Casa sem estudo não manda rodar Viabilidade
             string textoRec4;
-            if (dados.AlturaEstudoGravadoM.HasValue && dados.AlturaEstudoGravadoM.Value > 0)
+            var temEstudoAltura = dados.AlturaEstudoGravadoM.HasValue && dados.AlturaEstudoGravadoM.Value > 0;
+            var ehRegimeAte10 = temEstudoAltura && dados.AlturaEstudoGravadoM.Value <= 10.0 + 0.01;
+            var rReferenciaFundos = temEstudoAltura && !ehRegimeAte10
+                ? Math.Round(0.4 * dados.AlturaEstudoGravadoM.Value / 2.0, 2)
+                : 2.60;
+
+            if (temEstudoAltura)
             {
                 var h = dados.AlturaEstudoGravadoM.Value;
-                if (h <= 10.0 + 0.01)
+                if (ehRegimeAte10)
                     textoRec4 = string.Format(Br, "Recuo de fundos (REC-4) — estudo gravado ({0:0.00} m, até 10 m): mínimo de 3,00 m (PD 123, V; no regime de 13 m seria 2,60 m).", h);
                 else
-                {
-                    var r = Math.Round(0.4 * h / 2.0, 2);
-                    textoRec4 = string.Format(Br, "Recuo de fundos (REC-4) — estudo gravado ({0:0.00} m): R = 0,4 × {0:0.00} / 2 = {1:0.00} m (PD 124, §1º, a; regime de 13 m: 2,60 m); um analista já pediu 3,00 m; confirme com a prefeitura.", h, r);
-                }
+                    textoRec4 = string.Format(Br, "Recuo de fundos (REC-4) — estudo gravado ({0:0.00} m): R = 0,4 × {0:0.00} / 2 = {1:0.00} m (PD 124, §1º, a; regime de 13 m: 2,60 m); um analista já pediu 3,00 m; confirme com a prefeitura.", h, rReferenciaFundos);
             }
             else if (dados.TipoProjeto == TipoProjetoLegal.Casa)
             {
@@ -3992,8 +4146,43 @@ namespace Prancheta.Regras
             var possiveis = new List<string>();
             var faltam = new List<string>();
 
-            if (temRecuo) encontrados.Add("textos de recuo (REC-1)");
-            else faltam.Add("indicação e cotas de recuos (REC-1)");
+            var partesRecuo = new List<string>();
+            string FormatarVals(HashSet<double> set) => string.Join(", ", set.OrderBy(v => v).Select(v => string.Format(Br, "{0:0.00} m", v)));
+            if (recuosFrontais.Count > 0) partesRecuo.Add($"frontal: {FormatarVals(recuosFrontais)}");
+            if (recuosLaterais.Count > 0) partesRecuo.Add($"lateral: {FormatarVals(recuosLaterais)}");
+            if (recuosFundos.Count > 0) partesRecuo.Add($"fundos: {FormatarVals(recuosFundos)}");
+            if (recuosSemPos.Count > 0) partesRecuo.Add($"sem posição: {FormatarVals(recuosSemPos)}");
+            if (recuosBalancoDivisa.Count > 0) partesRecuo.Add($"balanço até a divisa: {FormatarVals(recuosBalancoDivisa)}");
+
+            if (partesRecuo.Count > 0)
+                encontrados.Add($"recuos escritos ({string.Join("; ", partesRecuo)}; REC-1)");
+            else if (temRecuo)
+                encontrados.Add("textos de recuo (REC-1)");
+            else
+                faltam.Add("indicação e cotas de recuos (REC-1)");
+
+            // Comparar SÓ o recuo de fundos com REC-4
+            foreach (var fVal in recuosFundos.OrderBy(v => v))
+            {
+                var fTxt = string.Format(Br, "{0:0.00} m", fVal);
+                if (ehRegimeAte10)
+                {
+                    if (fVal < 3.00 - tolDist - 1e-9)
+                        faltam.Add($"ATENÇÃO: recuo de fundos ({fTxt}) abaixo do mínimo de 3,00 m para o regime até 10 m (PD 123, V; REC-4)");
+                    else
+                        encontrados.Add($"recuo de fundos ({fTxt}) atende ao mínimo de 3,00 m (PD 123, V; REC-4)");
+                }
+                else
+                {
+                    var rTxt = string.Format(Br, "{0:0.00} m", rReferenciaFundos);
+                    if (fVal < rReferenciaFundos - tolDist - 1e-9)
+                        faltam.Add($"ATENÇÃO: recuo de fundos ({fTxt}) abaixo de {rTxt} (REC-4)");
+                    else if (rReferenciaFundos < 3.00 - tolDist - 1e-9 && fVal < 3.00 - tolDist - 1e-9)
+                        possiveis.Add($"recuo de fundos ({fTxt}): atende ao art. 124; um analista já pediu 3,00 m (REC-4)");
+                    else
+                        encontrados.Add($"recuo de fundos ({fTxt}) atende aos dois ({rTxt} e 3,00 m; REC-4)");
+                }
+            }
 
             var divisorBal = cidade?.Balanco?.Divisor > 0 ? cidade.Balanco.Divisor : 20.0;
             var artBal = !string.IsNullOrWhiteSpace(cidade?.Balanco?.Artigo) ? cidade.Balanco.Artigo : "CO 132";
@@ -4515,7 +4704,7 @@ namespace Prancheta.Regras
 
             var locais = new List<LocalAchado>();
             var baseAssinatura = new List<string>();
-            var qtdTextosVaga = 0;
+            var vagasTextoLidas = new List<(string Folha, VistaLida Vista, string ElementoId, PontoMm Pos, string Texto, int? Numero, double? CompM, double? LargM, bool EhPcd)>();
             var qtdAmbVaga = 0;
             var familiasVaga = new List<(string Folha, VistaLida Vista, VagaFamiliaLida Vaga)>();
             var cotas5mProximas = new List<(string Folha, VistaLida Vista, CotaLida Cota)>();
@@ -4527,18 +4716,20 @@ namespace Prancheta.Regras
                 if (vista.Textos.FoiLido)
                     foreach (var t in vista.Textos.Itens.Where(t => TextoIndicaVaga(t.Texto, termosVaga, config)))
                     {
-                        qtdTextosVaga++;
+                        var p = InterpretarTextoVaga(t.Texto, config);
+                        vagasTextoLidas.Add((folha, vista, t.ElementoId, t.PosicaoMm, t.Texto, p.Numero, p.ComprimentoM, p.LarguraM, p.EhPcd));
                         posicoesVaga.Add(t.PosicaoMm);
                         locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 40)));
-                        baseAssinatura.Add($"txt:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                        baseAssinatura.Add($"txt:{folha}|{vista.VistaId}|{t.ElementoId}|{p.Numero}|{p.ComprimentoM:0.00}|{p.LarguraM:0.00}|{p.EhPcd}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
                     }
                 if (vista.Anotacoes.FoiLido)
                     foreach (var t in vista.Anotacoes.Itens.Where(t => TextoIndicaVaga(t.Texto, termosVaga, config)))
                     {
-                        qtdTextosVaga++;
+                        var p = InterpretarTextoVaga(t.Texto, config);
+                        vagasTextoLidas.Add((folha, vista, t.ElementoId, t.PosicaoMm, t.Texto, p.Numero, p.ComprimentoM, p.LarguraM, p.EhPcd));
                         posicoesVaga.Add(t.PosicaoMm);
                         locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 40)));
-                        baseAssinatura.Add($"anot:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                        baseAssinatura.Add($"anot:{folha}|{vista.VistaId}|{t.ElementoId}|{p.Numero}|{p.ComprimentoM:0.00}|{p.LarguraM:0.00}|{p.EhPcd}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
                     }
                 if (vista.Ambientes.FoiLido)
                     foreach (var a in vista.Ambientes.Itens.Where(a => TextoIndicaVaga(a.Nome, termosVaga, config)))
@@ -4584,22 +4775,115 @@ namespace Prancheta.Regras
                 baseAssinatura.Add($"fam:{f.Folha}|{f.Vista.VistaId}|{f.Vaga.ElementoId}|{f.Vaga.Nome}");
             }
 
+            // Análise dos textos de vaga: deduplica mesma vaga entre vistas/folhas; repetição só quando há 2+ elementos com o mesmo número na MESMA vista
+            var numeradas = vagasTextoLidas.Where(v => v.Numero.HasValue).ToList();
+            var semNumero = vagasTextoLidas.Where(v => !v.Numero.HasValue).ToList();
+
+            var repetidosMesmaVista = numeradas
+                .GroupBy(v => (v.Folha, v.Vista.VistaId, Num: v.Numero.Value))
+                .Where(g => g.Count() > 1)
+                .Select(g => g.Key.Num)
+                .Distinct()
+                .OrderBy(n => n)
+                .ToList();
+
+            // Uma entrada por vaga numerada distinta (mesma vaga em mais de uma vista/folha conta 1 vez)
+            var vagasNumeradasUnicas = numeradas
+                .GroupBy(v => v.Numero.Value)
+                .OrderBy(g => g.Key)
+                .Select(g =>
+                {
+                    var melhor = g
+                        .OrderByDescending(x => x.CompM.HasValue ? 1 : 0)
+                        .ThenByDescending(x => x.Vista.Tipo == TipoVistaLegal.Planta ? 1 : 0)
+                        .ThenBy(x => x.Folha, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(x => x.ElementoId, StringComparer.OrdinalIgnoreCase)
+                        .First();
+                    var ehPcd = g.Any(x => x.EhPcd);
+                    return (melhor.Folha, melhor.Vista, melhor.ElementoId, melhor.Texto, Numero: (int?)g.Key, melhor.CompM, melhor.LargM, EhPcd: ehPcd);
+                })
+                .ToList();
+
+            // Vagas sem número: deduplica por ElementoId se preenchido
+            var semNumeroUnicas = DeduplicarMelhorPorElementoId(
+                semNumero,
+                x => x.ElementoId,
+                x => x.Vista,
+                _ => true)
+                .Select(x => (x.Folha, x.Vista, x.ElementoId, x.Texto, Numero: (int?)null, x.CompM, x.LargM, x.EhPcd))
+                .ToList();
+
+            var todasVagasTextoUnicas = vagasNumeradasUnicas.Concat(semNumeroUnicas).ToList();
+            var totalVagasTexto = todasVagasTextoUnicas.Count;
+            var qtdPcdTexto = todasVagasTextoUnicas.Count(v => v.EhPcd);
+            var qtdSemNumero = semNumeroUnicas.Count;
+            var qtdSemMedida = todasVagasTextoUnicas.Count(v => !v.CompM.HasValue);
+
+            var medidasAgrupadas = todasVagasTextoUnicas
+                .Where(v => v.CompM.HasValue && v.LargM.HasValue)
+                .GroupBy(v => (Comp: Math.Round(v.CompM.Value, 2), Larg: Math.Round(v.LargM.Value, 2)))
+                .OrderBy(g => g.Key.Comp)
+                .ThenBy(g => g.Key.Larg)
+                .Select(g => string.Format(Br, "{0} de {1:0.00} × {2:0.00} m", g.Count(), g.Key.Comp, g.Key.Larg))
+                .ToList();
+
+            var vagasCurtas = todasVagasTextoUnicas
+                .Where(v => v.CompM.HasValue && v.CompM.Value < compMin - tolDist - 1e-9)
+                .OrderBy(v => v.Numero ?? int.MaxValue)
+                .ThenBy(v => v.CompM.Value)
+                .ToList();
+
+            var faltandoSequencia = new List<int>();
+            if (vagasNumeradasUnicas.Count > 0)
+            {
+                var numsSet = vagasNumeradasUnicas.Select(v => v.Numero.Value).ToHashSet();
+                var maxNum = numsSet.Max();
+                if (maxNum >= 2 && maxNum <= 500)
+                {
+                    for (var k = 1; k <= maxNum; k++)
+                        if (!numsSet.Contains(k)) faltandoSequencia.Add(k);
+                }
+            }
+
             var encontrados = new List<string>();
             var faltam = new List<string>();
-            var temAlgumaVaga = qtdTextosVaga > 0 || qtdAmbVaga > 0 || familiasDedup.Count > 0;
+            var temAlgumaVaga = totalVagasTexto > 0 || qtdAmbVaga > 0 || familiasDedup.Count > 0;
 
+            if (totalVagasTexto > 0)
+            {
+                var detPcd = qtdPcdTexto > 0 ? $" ({qtdPcdTexto} PcD/PNE)" : "";
+                encontrados.Add($"{totalVagasTexto} vaga(s) em textos{detPcd}");
+                if (medidasAgrupadas.Count > 0)
+                    encontrados.Add($"medidas nos textos: {string.Join("; ", medidasAgrupadas)}");
+            }
             if (familiasDedup.Count > 0) encontrados.Add($"{familiasDedup.Count} família(s) de vaga");
             if (qtdAmbVaga > 0) encontrados.Add($"{qtdAmbVaga} ambiente(s) de estacionamento/garagem");
-            if (qtdTextosVaga > 0) encontrados.Add($"{qtdTextosVaga} texto(s) de vaga");
 
             var compMinTxt = string.Format(Br, "{0:0.00} m", compMin);
+            if (vagasCurtas.Count > 0)
+            {
+                var descCurtas = string.Join(", ", vagasCurtas.Take(6).Select(v =>
+                    v.Numero.HasValue
+                        ? string.Format(Br, "nº {0} ({1:0.00} × {2:0.00} m)", v.Numero.Value, v.CompM.Value, v.LargM.Value)
+                        : string.Format(Br, "{0:0.00} × {1:0.00} m", v.CompM.Value, v.LargM.Value)));
+                faltam.Add($"{vagasCurtas.Count} vaga(s) com comprimento menor que {compMinTxt} ({descCurtas}; CO 159; VAG-1)");
+            }
+            if (repetidosMesmaVista.Count > 0)
+                faltam.Add($"números repetidos na mesma vista: {string.Join(", ", repetidosMesmaVista)}");
+            if (faltandoSequencia.Count > 0)
+                faltam.Add($"números faltando na sequência: {string.Join(", ", faltandoSequencia.Take(10))}{(faltandoSequencia.Count > 10 ? "…" : "")}");
+            if (qtdSemNumero > 0)
+                faltam.Add($"{qtdSemNumero} texto(s) de vaga sem número");
+            if (totalVagasTexto > 0 && qtdSemMedida > 0)
+                faltam.Add($"{qtdSemMedida} vaga(s) sem medida no texto");
+
             if (cotas5mProximas.Count > 0)
                 encontrados.Add($"cota(s) de {compMinTxt} ou mais próxima(s) ({cotas5mProximas.Count})");
-            else if (temAlgumaVaga)
+            else if (temAlgumaVaga && medidasAgrupadas.Count == 0)
                 faltam.Add(semPosicao
                     ? $"não foi possível relacionar cota de {compMinTxt} ou mais por falta de posição (VAG-1)"
                     : $"cota de comprimento mínimo de {compMinTxt} próxima às vagas (CO 159; VAG-1)");
-            else
+            else if (!temAlgumaVaga)
                 faltam.Add($"indicação de vagas (textos, ambientes ou famílias) e cota de {compMinTxt} ou mais (CO 159; VAG-1)");
 
             var naoLidosOrd = naoLidos.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
@@ -4609,6 +4893,10 @@ namespace Prancheta.Regras
                 baseAssinatura.AddRange(naoLidosOrd.Select(x => "nl:" + x));
             }
 
+            baseAssinatura.Add($"tot_txt:{totalVagasTexto}|pcd:{qtdPcdTexto}|sem_num:{qtdSemNumero}|sem_med:{qtdSemMedida}");
+            baseAssinatura.AddRange(repetidosMesmaVista.Select(n => $"rep:{n}"));
+            baseAssinatura.AddRange(faltandoSequencia.Select(n => $"seq_falta:{n}"));
+            baseAssinatura.AddRange(vagasCurtas.Select(v => string.Format(CultureInfo.InvariantCulture, "curta:{0}|{1:0.00}", v.Numero, v.CompM)));
             baseAssinatura.AddRange(encontrados.Select(x => "enc:" + x));
             baseAssinatura.AddRange(faltam.Select(x => "falta:" + x));
 
@@ -4745,24 +5033,74 @@ namespace Prancheta.Regras
             }
 
             var encontrados = new List<string>();
+            var possiveisOutroTexto = new List<string>();
             var faltam = new List<string>();
+            var faltouAlgoUnidadesOuVagasNoQuadro = false;
+
+            var termosUnidPriv = cfgQ.TermosUnidadesPrivativas?.Count > 0 ? cfgQ.TermosUnidadesPrivativas : new List<string> { "unidade privativa", "unidades privativas", "apartamento", "economia", "uh" };
+            var termosUnidPcd = cfgQ.TermosUnidadesPcd?.Count > 0 ? cfgQ.TermosUnidadesPcd : new List<string> { "unidade pcd", "unidades pcd", "apartamento pcd", "uh pcd" };
+            var termosUnidCom = cfgQ.TermosUnidadesComerciais?.Count > 0 ? cfgQ.TermosUnidadesComerciais : new List<string> { "unidade comercial", "unidades comerciais", "sala comercial", "loja", "area privativa" };
+            var termosVagasQ = cfgQ.TermosVagasQuadro?.Count > 0 ? cfgQ.TermosVagasQuadro : new List<string> { "vaga", "estacionamento", "box" };
+
+            var textosOutrosPl = new List<(string Folha, string Vista, string VistaId, TextoLido Item)>();
+            foreach (var f in (folhas ?? Enumerable.Empty<FolhaLida>()).Where(x => !x.Placeholder && !EhCapa(x)))
+            {
+                if (f.TextosNaFolha.FoiLido)
+                    foreach (var t in f.TextosNaFolha.Itens)
+                        if (!string.IsNullOrWhiteSpace(t.Texto)) textosOutrosPl.Add((f.Numero, "", "", t));
+                if (f.Vistas.FoiLido)
+                    foreach (var v in f.Vistas.Itens)
+                    {
+                        if (v.Textos.FoiLido)
+                            foreach (var t in v.Textos.Itens)
+                                if (!string.IsNullOrWhiteSpace(t.Texto)) textosOutrosPl.Add((f.Numero, v.Nome, v.VistaId, t));
+                        if (v.Anotacoes.FoiLido)
+                            foreach (var t in v.Anotacoes.Itens)
+                                if (!string.IsNullOrWhiteSpace(t.Texto)) textosOutrosPl.Add((f.Numero, v.Nome, v.VistaId, t));
+                    }
+            }
+
+            bool ProcurarEmOutrosTextos(string rotulo, Func<string, bool> casou)
+            {
+                var achadosTxt = textosOutrosPl.Where(x => casou(x.Item.Texto)).ToList();
+                if (achadosTxt.Count == 0) return false;
+                possiveisOutroTexto.Add($"{rotulo} ({achadosTxt.Count} texto(s))");
+                foreach (var x in achadosTxt)
+                {
+                    locais.Add(Loc(x.Folha, x.Vista, x.Item.ElementoId, x.Item.PosicaoMm, x.VistaId, InventarioFolhas.ResumirTexto(x.Item.Texto, 40)));
+                    baseAssinatura.Add($"outro:{rotulo}|{x.Folha}|{x.VistaId}|{x.Item.ElementoId}|{InventarioFolhas.ResumirTexto(x.Item.Texto, 0)}");
+                }
+                return true;
+            }
 
             if (ehMulti)
             {
                 if (QuadroContem(cfgQ.TermosUnidadesPrivativas, "unidade privativa", "unidades privativas", "apartamento", "economia", "uh"))
                     encontrados.Add("unidades privativas no quadro (QUA-2)");
                 else
+                {
+                    faltouAlgoUnidadesOuVagasNoQuadro = true;
+                    ProcurarEmOutrosTextos("unidades privativas", t => ContemTermoPalavraInteira(t, termosUnidPriv, config));
                     faltam.Add("unidades privativas no quadro (CO 34; QUA-2)");
+                }
 
                 if (QuadroContem(cfgQ.TermosUnidadesPcd, "unidade pcd", "unidades pcd", "apartamento pcd", "uh pcd"))
                     encontrados.Add("unidades PcD no quadro (QUA-2)");
                 else
+                {
+                    faltouAlgoUnidadesOuVagasNoQuadro = true;
+                    ProcurarEmOutrosTextos("unidades PcD", t => ContemTermoPalavraInteira(t, termosUnidPcd, config));
                     faltam.Add("unidades PcD no quadro (CO 34; QUA-2)");
+                }
 
                 if (QuadroContem(cfgQ.TermosVagasQuadro, "vaga", "estacionamento", "box"))
                     encontrados.Add("vagas no quadro (QUA-2)");
                 else
+                {
+                    faltouAlgoUnidadesOuVagasNoQuadro = true;
+                    ProcurarEmOutrosTextos("vagas", t => TextoIndicaVaga(t, termosVagasQ, config));
                     faltam.Add("vagas no quadro (CO 34; QUA-2)");
+                }
             }
 
             if (ehCom)
@@ -4770,12 +5108,20 @@ namespace Prancheta.Regras
                 if (QuadroContem(cfgQ.TermosUnidadesComerciais, "unidade comercial", "unidades comerciais", "sala comercial", "loja", "area privativa"))
                     encontrados.Add("unidades comerciais/área privativa no quadro (QUA-3)");
                 else
+                {
+                    faltouAlgoUnidadesOuVagasNoQuadro = true;
+                    ProcurarEmOutrosTextos("unidades comerciais/área privativa", t => ContemTermoPalavraInteira(t, termosUnidCom, config));
                     faltam.Add("número de unidades comerciais e área privativa de cada uma no quadro (QUA-3)");
+                }
 
                 if (QuadroContem(cfgQ.TermosVagasQuadro, "vaga", "estacionamento", "box"))
                     encontrados.Add("vagas no quadro (QUA-3)");
                 else
+                {
+                    faltouAlgoUnidadesOuVagasNoQuadro = true;
+                    ProcurarEmOutrosTextos("vagas", t => TextoIndicaVaga(t, termosVagasQ, config));
                     faltam.Add("vagas no quadro (QUA-3)");
+                }
             }
 
             if (temReforma)
@@ -4800,11 +5146,18 @@ namespace Prancheta.Regras
             }
 
             baseAssinatura.AddRange(encontrados.Select(x => "enc:" + x));
+            baseAssinatura.AddRange(possiveisOutroTexto.Select(x => "poss_outro:" + x));
             baseAssinatura.AddRange(faltam.Select(x => "falta:" + x));
 
+            var notaQuadroPlugin = faltouAlgoUnidadesOuVagasNoQuadro
+                ? " O quadro de áreas atual do plugin ainda não tem linhas de unidades e vagas."
+                : "";
+            var blocoPossOutro = possiveisOutroTexto.Count > 0
+                ? $" Possível, em outro texto: {string.Join("; ", possiveisOutroTexto)}."
+                : "";
             var txtEnc = encontrados.Count > 0 ? string.Join("; ", encontrados) : "nenhum item localizado no quadro";
             var blocoFalta = faltam.Count > 0 ? $" Falta: {string.Join("; ", faltam)}." : " Conferir à mão os totais no quadro.";
-            var msg = $"Encontrado: {txtEnc}.{blocoFalta}";
+            var msg = $"Encontrado: {txtEnc}.{notaQuadroPlugin}{blocoPossOutro}{blocoFalta}";
             var resumo = encontrados.Count > 0 ? string.Join(", ", encontrados.Take(3)) : "conferir quadro";
 
             return Lista(CriarAchado(regraCartao, SituacaoAchado.ConferirAMao, msg, resumo, locais, baseAssinatura: baseAssinatura));

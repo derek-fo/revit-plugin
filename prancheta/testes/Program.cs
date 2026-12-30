@@ -4350,7 +4350,7 @@ var achRecDiv = AnaliseProjetoLegal.Executar(fRecDiv, dadosDoProjetoOk, pelotas,
 Certo("A (Recuos e divisas): acha recuo e balanço, avisa pergolado sem 'sem cobertura', lembra 4,00 m e CC 1301 e mantém 2,60/3,00 m",
     achRecDiv.Situacao == SituacaoAchado.ConferirAMao
     && achRecDiv.Titulo == "Recuos e divisas"
-    && achRecDiv.Mensagem.Contains("textos de recuo")
+    && achRecDiv.Mensagem.Contains("frontal: 4,00 m")
     && achRecDiv.Mensagem.Contains("1/20 da largura da via")
     && !achRecDiv.Mensagem.Contains("L/20")
     && achRecDiv.Mensagem.Contains("pergolado sem indicação de \"sem cobertura\"")
@@ -4858,9 +4858,244 @@ var dadosQuadroBox = new DadosProjetoLegal
 };
 var achQuadroBox = AnaliseProjetoLegal.Executar(fBoxBanheiro, dadosQuadroBox, pelotas, cfgPl).Achados.Single(a => a.RegraId == "QUA-2");
 Certo("5 (Box): 'Box 12', 'Box A', família 'Box' e linha 'Box' no quadro do plugin contam como vaga",
-    achBoxVaga.Mensagem.Contains("2 texto(s) de vaga")
+    achBoxVaga.Mensagem.Contains("2 vaga(s) em textos")
     && achBoxVaga.Mensagem.Contains("1 família(s) de vaga")
     && achQuadroBox.Mensagem.Contains("vagas no quadro"));
+
+// --- Commit 2: usar melhor o que já é lido (itens 6 a 9) ---
+// 6. VAG-1: lê número e medidas (m/cm), comprimento = maior, mesma vaga em 2 vistas conta 1 vez (não repetida), 2 na mesma vista é repetida, faltando na sequência, sem número/medida, contagens separadas e assinatura
+var fVagDetalhe = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Planta Térreo",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vVg1", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Textos = GrupoLido<TextoLido>.ComItens(
+                    new TextoLido { ElementoId = "tv1", Texto = "Vaga 01 / 5,00x2,50" },
+                    new TextoLido { ElementoId = "tv2a", Texto = "Vaga 02 PcD 370x500cm" },
+                    new TextoLido { ElementoId = "tv2b", Texto = "Vaga 02 / 5,00x2,50" }, // repetida na mesma vista!
+                    new TextoLido { ElementoId = "tv4", Texto = "Box 04 / 2,40x4,70" },   // falta nº 3 e comprimento 4,70 < 5,00!
+                    new TextoLido { ElementoId = "tvSn", Texto = "Vaga visitante" }),     // sem número e sem medida
+                Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "aGar", Nome = "Garagem", AreaM2 = 120 }),
+                VagasFamilia = GrupoLido<VagaFamiliaLida>.ComItens(new VagaFamiliaLida { ElementoId = "vfDet", Nome = "Vaga Auto" })
+            },
+            new VistaLida
+            {
+                VistaId = "vVg2", Nome = "Localização", Tipo = TipoVistaLegal.Localizacao,
+                Textos = GrupoLido<TextoLido>.ComItens(
+                    new TextoLido { ElementoId = "tv1Outro", Texto = "Vaga 01 / 5,00x2,50" }) // mesma vaga em outra vista: conta 1 vez e não é repetida!
+            })
+    }
+};
+var achVagDet = AnaliseProjetoLegal.Executar(fVagDetalhe, dadosMulti1B, pelotas, cfgPl).Achados.Single(a => a.RegraId == "VAG-1");
+Certo("6 (VAG-1): total sem duplicar entre vistas, PcD, medidas agrupadas (m/cm), curta < 5 m, repetida só na mesma vista, falta na sequência, sem número/medida e contagens separadas",
+    achVagDet.Situacao == SituacaoAchado.ConferirAMao
+    && achVagDet.Mensagem.Contains("4 vaga(s) em textos (1 PcD/PNE)")
+    && achVagDet.Mensagem.Contains("1 família(s) de vaga")
+    && achVagDet.Mensagem.Contains("1 ambiente(s) de estacionamento/garagem")
+    && achVagDet.Mensagem.Contains("5,00 × 2,50 m")
+    && achVagDet.Mensagem.Contains("5,00 × 3,70 m")
+    && achVagDet.Mensagem.Contains("comprimento menor que 5,00 m")
+    && achVagDet.Mensagem.Contains("nº 4 (4,70 × 2,40 m)")
+    && achVagDet.Mensagem.Contains("números repetidos na mesma vista: 2")
+    && !achVagDet.Mensagem.Contains("repetidos na mesma vista: 1")
+    && achVagDet.Mensagem.Contains("números faltando na sequência: 3")
+    && achVagDet.Mensagem.Contains("1 texto(s) de vaga sem número")
+    && achVagDet.Mensagem.Contains("1 vaga(s) sem medida no texto"));
+
+// Assinatura em 6 (VAG-1): corrigir comprimento da vaga 4 faz cartão conferido voltar
+var regsVagDet = AnaliseProjetoLegal.MarcarConferenciaManual(null, achVagDet, TipoConferenciaManual.JaConferido, "ok", "30/12/2026");
+var fVagDetMudou = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Planta Térreo",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vVg1", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Textos = GrupoLido<TextoLido>.ComItens(
+                    new TextoLido { ElementoId = "tv1", Texto = "Vaga 01 / 5,00x2,50" },
+                    new TextoLido { ElementoId = "tv2a", Texto = "Vaga 02 PcD 370x500cm" },
+                    new TextoLido { ElementoId = "tv2b", Texto = "Vaga 02 / 5,00x2,50" },
+                    new TextoLido { ElementoId = "tv4", Texto = "Box 04 / 2,40x5,00" },
+                    new TextoLido { ElementoId = "tvSn", Texto = "Vaga visitante" }),
+                Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "aGar", Nome = "Garagem", AreaM2 = 120 }),
+                VagasFamilia = GrupoLido<VagaFamiliaLida>.ComItens(new VagaFamiliaLida { ElementoId = "vfDet", Nome = "Vaga Auto" })
+            },
+            new VistaLida
+            {
+                VistaId = "vVg2", Nome = "Localização", Tipo = TipoVistaLegal.Localizacao,
+                Textos = GrupoLido<TextoLido>.ComItens(new TextoLido { ElementoId = "tv1Outro", Texto = "Vaga 01 / 5,00x2,50" })
+            })
+    }
+};
+var resVagMudou = AnaliseProjetoLegal.Executar(fVagDetMudou, dadosMulti1B, pelotas, cfgPl);
+AnaliseProjetoLegal.AplicarConferenciasManuais(resVagMudou, regsVagDet);
+Certo("6 (Assinatura VAG-1): mudar medida de vaga faz cartão conferido voltar",
+    !resVagMudou.Achados.Single(a => a.RegraId == "VAG-1").EstaConferidoManualmente
+    && resVagMudou.Achados.Single(a => a.RegraId == "VAG-1").MudouDesdeConferencia);
+
+// 7. VAG-2: sem texto de faixa mas vaga PcD com menor medida >= 3,60 m vira Possível (1,20 m); menor que 3,60 m mantém Falta; assinatura muda
+var fVag2Larga = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Planta",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vV2L", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Textos = GrupoLido<TextoLido>.ComItens(
+                new TextoLido { ElementoId = "vpcd1", Texto = "Vaga PcD 5,00x3,70", PosicaoMm = new PontoMm { X = 100, Y = 100 } }),
+            Cotas = GrupoLido<CotaLida>.ComItens(
+                new CotaLida { ElementoId = "cv21", ValorM = 5.00, PosicaoMm = new PontoMm { X = 150, Y = 100 } })
+        })
+    }
+};
+var achVag2Larga = AnaliseProjetoLegal.Executar(fVag2Larga, dadosMulti1B, pelotas, cfgPl).Achados.Single(a => a.RegraId == "VAG-2");
+Certo("7 (VAG-2): vaga PcD com menor medida >= 3,60 m sem texto de faixa troca Falta por Possível (1,20 m)",
+    achVag2Larga.Situacao == SituacaoAchado.ConferirAMao
+    && achVag2Larga.Mensagem.Contains("Possível: a largura pode já incluir a faixa de 1,20 m; confirme se ela está desenhada")
+    && !achVag2Larga.Mensagem.Contains("Falta: faixa de transição"));
+
+var fVag2Estreita = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Planta",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vV2L", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Textos = GrupoLido<TextoLido>.ComItens(
+                new TextoLido { ElementoId = "vpcd1", Texto = "Vaga PcD 5,00x2,50", PosicaoMm = new PontoMm { X = 100, Y = 100 } }),
+            Cotas = GrupoLido<CotaLida>.ComItens(
+                new CotaLida { ElementoId = "cv21", ValorM = 5.00, PosicaoMm = new PontoMm { X = 150, Y = 100 } })
+        })
+    }
+};
+var regsVag2 = AnaliseProjetoLegal.MarcarConferenciaManual(null, achVag2Larga, TipoConferenciaManual.JaConferido, "ok", "30/12/2026");
+var resVag2Estreita = AnaliseProjetoLegal.Executar(fVag2Estreita, dadosMulti1B, pelotas, cfgPl);
+AnaliseProjetoLegal.AplicarConferenciasManuais(resVag2Estreita, regsVag2);
+var achVag2Estreita = resVag2Estreita.Achados.Single(a => a.RegraId == "VAG-2");
+Certo("7 (VAG-2 negativo + assinatura): largura 2,50 m < 3,60 m mantém Falta faixa de transição e invalida assinatura",
+    achVag2Estreita.Mensagem.Contains("Falta: faixa de transição")
+    && !achVag2Estreita.EstaConferidoManualmente
+    && achVag2Estreita.MudouDesdeConferencia);
+
+// 8. REC-1: recuos por posição sem repetir iguais, compara só fundos com REC-4 (abaixo/entre/acima; estudo 10 m e R calculado) e Balanço permitido > limite do estudo
+var fRecPos = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Situação",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vRp1", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+            Textos = GrupoLido<TextoLido>.ComItens(
+                new TextoLido { ElementoId = "r1", Texto = "Recuo frontal 4,00 m" },
+                new TextoLido { ElementoId = "r2", Texto = "Recuo de frente 4,00 m" }, // igual: não repetir
+                new TextoLido { ElementoId = "r3", Texto = "Recuo lateral 1,50 m" },   // lateral < 2,60 não deve disparar REC-4!
+                new TextoLido { ElementoId = "r4", Texto = "Recuo de fundos 2,80 m" },
+                new TextoLido { ElementoId = "r5", Texto = "Recuo 2,00 m" },
+                new TextoLido { ElementoId = "r6", Texto = "Balanço permitido: 1,20 m" })
+        })
+    }
+};
+var dadosRecBal = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Multifamiliar, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026",
+    BalancoMaximoEstudoGravadoM = 0.90
+};
+var achRecEntre = AnaliseProjetoLegal.Executar(fRecPos, dadosRecBal, pelotas, cfgPl).Achados.Single(a => a.RegraId == "REC-1");
+Certo("8 (REC-1): lista recuos por posição sem repetir, lista 'balanço até a divisa' sem avaliar contra BAL-1, e compara só fundos (2,80 m entre 2,60 e 3,00)",
+    achRecEntre.Situacao == SituacaoAchado.ConferirAMao
+    && achRecEntre.Mensagem.Contains("frontal: 4,00 m; lateral: 1,50 m; fundos: 2,80 m; sem posição: 2,00 m; balanço até a divisa: 1,20 m")
+    && achRecEntre.Mensagem.Contains("atende ao art. 124; um analista já pediu 3,00 m")
+    && !achRecEntre.Mensagem.Contains("ATENÇÃO: recuo de fundos")
+    && !achRecEntre.Mensagem.Contains("acima do limite do estudo")
+    && achRecEntre.Mensagem.Contains("limite do estudo 0,90 m"));
+
+// Regime até 10 m: 2,80 m nos fundos fica abaixo do mínimo de 3,00 m
+var dadosRecAte10 = new DadosProjetoLegal { TipoProjeto = TipoProjetoLegal.Casa, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026", AlturaEstudoGravadoM = 10.0 };
+var achRecAte10 = AnaliseProjetoLegal.Executar(fRecPos, dadosRecAte10, pelotas, cfgPl).Achados.Single(a => a.RegraId == "REC-1");
+Certo("8 (REC-1 regime 10 m): fundos 2,80 m destacado como abaixo de 3,00 m",
+    achRecAte10.Mensagem.Contains("ATENÇÃO: recuo de fundos (2,80 m) abaixo do mínimo de 3,00 m"));
+
+// Estudo 20 m -> R = 4,00 m: fundos 2,80 m fica abaixo de 4,00 m; fundos 3,20 m sem estudo atende aos dois
+var dadosRec20 = new DadosProjetoLegal { TipoProjeto = TipoProjetoLegal.Multifamiliar, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026", AlturaEstudoGravadoM = 20.0 };
+var achRec20 = AnaliseProjetoLegal.Executar(fRecPos, dadosRec20, pelotas, cfgPl).Achados.Single(a => a.RegraId == "REC-1");
+Certo("8 (REC-1 estudo 20 m): usa R = 4,00 m no lugar de 2,60 m e destaca fundos 2,80 m abaixo de 4,00 m",
+    achRec20.Mensagem.Contains("ATENÇÃO: recuo de fundos (2,80 m) abaixo de 4,00 m"));
+
+var fRecFundos320 = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Situação",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vRp2", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+            Textos = GrupoLido<TextoLido>.ComItens(new TextoLido { ElementoId = "rf320", Texto = "Recuo de fundos 3,20 m" })
+        })
+    }
+};
+var achRec320 = AnaliseProjetoLegal.Executar(fRecFundos320, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "REC-1");
+var regsRec8 = AnaliseProjetoLegal.MarcarConferenciaManual(null, achRecEntre, TipoConferenciaManual.JaConferido, "ok", "30/12/2026");
+var resRecMudou8 = AnaliseProjetoLegal.Executar(fRecFundos320, dadosRecBal, pelotas, cfgPl);
+AnaliseProjetoLegal.AplicarConferenciasManuais(resRecMudou8, regsRec8);
+Certo("8 (REC-1 >= 3,00 m + assinatura): fundos 3,20 m atende aos dois e mudança invalida assinatura",
+    achRec320.Mensagem.Contains("atende aos dois")
+    && !resRecMudou8.Achados.Single(a => a.RegraId == "REC-1").EstaConferidoManualmente
+    && resRecMudou8.Achados.Single(a => a.RegraId == "REC-1").MudouDesdeConferencia);
+
+// 9. QUA-2/QUA-3 com quadro do plugin: explica ausência de linhas de unidades/vagas e procura em outros textos das folhas PL- ("Possível, em outro texto" com link)
+var fOutrosTextosQuadro = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Situação",
+        TextosNaFolha = GrupoLido<TextoLido>.ComItens(
+            new TextoLido { ElementoId = "to1", Texto = "Total: 8 apartamentos e 1 unidade PcD" },
+            new TextoLido { ElementoId = "to2", Texto = "Estacionamento: 10 vagas" })
+    }
+};
+var dadosMultiQuadroPlugin = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Multifamiliar, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026",
+    Quadro = new QuadroLido
+    {
+        FoiLido = true, Presente = true, EhDoPlugin = true,
+        Linhas = new List<LinhaQuadroLida> { new LinhaQuadroLida { Chave = "areas.total", Nome = "Total", Valor = "650,00 m²" } }
+    }
+};
+var achQua2Outro = AnaliseProjetoLegal.Executar(fOutrosTextosQuadro, dadosMultiQuadroPlugin, pelotas, cfgPl).Achados.Single(a => a.RegraId == "QUA-2");
+Certo("9 (QUA-2 com quadro do plugin): explica que o quadro atual não tem linhas de unidades/vagas e mostra 'Possível, em outro texto' com links",
+    achQua2Outro.Situacao == SituacaoAchado.ConferirAMao
+    && achQua2Outro.Mensagem.Contains("O quadro de áreas atual do plugin ainda não tem linhas de unidades e vagas.")
+    && achQua2Outro.Mensagem.Contains("Possível, em outro texto:")
+    && achQua2Outro.Locais.Any(l => l.ElementoId == "to1")
+    && achQua2Outro.Locais.Any(l => l.ElementoId == "to2"));
+
+// Assinatura em 9 (QUA-2): mudar texto em outra folha invalida assinatura
+var regsQua2 = AnaliseProjetoLegal.MarcarConferenciaManual(null, achQua2Outro, TipoConferenciaManual.JaConferido, "ok", "30/12/2026");
+var fOutrosTextosMudou = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Situação",
+        TextosNaFolha = GrupoLido<TextoLido>.ComItens(
+            new TextoLido { ElementoId = "to1", Texto = "Total: 10 apartamentos e 1 unidade PcD" },
+            new TextoLido { ElementoId = "to2", Texto = "Estacionamento: 10 vagas" })
+    }
+};
+var resQua2Mudou = AnaliseProjetoLegal.Executar(fOutrosTextosMudou, dadosMultiQuadroPlugin, pelotas, cfgPl);
+AnaliseProjetoLegal.AplicarConferenciasManuais(resQua2Mudou, regsQua2);
+Certo("9 (Assinatura QUA-2): mudar outro texto com unidades/vagas faz cartão conferido voltar",
+    !resQua2Mudou.Achados.Single(a => a.RegraId == "QUA-2").EstaConferidoManualmente
+    && resQua2Mudou.Achados.Single(a => a.RegraId == "QUA-2").MudouDesdeConferencia);
 
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

@@ -170,6 +170,8 @@
   },
   "vagas": {
     "comprimentoMinM": 5.0,
+    "larguraPcdComFaixaMinM": 3.6,
+    "larguraFaixaTransicaoM": 1.2,
     "conferidoNaLei": false,
     "termosVaga": [
       "vaga",

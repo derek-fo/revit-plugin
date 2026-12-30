@@ -440,6 +440,8 @@ namespace Prancheta.Regras
     public class LimitesVagasProjetoLegal
     {
         public double ComprimentoMinM { get; set; } = 5.00;
+        public double LarguraPcdComFaixaMinM { get; set; } = 3.60;
+        public double LarguraFaixaTransicaoM { get; set; } = 1.20;
         public bool ConferidoNaLei { get; set; }
         public List<string> TermosVaga { get; set; } = new List<string>();
     }
