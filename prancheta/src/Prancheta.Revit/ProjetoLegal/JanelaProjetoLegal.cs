@@ -79,6 +79,8 @@ namespace Prancheta.Revit
 
         private ResultadoProjetoLegal _resultado = new ResultadoProjetoLegal();
         private List<RegistroConferenciaManual> _conferenciasManuais = new List<RegistroConferenciaManual>();
+        private bool _conferenciasIlegiveis;
+        private string _erroConferenciasIlegiveis = "";
 
         public JanelaProjetoLegal(Document docOrigem, string tituloOrigem, TarefaRevit tarefa, ExternalEvent evento, DadosProjetoLegalSalvos iniciais)
         {
@@ -500,7 +502,7 @@ namespace Prancheta.Revit
                 var config = ConfigProjetoLegal.LerPasta(pastaCidades, "pelotas");
 
                 var (folhas, paramsProj, paramsProjNaoLidos, quadro, modificado, dataEmissaoProj, statusProj, alturaEstudo, tempoMs) = LeitorProjetoLegalRevit.Ler(doc, config);
-                var conferencias = ProjetoLegalGravado.LerConferencias(doc);
+                var leituraConf = ProjetoLegalGravado.LerConferenciasComStatus(doc);
                 var dadosMotor = ProjetoLegalGravado.ConverterParaMotor(form, DateTime.Today);
                 dadosMotor.ParametrosProjeto = paramsProj;
                 dadosMotor.ParametrosProjetoNaoLidos = paramsProjNaoLidos;
@@ -510,8 +512,9 @@ namespace Prancheta.Revit
                 dadosMotor.AlturaEstudoGravadoM = alturaEstudo;
 
                 var resultado = AnaliseProjetoLegal.Executar(folhas, dadosMotor, pelotas, config);
-                AnaliseProjetoLegal.AplicarConferenciasManuais(resultado, conferencias);
-                return (Folhas: folhas, Resultado: resultado, Conferencias: conferencias, Modificado: modificado, TempoMs: tempoMs);
+                if (!leituraConf.FalhouLeitura)
+                    AnaliseProjetoLegal.AplicarConferenciasManuais(resultado, leituraConf.Registros);
+                return (Folhas: folhas, Resultado: resultado, LeituraConf: leituraConf, Modificado: modificado, TempoMs: tempoMs);
             }, (resObj, erro) =>
             {
                 Dispatcher.Invoke(() =>
@@ -522,12 +525,20 @@ namespace Prancheta.Revit
                         return;
                     }
                     LimparAvisoTopo();
-                    var (folhas, resultado, conferencias, modificado, tempoMs) = ((List<FolhaLida>, ResultadoProjetoLegal, List<RegistroConferenciaManual>, bool, long))resObj;
+                    var (folhas, resultado, leituraConf, modificado, tempoMs) = ((List<FolhaLida>, ResultadoProjetoLegal, LeituraConferenciasResultado, bool, long))resObj;
                     _resultado = resultado;
-                    _conferenciasManuais = conferencias ?? new List<RegistroConferenciaManual>();
+                    _conferenciasIlegiveis = leituraConf?.FalhouLeitura == true;
+                    _erroConferenciasIlegiveis = leituraConf?.ErroLeitura ?? "";
+                    _conferenciasManuais = _conferenciasIlegiveis
+                        ? new List<RegistroConferenciaManual>()
+                        : (leituraConf?.Registros ?? new List<RegistroConferenciaManual>());
                     PreencherFiltroFolhas(folhas);
                     AtualizarLista();
-                    if (modificado)
+                    if (_conferenciasIlegiveis)
+                        MostrarAvisoTopo(string.IsNullOrWhiteSpace(_erroConferenciasIlegiveis)
+                            ? "Não foi possível ler as conferências manuais salvas no projeto. Novas marcações foram bloqueadas para não sobrescrever os registros."
+                            : _erroConferenciasIlegiveis);
+                    else if (modificado)
                         MostrarAvisoTopo("Atenção: o documento foi marcado como modificado durante a leitura.");
                     else if (form.TipoProjeto == TipoProjetoLegal.Casa && AnaliseProjetoLegal.ContarPavimentosPlantas(folhas) >= 4)
                         MostrarAvisoTopo("Este projeto parece um edifício. Confira o tipo de projeto.");
@@ -898,6 +909,13 @@ namespace Prancheta.Revit
 
         private void AbrirDialogoConferencia(AchadoProjetoLegal achado, TipoConferenciaManual tipo, string textoInicial = "", string avisoErro = "")
         {
+            if (_conferenciasIlegiveis)
+            {
+                MostrarAvisoTopo(string.IsNullOrWhiteSpace(_erroConferenciasIlegiveis)
+                    ? "Os registros de conferência manual salvos estão ilegíveis. Não é possível gravar por cima."
+                    : _erroConferenciasIlegiveis);
+                return;
+            }
             var obrigatorio = tipo == TipoConferenciaManual.NaoSeAplica;
             var tituloAcao = obrigatorio ? "Não se aplica" : "Já conferi";
             var confirmou = false;
@@ -1020,6 +1038,13 @@ namespace Prancheta.Revit
 
         private void DesfazerConferencia(AchadoProjetoLegal achado)
         {
+            if (_conferenciasIlegiveis)
+            {
+                MostrarAvisoTopo(string.IsNullOrWhiteSpace(_erroConferenciasIlegiveis)
+                    ? "Os registros de conferência manual salvos estão ilegíveis. Não é possível gravar por cima."
+                    : _erroConferenciasIlegiveis);
+                return;
+            }
             if (achado?.ConferenciaManual == null) return;
             var novaLista = AnaliseProjetoLegal.DesfazerConferenciaManual(_conferenciasManuais, achado.ConferenciaManual.Assinatura);
             EnviarParaRevit(app =>

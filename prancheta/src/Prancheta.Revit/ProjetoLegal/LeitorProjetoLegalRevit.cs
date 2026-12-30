@@ -630,7 +630,8 @@ namespace Prancheta.Revit
                     {
                         ElementoId = p.Id.ToString(),
                         AreaM2 = MetrosQuadrados(paramArea.AsDouble()),
-                        MesmoNivelVista = vista.GenLevel?.Id != null && p.LevelId == vista.GenLevel.Id
+                        MesmoNivelVista = vista.GenLevel?.Id != null && p.LevelId == vista.GenLevel.Id,
+                        PosicaoMm = PontoElementoMm(p, vista)
                     });
                 }
             }
@@ -650,7 +651,8 @@ namespace Prancheta.Revit
                     lista.Add(new AreaPermeavelElementoLido
                     {
                         ElementoId = reg.Id.ToString(),
-                        AreaM2 = MetrosQuadrados(paramArea.AsDouble())
+                        AreaM2 = MetrosQuadrados(paramArea.AsDouble()),
+                        PosicaoMm = PontoElementoMm(reg, vista)
                     });
                 }
             }
@@ -941,16 +943,40 @@ namespace Prancheta.Revit
             if (vistaPlugin == null)
             {
                 var textos = new List<string>();
+                var textosIdentificados = new List<string>();
                 foreach (var f in folhasPl)
                 {
-                    textos.AddRange(new FilteredElementCollector(doc, f.Id).OfClass(typeof(TextNote)).Cast<TextNote>().Select(t => t.Text ?? ""));
+                    var textosFolha = new FilteredElementCollector(doc, f.Id)
+                        .OfClass(typeof(TextNote))
+                        .Cast<TextNote>()
+                        .Select(t => (t.Text ?? "").Trim())
+                        .Where(t => t.Length > 0)
+                        .ToList();
+                    textos.AddRange(textosFolha);
+                    if (AnaliseProjetoLegal.EhQuadroAntigoPorTextos(textosFolha))
+                        textosIdentificados.AddRange(textosFolha);
                 }
                 foreach (var vid in vistasColocadasEmPL)
                 {
-                    textos.AddRange(new FilteredElementCollector(doc, vid).OfClass(typeof(TextNote)).Cast<TextNote>().Select(t => t.Text ?? ""));
+                    var textosVista = new FilteredElementCollector(doc, vid)
+                        .OfClass(typeof(TextNote))
+                        .Cast<TextNote>()
+                        .Select(t => (t.Text ?? "").Trim())
+                        .Where(t => t.Length > 0)
+                        .ToList();
+                    textos.AddRange(textosVista);
+                    if (AnaliseProjetoLegal.EhQuadroAntigoPorTextos(textosVista))
+                        textosIdentificados.AddRange(textosVista);
                 }
                 var temAntigo = AnaliseProjetoLegal.EhQuadroAntigoPorTextos(textos);
-                return new QuadroLido { FoiLido = true, Presente = temAntigo, EhDoPlugin = false, QuadroAntigoTextosSoltos = temAntigo };
+                return new QuadroLido
+                {
+                    FoiLido = true,
+                    Presente = temAntigo,
+                    EhDoPlugin = false,
+                    QuadroAntigoTextosSoltos = temAntigo,
+                    TextosQuadroAntigo = temAntigo ? textosIdentificados : new List<string>()
+                };
             }
 
             if (!vistasColocadasEmPL.Contains(vistaPlugin.Id))
@@ -1111,6 +1137,24 @@ namespace Prancheta.Revit
             catch (Exception ex)
             {
                 return GrupoLido<T>.NaoLido(ex.Message);
+            }
+        }
+
+        private static PontoMm PontoElementoMm(Element el, View vista)
+        {
+            if (el == null) return null;
+            try
+            {
+                var bb = el.get_BoundingBox(vista) ?? el.get_BoundingBox(null);
+                if (bb == null) return null;
+                return PontoMm(new XYZ(
+                    (bb.Min.X + bb.Max.X) / 2.0,
+                    (bb.Min.Y + bb.Max.Y) / 2.0,
+                    (bb.Min.Z + bb.Max.Z) / 2.0));
+            }
+            catch
+            {
+                return null;
             }
         }
 

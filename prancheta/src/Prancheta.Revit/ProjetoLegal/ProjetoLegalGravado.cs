@@ -51,45 +51,47 @@ namespace Prancheta.Revit
             doc.ProjectInformation.SetEntity(ent);
         }
 
-        /// <summary>Lê os registros de conferência manual salvos no projeto (somente leitura, sem transação).</summary>
-        public static List<RegistroConferenciaManual> LerConferencias(Document doc)
+        /// <summary>Lê os registros de conferência manual salvos no projeto, distinguindo vazio de erro/corrupção (somente leitura, sem transação).</summary>
+        public static LeituraConferenciasResultado LerConferenciasComStatus(Document doc)
         {
-            if (doc?.ProjectInformation == null) return new List<RegistroConferenciaManual>();
-            var schema = Schema.Lookup(SchemaConferenciaId);
-            if (schema == null) return new List<RegistroConferenciaManual>();
-            var ent = doc.ProjectInformation.GetEntity(schema);
-            if (!ent.IsValid()) return new List<RegistroConferenciaManual>();
-            var json = ent.Get<string>(CampoConferenciasJson);
-            if (string.IsNullOrWhiteSpace(json)) return new List<RegistroConferenciaManual>();
+            if (doc?.ProjectInformation == null) return new LeituraConferenciasResultado();
             try
             {
-                return JsonSerializer.Deserialize<List<RegistroConferenciaManual>>(json) ?? new List<RegistroConferenciaManual>();
+                var schema = Schema.Lookup(SchemaConferenciaId);
+                if (schema == null) return new LeituraConferenciasResultado();
+                var ent = doc.ProjectInformation.GetEntity(schema);
+                if (!ent.IsValid()) return new LeituraConferenciasResultado();
+                var json = ent.Get<string>(CampoConferenciasJson);
+                return AnaliseProjetoLegal.DesserializarConferenciasManuais(json);
             }
-            catch
+            catch (Exception ex)
             {
-                return new List<RegistroConferenciaManual>();
+                return new LeituraConferenciasResultado
+                {
+                    FalhouLeitura = true,
+                    ErroLeitura = $"Não foi possível ler as conferências manuais salvas no projeto ({ex.Message}). Nenhuma marcação será gravada por cima para não perder o histórico."
+                };
             }
         }
 
-        /// <summary>Grava os registros de conferência manual (somente hash/regra, tipo, motivo e data). Deve ser chamado dentro de uma transação.</summary>
+        /// <summary>Lê os registros de conferência manual salvos no projeto (somente leitura, sem transação).</summary>
+        public static List<RegistroConferenciaManual> LerConferencias(Document doc) =>
+            LerConferenciasComStatus(doc).Registros;
+
+        /// <summary>Grava os registros de conferência manual (somente hash/regra, versão, tipo, motivo e data). Recusa sobrescrever se os dados salvos estiverem ilegíveis.</summary>
         public static void GravarConferencias(Document doc, List<RegistroConferenciaManual> registros)
         {
             if (doc?.ProjectInformation == null) return;
             VerificarPermissaoGravacao(doc);
+            var leituraAtual = LerConferenciasComStatus(doc);
+            if (leituraAtual.FalhouLeitura)
+                throw new InvalidOperationException(string.IsNullOrWhiteSpace(leituraAtual.ErroLeitura)
+                    ? "Os registros de conferência manual salvos estão ilegíveis. Gravação bloqueada para evitar perda de dados."
+                    : leituraAtual.ErroLeitura);
+
             var schema = ObterOuCriarSchemaConferencia();
             var ent = new Entity(schema);
-            var limpos = (registros ?? new List<RegistroConferenciaManual>())
-                .Where(r => r != null && !string.IsNullOrWhiteSpace(r.Assinatura))
-                .Select(r => new RegistroConferenciaManual
-                {
-                    RegraId = r.RegraId ?? "",
-                    Assinatura = r.Assinatura ?? "",
-                    Tipo = r.Tipo,
-                    Motivo = r.Motivo ?? "",
-                    Data = r.Data ?? ""
-                })
-                .ToList();
-            ent.Set(CampoConferenciasJson, JsonSerializer.Serialize(limpos));
+            ent.Set(CampoConferenciasJson, AnaliseProjetoLegal.SerializarConferenciasManuais(registros));
             doc.ProjectInformation.SetEntity(ent);
         }
 

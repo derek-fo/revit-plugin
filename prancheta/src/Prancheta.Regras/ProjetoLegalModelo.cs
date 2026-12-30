@@ -60,14 +60,23 @@ namespace Prancheta.Regras
         NaoSeAplica
     }
 
-    /// <summary>Registro persistido por Extensible Storage: guarda apenas hash/regra e motivo digitado (sem dados pessoais nem mensagem).</summary>
+    /// <summary>Registro persistido por Extensible Storage: guarda apenas hash/regra, versão e motivo digitado (sem dados pessoais nem mensagem).</summary>
     public class RegistroConferenciaManual
     {
         public string RegraId { get; set; } = "";
         public string Assinatura { get; set; } = "";
+        public int Versao { get; set; }
         public TipoConferenciaManual Tipo { get; set; } = TipoConferenciaManual.JaConferido;
         public string Motivo { get; set; } = "";
         public string Data { get; set; } = "";
+    }
+
+    /// <summary>Resultado da leitura/desserialização dos registros de conferência manual; diferencia vazio de ilegível.</summary>
+    public class LeituraConferenciasResultado
+    {
+        public List<RegistroConferenciaManual> Registros { get; set; } = new List<RegistroConferenciaManual>();
+        public bool FalhouLeitura { get; set; }
+        public string ErroLeitura { get; set; } = "";
     }
 
     /// <summary>Grupo neutro de elementos lidos: informa se foi lido, está vazio ou falhou.</summary>
@@ -192,6 +201,7 @@ namespace Prancheta.Regras
         public string ElementoId { get; set; } = "";
         public double AreaM2 { get; set; }
         public bool MesmoNivelVista { get; set; } = true;
+        public PontoMm PosicaoMm { get; set; }
     }
 
     public class MarcaVistaLida
@@ -277,6 +287,7 @@ namespace Prancheta.Regras
         public bool QuadroAntigoTextosSoltos { get; set; }
         public bool QuadroForaDasFolhas { get; set; }
         public List<LinhaQuadroLida> Linhas { get; set; } = new List<LinhaQuadroLida>();
+        public List<string> TextosQuadroAntigo { get; set; } = new List<string>();
 
         public string ObterValor(string chave) =>
             Linhas?.FirstOrDefault(l => string.Equals(l.Chave, chave, StringComparison.OrdinalIgnoreCase))?.Valor ?? "";
@@ -461,6 +472,8 @@ namespace Prancheta.Regras
         public string Encontrado { get; set; } = "";
         public string Artigo { get; set; } = "";
         public string Assinatura { get; set; } = "";
+        [System.Text.Json.Serialization.JsonIgnore]
+        public List<string> BaseAssinatura { get; set; } = new List<string>();
         public RegistroConferenciaManual ConferenciaManual { get; set; }
         public bool MudouDesdeConferencia { get; set; }
         public bool EstaConferidoManualmente => ConferenciaManual != null;
