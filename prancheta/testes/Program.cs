@@ -3112,6 +3112,86 @@ Certo("NIV-1: marca externa vai em texto à parte com link e garagem ausente em 
     achNivExt.Any(a => a.Situacao == SituacaoAchado.ConferirAMao && a.Mensagem.Contains("1 marca(s) externa(s)") && a.Locais.Any(l => l.ElementoId == "spExt" && l.Descricao == "-0,15 m"))
     && achNivExt.Any(a => a.Situacao == SituacaoAchado.ConferirAMao && a.Mensagem.Contains("Nenhum ambiente de garagem encontrado")));
 
+var fNivGarOkComExt = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vNGE", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "garOk1", Nome = "Garagem", AreaM2 = 30 }),
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(
+                    new NivelAnotadoLido { ElementoId = "spGar1", ValorM = 0.20, EhSpotElevation = true, DentroDeAmbiente = true, TipoEmMetros = true, AmbientesQueContem = new List<string> { "garOk1" } },
+                    new NivelAnotadoLido { ElementoId = "spExt1", ValorM = -0.10, EhSpotElevation = true, DentroDeAmbiente = false, TipoEmMetros = true })
+            },
+            new VistaLida
+            {
+                VistaId = "vCGE", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte,
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "scGar1", ValorM = 0.20, EhSpotElevation = true, TipoEmMetros = true })
+            })
+    }
+};
+var achNivGarExt = AnaliseProjetoLegal.Executar(fNivGarOkComExt, dadosMulti1B, pelotas, cfgPl).Achados.Where(a => a.RegraId == "NIV-1").ToList();
+Certo("NIV-1: garagem com nível mostra confirmação mesmo havendo marca externa, sem virar OK",
+    achNivGarExt.Count == 1
+    && achNivGarExt[0].Situacao == SituacaoAchado.ConferirAMao
+    && achNivGarExt[0].Mensagem.Contains("1 marca(s) externa(s)")
+    && achNivGarExt[0].Mensagem.Contains("Garagem(ns) com cota de nível dentro do contorno."));
+
+var fNivGarOkComCorrigir = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vNGC1", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "garOk2", Nome = "Garagem", AreaM2 = 28 }),
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(
+                    new NivelAnotadoLido { ElementoId = "spGar2", ValorM = 0.20, EhSpotElevation = true, DentroDeAmbiente = true, TipoEmMetros = true, AmbientesQueContem = new List<string> { "garOk2" } })
+            },
+            new VistaLida { VistaId = "vNGC2", Nome = "Superior", Tipo = TipoVistaLegal.Planta },
+            new VistaLida
+            {
+                VistaId = "vCGC", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte,
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "scGar2", ValorM = 0.20, EhSpotElevation = true, TipoEmMetros = true })
+            })
+    }
+};
+var achNivGarCor = AnaliseProjetoLegal.Executar(fNivGarOkComCorrigir, dadosDoProjetoOk, pelotas, cfgPl).Achados.Where(a => a.RegraId == "NIV-1").ToList();
+Certo("NIV-1: garagem com nível mostra confirmação mesmo havendo planta sem nível (Corrigir) sem virar OK",
+    achNivGarCor.Count == 1
+    && achNivGarCor[0].Situacao == SituacaoAchado.Corrigir
+    && achNivGarCor[0].Mensagem.Contains("Garagem(ns) com cota de nível dentro do contorno."));
+
+var fNivGarSemComExt = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vNGSE", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "garSem1", Nome = "Garagem", AreaM2 = 25 }),
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(
+                    new NivelAnotadoLido { ElementoId = "spExt2", ValorM = -0.10, EhSpotElevation = true, DentroDeAmbiente = false, TipoEmMetros = true })
+            },
+            new VistaLida
+            {
+                VistaId = "vCGSE", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte,
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "scGar3", ValorM = 0.20, EhSpotElevation = true, TipoEmMetros = true })
+            })
+    }
+};
+var achNivGarSemExt = AnaliseProjetoLegal.Executar(fNivGarSemComExt, dadosMulti1B, pelotas, cfgPl).Achados.Where(a => a.RegraId == "NIV-1").ToList();
+Certo("NIV-1: garagem sem nível não exibe confirmação mesmo com marca externa",
+    achNivGarSemExt.All(a => a.Situacao == SituacaoAchado.ConferirAMao)
+    && !achNivGarSemExt.Any(a => a.Mensagem.Contains("Garagem(ns) com cota de nível dentro do contorno.")));
+
 // 3 & 6. SEL-1: folhas agrupadas e CPF não preenchido na janela nunca dá OK
 var seloComCpf = new SeloLido
 {

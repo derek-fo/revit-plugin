@@ -2107,13 +2107,20 @@ namespace Prancheta.Regras
                 }
             }
 
+            var msgGar = qtdGaragens > 0 && garagensSemNivel.Count == 0
+                ? " Garagem(ns) com cota de nível dentro do contorno."
+                : "";
             if (res.Count == 0)
             {
-                var msgGar = qtdGaragens > 0 ? " Garagem(ns) com cota de nível dentro do contorno." : "";
                 res.Add(CriarAchado(regra, SituacaoAchado.Ok,
                     $"Níveis presentes nas plantas e cortes.{msgGar}",
                     $"{valoresPlantas.Count} nível(is) conferido(s)",
                     valoresPlantas.Select(p => p.Local)));
+            }
+            else if (!string.IsNullOrEmpty(msgGar))
+            {
+                var alvo = res.FirstOrDefault(a => a.Situacao == SituacaoAchado.ConferirAMao) ?? res[res.Count - 1];
+                alvo.Mensagem += msgGar;
             }
 
             return res;
