@@ -368,7 +368,7 @@ namespace Prancheta.Revit
                 var unitId = fo.UseDefault
                     ? doc.GetUnits().GetFormatOptions(SpecTypeId.Length).GetUnitTypeId()
                     : fo.GetUnitTypeId();
-                var ehMetro = unitId == UnitTypeId.Meters;
+                var ehMetro = unitId == UnitTypeId.Meters || unitId == UnitTypeId.MetersCentimeters;
                 var nomeUnidade = LabelUtils.GetLabelForUnit(unitId) ?? "";
                 return (false, dimType.Name ?? "", nomeUnidade, ehMetro);
             }

@@ -17,6 +17,8 @@ namespace Prancheta.Regras
         private static readonly Regex RegexEscalaNumero = new Regex(@"\b1\s*[:/]\s*(\d+)\b", RegexOptions.Compiled);
         private static readonly Regex RegexDataUs = new Regex(@"^\s*(\d{1,2})/(\d{1,2})/(\d{2,4})\s*$", RegexOptions.Compiled);
         private static readonly Regex RegexNivelTexto = new Regex(@"(?i)(?:\b(?:n[ií]vel\b\s*(?:[:=]\s*)?|n\s*=\s*)(?:±|[+-])?\s*\d+[,.]\d{2}|(?<![A-Za-z0-9,±+-])(?:±|[+-])\d+[,.]\d{2})(?!\s*(?:%|m²|m2))", RegexOptions.Compiled);
+        private static readonly Regex RegexPontoDuplo = new Regex(@"(?<!\.)\.\.(?!\.)", RegexOptions.Compiled);
+        private static readonly HashSet<string> RegrasQuadroAntigo = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "PER-2", "QUA-1", "QUA-5", "ALT-2" };
 
         private static readonly string[] RegrasAtivas =
         {
@@ -74,6 +76,9 @@ namespace Prancheta.Regras
                     && !r.Tipos.Contains(tipoCodigo, StringComparer.OrdinalIgnoreCase));
             }
 
+            var quadroAntigo = EhQuadroAntigo(dados);
+            var quadroAntigoEmitido = false;
+
             foreach (var id in RegrasAtivas)
             {
                 var regra = config.Regras?.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase))
@@ -83,6 +88,16 @@ namespace Prancheta.Regras
                     && !regra.Tipos.Contains("T", StringComparer.OrdinalIgnoreCase)
                     && !regra.Tipos.Contains(tipoCodigo, StringComparer.OrdinalIgnoreCase))
                 {
+                    continue;
+                }
+
+                if (quadroAntigo && RegrasQuadroAntigo.Contains(id))
+                {
+                    if (!quadroAntigoEmitido)
+                    {
+                        quadroAntigoEmitido = true;
+                        resultado.Achados.Add(CriarAchadoQuadroAntigo());
+                    }
                     continue;
                 }
 
@@ -173,10 +188,43 @@ namespace Prancheta.Regras
                 Vista = primeiro?.Vista ?? "",
                 ElementoId = primeiro?.ElementoId ?? "",
                 PosicaoMm = primeiro?.PosicaoMm,
-                Mensagem = mensagem,
+                Mensagem = LimparPontuacaoMensagem(mensagem),
                 Encontrado = encontrado ?? "",
                 Artigo = regra.Artigo ?? ""
             };
+        }
+
+        private static string LimparPontuacaoMensagem(string msg) =>
+            string.IsNullOrEmpty(msg) ? "" : RegexPontoDuplo.Replace(msg, ".");
+
+        private static string CapitalizarPrimeiraLetra(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return char.ToUpper(s[0], Br) + s.Substring(1);
+        }
+
+        private static bool EhQuadroAntigo(DadosProjetoLegal dados) =>
+            dados?.Quadro != null
+            && dados.Quadro.FoiLido
+            && dados.Quadro.Presente
+            && !dados.Quadro.QuadroForaDasFolhas
+            && (dados.Quadro.QuadroAntigoTextosSoltos || !dados.Quadro.EhDoPlugin);
+
+        private static AchadoProjetoLegal CriarAchadoQuadroAntigo()
+        {
+            var regraUnica = new RegraProjetoLegal
+            {
+                Id = "PER-2, QUA-1, QUA-5, ALT-2",
+                Titulo = "Quadro de áreas antigo",
+                Prioridade = "Alta",
+                Modo = "P",
+                Artigo = "CO 21; parecer; CO 17 a 20"
+            };
+            return CriarAchado(
+                regraUnica,
+                SituacaoAchado.ConferirAMao,
+                "Quadro antigo em textos soltos: não foi possível conferir PER-2, QUA-1, QUA-5 e ALT-2 automaticamente. Confira à mão ou desenhe o quadro pelo plugin.",
+                "quadro antigo (PER-2, QUA-1, QUA-5, ALT-2)");
         }
 
         private static List<AchadoProjetoLegal> Lista(AchadoProjetoLegal a) => new List<AchadoProjetoLegal> { a };
@@ -699,12 +747,14 @@ namespace Prancheta.Regras
             return res;
         }
 
-        // FOL-11: Valor padrão do modelo: padrão americano (ex.: 01/17/19) ou texto "insira aqui" (Corrigir); emissão > 365 dias anterior a DataHoje (ConferirAMao)
+        // FOL-11: Valor padrão do modelo: padrão americano (ex.: 01/17/19) ou texto "insira aqui" na folha/selo/vistas (Corrigir);
+        // texto padrão só nos parâmetros do Projeto (ConferirAMao em cartão separado); emissão > 365 dias anterior a DataHoje (ConferirAMao)
         private static List<AchadoProjetoLegal> AvaliarFol11(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados, ConfigProjetoLegal config)
         {
             var diasLimite = config.Tolerancias?.DiasDataMuitoAnterior > 0 ? config.Tolerancias.DiasDataMuitoAnterior : 365;
             var achadosPadrao = new List<string>();
             var locaisErro = new List<LocalAchado>();
+            var achadosPadraoProjeto = new List<string>();
             var achadosAntigos = new List<string>();
             var locaisAntigos = new List<LocalAchado>();
             var teveConteudo = false;
@@ -722,6 +772,14 @@ namespace Prancheta.Regras
                     if (!string.IsNullOrWhiteSpace(folhaNum))
                         locaisErro.Add(Loc(folhaNum, vistaNome, elemId, pos));
                 }
+            }
+
+            void VerificarTextoProjeto(string origem, string valor)
+            {
+                if (string.IsNullOrWhiteSpace(valor)) return;
+                teveConteudo = true;
+                if (EhTextoPadraoModelo(valor, config))
+                    achadosPadraoProjeto.Add($"Projeto ({origem}): \"{InventarioFolhas.ResumirTexto(valor, 60)}\"");
             }
 
             void VerificarData(string folhaNum, string dataTexto, bool ehDataEmissao)
@@ -742,7 +800,7 @@ namespace Prancheta.Regras
             }
 
             foreach (var p in dados.ParametrosProjeto)
-                VerificarTexto("Projeto", "", "", null, p.Nome, p.Valor);
+                VerificarTextoProjeto(p.Nome, p.Valor);
 
             if (modo != OrigemDataSelo.DaFolha && !string.IsNullOrEmpty(dataProj))
                 VerificarData("Projeto", dataProj, ehDataEmissao: true);
@@ -781,6 +839,9 @@ namespace Prancheta.Regras
             var res = new List<AchadoProjetoLegal>();
             if (achadosPadrao.Count > 0)
                 res.Add(CriarAchado(regra, SituacaoAchado.Corrigir, "Encontrados indícios de valor padrão do modelo.", string.Join("; ", achadosPadrao), locaisErro));
+
+            if (achadosPadraoProjeto.Count > 0)
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Campo do projeto com texto padrão do modelo; corrija se ele aparecer no selo.", string.Join("; ", achadosPadraoProjeto)));
 
             if (achadosAntigos.Count > 0)
                 res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, string.Join("; ", achadosAntigos) + ".", string.Join("; ", achadosAntigos), locaisAntigos));
@@ -954,11 +1015,33 @@ namespace Prancheta.Regras
             var res = new List<AchadoProjetoLegal>();
             foreach (var grupo in naoMetros.GroupBy(x => (x.NomeTipo, x.UnidadeTipo)))
             {
-                var locs = grupo.Select(x => x.Local).ToList();
+                var totalOcorrencias = grupo.Count();
+                var locsPorVista = grupo
+                    .GroupBy(x => $"{x.Local.Folha}|{x.Local.Vista}|{x.Local.VistaId}".ToLowerInvariant())
+                    .Select(g =>
+                    {
+                        var prim = g.First().Local;
+                        var ids = g.Select(x => x.Local.ElementoId)
+                            .Where(id => !string.IsNullOrWhiteSpace(id))
+                            .Distinct(StringComparer.Ordinal)
+                            .ToList();
+                        var qtd = g.Count();
+                        return new LocalAchado
+                        {
+                            Folha = prim.Folha,
+                            Vista = prim.Vista,
+                            VistaId = prim.VistaId,
+                            ElementoId = ids.FirstOrDefault() ?? "",
+                            ElementoIds = ids,
+                            Descricao = qtd == 1 ? "1 cota" : $"{qtd} cotas",
+                            PosicaoMm = prim.PosicaoMm
+                        };
+                    })
+                    .ToList();
                 res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
-                    $"Tipo \"{grupo.Key.NomeTipo}\" em {grupo.Key.UnidadeTipo} ({locs.Count} ocorrência(s)); o padrão das folhas é em metros.",
-                    $"{grupo.Key.NomeTipo} ({grupo.Key.UnidadeTipo}: {locs.Count})",
-                    locs));
+                    $"Tipo \"{grupo.Key.NomeTipo}\" em {grupo.Key.UnidadeTipo} ({totalOcorrencias} ocorrência(s)); o padrão das folhas é em metros.",
+                    $"{grupo.Key.NomeTipo} ({grupo.Key.UnidadeTipo}: {totalOcorrencias})",
+                    locsPorVista));
             }
 
             if (naoLidos.Count > 0)
@@ -1071,7 +1154,8 @@ namespace Prancheta.Regras
                     var docSeloProp = ProcurarOutroDocumentoProprietario(f, dados, "");
                     if (!string.IsNullOrEmpty(docSeloProp))
                     {
-                        docsSeloSemJanela.Add(MascararDocumento(docSeloProp));
+                        var term = TerminacaoDocumento(docSeloProp);
+                        if (!string.IsNullOrEmpty(term)) docsSeloSemJanela.Add(term);
                         locaisDocSeloSemJanela.Add(Loc(f.Numero, "", seloId));
                     }
                     else
@@ -1079,7 +1163,8 @@ namespace Prancheta.Regras
                         var docAmb = ProcurarDocumentoTitularIncerto(f, dados);
                         if (!string.IsNullOrEmpty(docAmb))
                         {
-                            docsAmbiguos.Add(MascararDocumento(docAmb));
+                            var term = TerminacaoDocumento(docAmb);
+                            if (!string.IsNullOrEmpty(term)) docsAmbiguos.Add(term);
                             locaisDocAmbiguo.Add(Loc(f.Numero, "", seloId));
                         }
                         else
@@ -1148,12 +1233,14 @@ namespace Prancheta.Regras
             }
             if (locaisDocSeloSemJanela.Count > 0)
             {
-                motivosAgrupados.Add($"há um CPF/CNPJ no selo ({string.Join(", ", docsSeloSemJanela)}); preencha o campo na janela para comparar ({FormatarFolhasAgrupadas(locaisDocSeloSemJanela.Select(l => l.Folha))})");
+                var infoDoc = docsSeloSemJanela.Count > 0 ? $" ({string.Join(", ", docsSeloSemJanela)})" : "";
+                motivosAgrupados.Add($"há um CPF/CNPJ no selo{infoDoc}; preencha o campo na janela para comparar ({FormatarFolhasAgrupadas(locaisDocSeloSemJanela.Select(l => l.Folha))})");
                 locaisAgrupados.AddRange(locaisDocSeloSemJanela);
             }
             if (locaisDocAmbiguo.Count > 0)
             {
-                motivosAgrupados.Add($"encontrado CPF/CNPJ ({string.Join(", ", docsAmbiguos)}) sem confirmação de quem é o titular; preencha o campo na janela ({FormatarFolhasAgrupadas(locaisDocAmbiguo.Select(l => l.Folha))})");
+                var infoDoc = docsAmbiguos.Count > 0 ? $" ({string.Join(", ", docsAmbiguos)})" : "";
+                motivosAgrupados.Add($"encontrado CPF/CNPJ{infoDoc} sem confirmação de quem é o titular; preencha o campo na janela ({FormatarFolhasAgrupadas(locaisDocAmbiguo.Select(l => l.Folha))})");
                 locaisAgrupados.AddRange(locaisDocAmbiguo);
             }
             if (locaisSemDoc.Count > 0)
@@ -1167,7 +1254,7 @@ namespace Prancheta.Regras
 
             if (motivosAgrupados.Count > 0)
             {
-                var msgConf = string.Join("; ", motivosAgrupados) + ".";
+                var msgConf = CapitalizarPrimeiraLetra(string.Join("; ", motivosAgrupados)) + ".";
                 res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, msgConf, msgConf, locaisAgrupados));
             }
 
@@ -1683,7 +1770,7 @@ namespace Prancheta.Regras
             if (semDim.Count > 0)
                 return CriarAchado(regra, SituacaoAchado.Corrigir,
                     $"{semDim.Count} esquadria(s) sem dimensões escritas no identificador na planta.",
-                    string.Join("; ", semDim.Take(5).Select(s => $"{s.Numero}: {(string.IsNullOrWhiteSpace(s.Esq.Codigo) ? s.Esq.ElementoId : s.Esq.Codigo)}")),
+                    string.Join("; ", semDim.Take(5).Select(s => $"{s.Numero}: {(string.IsNullOrWhiteSpace(s.Esq.Codigo) ? (s.Esq.EhPorta ? "Porta sem código" : "Janela sem código") : s.Esq.Codigo)}")),
                     semDim.Select(s => Loc(s.Numero, s.Vista.Nome, s.Esq.ElementoId, s.Esq.PosicaoMm, s.Vista.VistaId, DescreverEsquadriaCurta(s.Esq))));
 
             return CriarAchado(regra, SituacaoAchado.Ok, "Todas as portas e janelas possuem dimensões escritas na planta.", $"{esquadrias.Count} esquadria(s)",
@@ -2120,7 +2207,7 @@ namespace Prancheta.Regras
             else if (!string.IsNullOrEmpty(msgGar))
             {
                 var alvo = res.FirstOrDefault(a => a.Situacao == SituacaoAchado.ConferirAMao) ?? res[res.Count - 1];
-                alvo.Mensagem += msgGar;
+                alvo.Mensagem = LimparPontuacaoMensagem(alvo.Mensagem + msgGar);
             }
 
             return res;
@@ -2747,12 +2834,16 @@ namespace Prancheta.Regras
         private static string SomenteDigitos(string s) =>
             string.IsNullOrEmpty(s) ? "" : new string(s.Where(char.IsDigit).ToArray());
 
-        private static string MascararDocumento(string doc)
+        private static string TerminacaoDocumento(string doc)
         {
             var dig = SomenteDigitos(doc);
-            if (dig.Length >= 2)
-                return $"CPF/CNPJ terminado em {dig.Substring(dig.Length - 2)}";
-            return "CPF/CNPJ";
+            return dig.Length >= 2 ? $"terminado em {dig.Substring(dig.Length - 2)}" : "";
+        }
+
+        private static string MascararDocumento(string doc)
+        {
+            var term = TerminacaoDocumento(doc);
+            return string.IsNullOrEmpty(term) ? "CPF/CNPJ" : $"CPF/CNPJ {term}";
         }
 
         public static string NormalizarTexto(string s)

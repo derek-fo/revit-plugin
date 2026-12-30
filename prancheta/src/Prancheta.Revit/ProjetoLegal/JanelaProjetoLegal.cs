@@ -35,6 +35,7 @@ namespace Prancheta.Revit
             public ElementId VistaId { get; init; }
             public string VistaNome { get; init; }
             public ElementId ElementoId { get; init; }
+            public List<ElementId> ElementoIds { get; init; }
             public string ElementoIdTexto { get; init; }
             public string Folha { get; init; }
             public bool EhFolha { get; init; }
@@ -197,7 +198,14 @@ namespace Prancheta.Revit
             barraResumo.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             barraResumo.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            _resumoTotais = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            _resumoTotais = new TextBlock
+            {
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 12, 0)
+            };
             Grid.SetColumn(_resumoTotais, 0);
             barraResumo.Children.Add(_resumoTotais);
 
@@ -518,15 +526,29 @@ namespace Prancheta.Revit
             }
         }
 
-        private static void DarZoomNaCaixa(UIDocument uidoc, View vistaZoom, Element elemZoom)
+        private static void DarZoomNaCaixa(UIDocument uidoc, View vistaZoom, IList<Element> elemsZoom)
         {
-            var bb = elemZoom.get_BoundingBox(vistaZoom);
-            if (bb == null) return;
-            var dx = Math.Max(1.0, (bb.Max.X - bb.Min.X) * 0.6);
-            var dy = Math.Max(1.0, (bb.Max.Y - bb.Min.Y) * 0.6);
+            double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+            double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+            var achou = false;
+            foreach (var elemZoom in elemsZoom)
+            {
+                var bb = elemZoom?.get_BoundingBox(vistaZoom);
+                if (bb == null) continue;
+                achou = true;
+                if (bb.Min.X < minX) minX = bb.Min.X;
+                if (bb.Min.Y < minY) minY = bb.Min.Y;
+                if (bb.Min.Z < minZ) minZ = bb.Min.Z;
+                if (bb.Max.X > maxX) maxX = bb.Max.X;
+                if (bb.Max.Y > maxY) maxY = bb.Max.Y;
+                if (bb.Max.Z > maxZ) maxZ = bb.Max.Z;
+            }
+            if (!achou) return;
+            var dx = Math.Max(1.0, (maxX - minX) * 0.6);
+            var dy = Math.Max(1.0, (maxY - minY) * 0.6);
             var margem = Math.Max(dx, dy);
-            var c1 = new XYZ(bb.Min.X - margem, bb.Min.Y - margem, bb.Min.Z);
-            var c2 = new XYZ(bb.Max.X + margem, bb.Max.Y + margem, bb.Max.Z);
+            var c1 = new XYZ(minX - margem, minY - margem, minZ);
+            var c2 = new XYZ(maxX + margem, maxY + margem, maxZ);
             var uiview = uidoc.GetOpenUIViews().FirstOrDefault(u => u.ViewId == vistaZoom.Id);
             uiview?.ZoomAndCenterRectangle(c1, c2);
         }
@@ -535,23 +557,41 @@ namespace Prancheta.Revit
             UIDocument uidoc,
             Document doc,
             View vistaAlvo,
-            ElementId eid,
+            IList<ElementId> eids,
             string elemIdTexto,
             string folhaNum,
             bool ehFolha)
         {
-            if (eid != null && eid != ElementId.InvalidElementId)
+            var candidatos = (eids ?? Array.Empty<ElementId>())
+                .Where(id => id != null && id != ElementId.InvalidElementId)
+                .Distinct()
+                .ToList();
+
+            if (candidatos.Count > 0)
             {
-                var elem = doc.GetElement(eid);
-                if (elem == null || !elem.IsValidObject)
+                var elemsValidos = candidatos
+                    .Select(id => doc.GetElement(id))
+                    .Where(el => el != null && el.IsValidObject)
+                    .ToList();
+
+                if (elemsValidos.Count == 0)
                 {
                     return ehFolha
                         ? $"Folha {folhaNum} aberta, mas o elemento {elemIdTexto} não existe mais no projeto."
                         : $"Vista \"{vistaAlvo.Name}\" aberta, mas o elemento {elemIdTexto} não existe mais no projeto.";
                 }
 
-                uidoc.Selection.SetElementIds(new List<ElementId> { eid });
-                DarZoomNaCaixa(uidoc, vistaAlvo, elem);
+                var idsValidos = elemsValidos.Select(el => el.Id).ToList();
+                uidoc.Selection.SetElementIds(idsValidos);
+                DarZoomNaCaixa(uidoc, vistaAlvo, elemsValidos);
+
+                if (idsValidos.Count > 1)
+                {
+                    return ehFolha
+                        ? $"Folha {folhaNum} aberta e {idsValidos.Count} elementos selecionados."
+                        : $"Vista \"{vistaAlvo.Name}\" aberta e {idsValidos.Count} elementos selecionados.";
+                }
+
                 return ehFolha
                     ? $"Folha {folhaNum} aberta e elemento {elemIdTexto} selecionado."
                     : $"Vista \"{vistaAlvo.Name}\" aberta e elemento {elemIdTexto} selecionado.";
@@ -591,7 +631,10 @@ namespace Prancheta.Revit
                 CancelarNavegacaoNoRevit(uiapp);
                 try
                 {
-                    var msg = ConcluirNavegacaoNaVistaAtiva(uidoc, doc, ativa, pend.ElementoId, pend.ElementoIdTexto, pend.Folha, pend.EhFolha);
+                    var ids = pend.ElementoIds != null && pend.ElementoIds.Count > 0
+                        ? pend.ElementoIds
+                        : (pend.ElementoId != null && pend.ElementoId != ElementId.InvalidElementId ? new List<ElementId> { pend.ElementoId } : new List<ElementId>());
+                    var msg = ConcluirNavegacaoNaVistaAtiva(uidoc, doc, ativa, ids, pend.ElementoIdTexto, pend.Folha, pend.EhFolha);
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
                         LimparAvisoTopo();
@@ -619,9 +662,16 @@ namespace Prancheta.Revit
             var local = localEspecifico ?? achado.Locais?.FirstOrDefault();
             var folhaNum = local?.Folha ?? achado.Folhas?.FirstOrDefault() ?? "";
             var vistaIdTexto = local?.VistaId ?? "";
-            var elemIdTexto = !string.IsNullOrWhiteSpace(local?.ElementoId) ? local.ElementoId : (localEspecifico == null ? achado.ElementoId : "");
+            var idsTexto = local?.ElementoIds != null && local.ElementoIds.Count > 0
+                ? local.ElementoIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToList()
+                : new List<string>();
+            var elemIdTexto = !string.IsNullOrWhiteSpace(local?.ElementoId)
+                ? local.ElementoId
+                : (idsTexto.FirstOrDefault() ?? (localEspecifico == null ? achado.ElementoId : ""));
+            if (idsTexto.Count == 0 && !string.IsNullOrWhiteSpace(elemIdTexto))
+                idsTexto.Add(elemIdTexto);
 
-            if (string.IsNullOrWhiteSpace(folhaNum) && string.IsNullOrWhiteSpace(vistaIdTexto) && string.IsNullOrWhiteSpace(elemIdTexto))
+            if (string.IsNullOrWhiteSpace(folhaNum) && string.IsNullOrWhiteSpace(vistaIdTexto) && idsTexto.Count == 0)
             {
                 _statusBarra.Text = $"{achado.RegraId}: este item não tem folha nem elemento associado.";
                 return;
@@ -647,9 +697,13 @@ namespace Prancheta.Revit
                     return $"{prefixo} abrindo folha {folhaNum}…";
                 }
 
-                var temElem = long.TryParse(elemIdTexto, out var idNum);
-                var eid = temElem ? new ElementId(idNum) : ElementId.InvalidElementId;
-                var elem = temElem ? doc.GetElement(eid) : null;
+                var eids = new List<ElementId>();
+                foreach (var idStr in idsTexto)
+                {
+                    if (long.TryParse(idStr, out var n)) eids.Add(new ElementId(n));
+                }
+                var temElem = eids.Count > 0;
+                var eid = temElem ? eids[0] : ElementId.InvalidElementId;
 
                 // Elemento ou vista colocada em folha
                 if (!string.IsNullOrWhiteSpace(vistaIdTexto) && long.TryParse(vistaIdTexto, out var vidNum))
@@ -658,27 +712,34 @@ namespace Prancheta.Revit
                     if (vistaAlvo == null || !vistaAlvo.IsValidObject || vistaAlvo.IsTemplate)
                         return PedirFolhaFallback("A vista original não existe mais;");
 
+                    var eidsAlvo = eids;
                     if (temElem)
                     {
-                        if (elem == null || !elem.IsValidObject)
+                        var existentes = eids.Where(id =>
+                        {
+                            var el = doc.GetElement(id);
+                            return el != null && el.IsValidObject;
+                        }).ToList();
+                        if (existentes.Count == 0)
                             return PedirFolhaFallback($"O elemento {elemIdTexto} não existe mais no projeto;");
 
-                        var visivelNaVista = new FilteredElementCollector(doc, vistaAlvo.Id)
+                        var visiveisNaVista = new FilteredElementCollector(doc, vistaAlvo.Id)
                             .WhereElementIsNotElementType()
-                            .ToElementIds()
-                            .Contains(eid);
-                        if (!visivelNaVista)
+                            .ToElementIds();
+                        eidsAlvo = existentes.Where(id => visiveisNaVista.Contains(id)).ToList();
+                        if (eidsAlvo.Count == 0)
                             return PedirFolhaFallback($"O elemento {elemIdTexto} não está visível em \"{vistaAlvo.Name}\";");
                     }
 
                     if (uidoc.ActiveView != null && uidoc.ActiveView.Id == vistaAlvo.Id)
-                        return ConcluirNavegacaoNaVistaAtiva(uidoc, doc, vistaAlvo, eid, elemIdTexto, folhaNum, ehFolha: false);
+                        return ConcluirNavegacaoNaVistaAtiva(uidoc, doc, vistaAlvo, eidsAlvo, elemIdTexto, folhaNum, ehFolha: false);
 
                     _navegacaoPendente = new NavegacaoPendente
                     {
                         VistaId = vistaAlvo.Id,
                         VistaNome = vistaAlvo.Name,
-                        ElementoId = eid,
+                        ElementoId = eidsAlvo.FirstOrDefault() ?? ElementId.InvalidElementId,
+                        ElementoIds = eidsAlvo,
                         ElementoIdTexto = elemIdTexto,
                         Folha = folhaNum,
                         EhFolha = false,
@@ -701,13 +762,14 @@ namespace Prancheta.Revit
                     return $"Folha \"{folhaNum}\" não encontrada (pode ter sido renomeada ou apagada).";
 
                 if (uidoc.ActiveView != null && uidoc.ActiveView.Id == folha.Id)
-                    return ConcluirNavegacaoNaVistaAtiva(uidoc, doc, folha, eid, elemIdTexto, folhaNum, ehFolha: true);
+                    return ConcluirNavegacaoNaVistaAtiva(uidoc, doc, folha, eids, elemIdTexto, folhaNum, ehFolha: true);
 
                 _navegacaoPendente = new NavegacaoPendente
                 {
                     VistaId = folha.Id,
                     VistaNome = folhaNum,
                     ElementoId = eid,
+                    ElementoIds = eids,
                     ElementoIdTexto = elemIdTexto,
                     Folha = folhaNum,
                     EhFolha = true,
@@ -745,7 +807,7 @@ namespace Prancheta.Revit
         private void AtualizarLista()
         {
             var infoTipo = !string.IsNullOrWhiteSpace(_resultado.TipoAnalisadoNome)
-                ? $"{_resultado.TipoAnalisadoNome} ({_resultado.RegrasNaoAplicaveisAoTipo} não se aplicam)   |   "
+                ? $"{_resultado.TipoAnalisadoNome}   |   "
                 : "";
             _resumoTotais.Text = $"{infoTipo}Corrigir: {_resultado.TotalCorrigir}   |   Conferir à mão: {_resultado.TotalConferir}   |   OK: {_resultado.TotalOk}   |   Não se aplica: {_resultado.TotalNaoSeAplica}";
 

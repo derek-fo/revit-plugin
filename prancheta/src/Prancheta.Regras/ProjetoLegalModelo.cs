@@ -373,6 +373,7 @@ namespace Prancheta.Regras
         public string Vista { get; set; } = "";
         public string VistaId { get; set; } = "";
         public string ElementoId { get; set; } = "";
+        public List<string> ElementoIds { get; set; } = new List<string>();
         public string Descricao { get; set; } = "";
         public PontoMm PosicaoMm { get; set; }
     }

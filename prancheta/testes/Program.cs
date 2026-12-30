@@ -1549,15 +1549,25 @@ Certo("SEL-1 e SEL-2 OK trazem observação 'confirme se aparece no selo'",
 var resSemDados = AnaliseProjetoLegal.Executar(new List<FolhaLida>(), new DadosProjetoLegal { DataHoje = new DateTime(2026, 12, 29) }, pelotas, cfgPl);
 Certo("Passo 1A: sem dados nenhuma regra dá OK", resSemDados.TotalOk == 0 && resSemDados.TotalConferir == 25);
 
-// Quadro antigo (textos soltos): QUA-1, QUA-5, PER-2 e ALT-2 viram Conferir à mão, nunca OK
+// Quadro antigo (textos soltos): um cartão único ConferirAMao citando PER-2, QUA-1, QUA-5 e ALT-2, contando como 1, nunca OK
 var dadosQuadroAntigo = new DadosProjetoLegal
 {
     DataHoje = new DateTime(2026, 12, 29),
     Quadro = new QuadroLido { FoiLido = true, Presente = true, EhDoPlugin = false, QuadroAntigoTextosSoltos = true }
 };
 var resQuadroAntigo = AnaliseProjetoLegal.Executar(folhasOk, dadosQuadroAntigo, pelotas, cfgPl);
-Certo("quadro antigo em textos soltos deixa QUA-1, QUA-5, PER-2 e ALT-2 como ConferirAMao",
-    new[] { "QUA-1", "QUA-5", "PER-2", "ALT-2" }.All(id => resQuadroAntigo.Achados.Single(a => a.RegraId == id).Situacao == SituacaoAchado.ConferirAMao));
+var cardsQuadroAntigo = resQuadroAntigo.Achados
+    .Where(a => a.RegraId.Contains("QUA-1") || a.RegraId.Contains("QUA-5") || a.RegraId.Contains("PER-2") || a.RegraId.Contains("ALT-2"))
+    .ToList();
+Certo("quadro antigo em textos soltos gera um só cartão ConferirAMao citando PER-2, QUA-1, QUA-5 e ALT-2 (nunca OK)",
+    cardsQuadroAntigo.Count == 1
+    && cardsQuadroAntigo[0].Situacao == SituacaoAchado.ConferirAMao
+    && cardsQuadroAntigo[0].Mensagem.Contains("PER-2")
+    && cardsQuadroAntigo[0].Mensagem.Contains("QUA-1")
+    && cardsQuadroAntigo[0].Mensagem.Contains("QUA-5")
+    && cardsQuadroAntigo[0].Mensagem.Contains("ALT-2"));
+Certo("quadro do plugin mantém PER-2, QUA-1, QUA-5 e ALT-2 em 4 cartões separados",
+    new[] { "PER-2", "QUA-1", "QUA-5", "ALT-2" }.All(id => resOk.Achados.Count(a => a.RegraId == id) == 1));
 
 // Casos de erro específicos
 var dadosErroQuadro = new DadosProjetoLegal
@@ -3317,6 +3327,147 @@ Certo("PER-3, VAG-2 e ACE-2 incluem texto/ambiente na descrição do link",
     achPer3Dren.Locais.Any(l => !string.IsNullOrWhiteSpace(l.Descricao))
     && achVag2Ok.Locais.Any(l => !string.IsNullOrWhiteSpace(l.Descricao))
     && achAceM[0].Locais.Any(l => !string.IsNullOrWhiteSpace(l.Descricao)));
+
+// --- Ajustes após teste em casa aprovada (itens 1 a 7) ---
+// 1. FOL-11: texto padrão só nos parâmetros do Projeto vira ConferirAMao em cartão separado; na folha/selo/vista continua Corrigir
+var dadosFol11SoProj = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa,
+    DataHoje = dadosOk.DataHoje,
+    DataEmissaoProjeto = "15/12/2026",
+    ParametrosProjeto = new List<ParametroInventario>
+    {
+        new ParametroInventario { Nome = "Observações", Valor = "insira aqui" }
+    }
+};
+var fFol11Limpa = new List<FolhaLida> { new FolhaLida { Numero = "PL-001", DataEmissao = "15/12/2026" } };
+var achFol11SoProj = AnaliseProjetoLegal.Executar(fFol11Limpa, dadosFol11SoProj, pelotas, cfgPl).Achados
+    .Where(a => a.RegraId == "FOL-11").ToList();
+Certo("FOL-11: texto padrão só nos parâmetros do Projeto dá ConferirAMao em cartão próprio (sem Corrigir)",
+    achFol11SoProj.Count == 1
+    && achFol11SoProj[0].Situacao == SituacaoAchado.ConferirAMao
+    && achFol11SoProj[0].Mensagem == "Campo do projeto com texto padrão do modelo; corrija se ele aparecer no selo.");
+
+var fFol11TambemSelo = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        DataEmissao = "15/12/2026",
+        Selos = GrupoLido<SeloLido>.ComItens(new SeloLido { ElementoId = "sPad", TextosFixos = new List<string> { "digite aqui" } })
+    }
+};
+var achFol11Ambos = AnaliseProjetoLegal.Executar(fFol11TambemSelo, dadosFol11SoProj, pelotas, cfgPl).Achados
+    .Where(a => a.RegraId == "FOL-11").ToList();
+Certo("FOL-11: texto padrão no Projeto e no selo gera ConferirAMao (projeto) e Corrigir (selo) separados",
+    achFol11Ambos.Count == 2
+    && achFol11Ambos.Any(a => a.Situacao == SituacaoAchado.Corrigir)
+    && achFol11Ambos.Any(a => a.Situacao == SituacaoAchado.ConferirAMao && a.Mensagem.Contains("Campo do projeto")));
+
+// 2. Quadro antigo conta como 1 em TotalConferir (reduz 3 em relação a 4 cartões separados)
+var dadosSemQuadro = new DadosProjetoLegal { DataHoje = new DateTime(2026, 12, 29), Quadro = new QuadroLido { FoiLido = true, Presente = false } };
+var resSemQuadro = AnaliseProjetoLegal.Executar(folhasOk, dadosSemQuadro, pelotas, cfgPl);
+Certo("Quadro antigo conta como 1 em Conferir à mão (3 a menos do que 4 cartões separados)",
+    resQuadroAntigo.TotalConferir == resSemQuadro.TotalConferir - 3);
+
+// 3 & 7. FOL-13: um link por vista e tipo de cota com ElementoIds; Metros e centímetros aceito como metros
+var fFol13Agrup = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vTer13", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Cotas = GrupoLido<CotaLida>.ComItens(
+                    new CotaLida { ElementoId = "c1", ValorM = 1.0, NomeTipo = "Cota Cm", UnidadeTipo = "Centímetros", TipoEmMetros = false },
+                    new CotaLida { ElementoId = "c2", ValorM = 2.0, NomeTipo = "Cota Cm", UnidadeTipo = "Centímetros", TipoEmMetros = false },
+                    new CotaLida { ElementoId = "c3", ValorM = 3.0, NomeTipo = "Cota Cm", UnidadeTipo = "Centímetros", TipoEmMetros = false },
+                    new CotaLida { ElementoId = "cMc", ValorM = 4.0, NomeTipo = "Cota Mcm", UnidadeTipo = "Metros e centímetros", TipoEmMetros = true })
+            },
+            new VistaLida
+            {
+                VistaId = "vSup13", Nome = "Superior", Tipo = TipoVistaLegal.Planta,
+                Cotas = GrupoLido<CotaLida>.ComItens(
+                    new CotaLida { ElementoId = "c4", ValorM = 1.5, NomeTipo = "Cota Cm", UnidadeTipo = "Centímetros", TipoEmMetros = false })
+            })
+    }
+};
+var achFol13Agrup = AnaliseProjetoLegal.Executar(fFol13Agrup, dadosDoProjetoOk, pelotas, cfgPl).Achados
+    .Single(a => a.RegraId == "FOL-13");
+Certo("FOL-13: agrupa 1 link por vista e tipo de cota com quantidade e todos os ElementoIds (Metros e centímetros aceito)",
+    achFol13Agrup.Situacao == SituacaoAchado.ConferirAMao
+    && achFol13Agrup.Locais.Count == 2
+    && achFol13Agrup.Locais[0].Vista == "Térreo"
+    && achFol13Agrup.Locais[0].Descricao == "3 cotas"
+    && achFol13Agrup.Locais[0].ElementoIds.SequenceEqual(new[] { "c1", "c2", "c3" })
+    && achFol13Agrup.Locais[1].Vista == "Superior"
+    && achFol13Agrup.Locais[1].Descricao == "1 cota"
+    && achFol13Agrup.Locais[1].ElementoIds.SequenceEqual(new[] { "c4" }));
+
+// 5. ESQ-1: em Encontrado, usar "Porta sem código" / "Janela sem código" no lugar do ID; link mantém ElementoId
+var fEsq1SemCod = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vEsqSC", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Portas = GrupoLido<EsquadriaLida>.ComItens(new EsquadriaLida { ElementoId = "99001", EhPorta = true, Codigo = "", TemDimensoes = false }),
+            Janelas = GrupoLido<EsquadriaLida>.ComItens(new EsquadriaLida { ElementoId = "99002", EhPorta = false, Codigo = "", TemDimensoes = false })
+        })
+    }
+};
+var achEsq1SemCod = AnaliseProjetoLegal.Executar(fEsq1SemCod, dadosDoProjetoOk, pelotas, cfgPl).Achados
+    .Single(a => a.RegraId == "ESQ-1");
+Certo("ESQ-1: sem código mostra 'Porta sem código' e 'Janela sem código' em Encontrado sem expor ID, mantendo links",
+    achEsq1SemCod.Situacao == SituacaoAchado.Corrigir
+    && achEsq1SemCod.Encontrado.Contains("Porta sem código")
+    && achEsq1SemCod.Encontrado.Contains("Janela sem código")
+    && !achEsq1SemCod.Encontrado.Contains("99001")
+    && !achEsq1SemCod.Encontrado.Contains("99002")
+    && achEsq1SemCod.Locais.Any(l => l.ElementoId == "99001")
+    && achEsq1SemCod.Locais.Any(l => l.ElementoId == "99002"));
+
+// 6. Textos: sem ponto duplo quando nome da vista termina em ponto; SEL-1 sem repetição e com inicial maiúscula
+var fVistaPonto = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida { VistaId = "vPto", Nome = "Planta Térreo.", Tipo = TipoVistaLegal.Planta })
+    }
+};
+var achVistaPonto = AnaliseProjetoLegal.Executar(fVistaPonto, dadosDoProjetoOk, pelotas, cfgPl).Achados
+    .Where(a => a.RegraId == "NIV-1").ToList();
+Certo("Textos: nome de vista terminando em ponto não gera ponto duplo na mensagem",
+    achVistaPonto.Any(a => a.Mensagem.Contains("Planta Térreo."))
+    && achVistaPonto.All(a => !a.Mensagem.Contains("..")));
+
+Certo("SEL-1: começa com maiúscula, sem repetição 'CPF/CNPJ (CPF/CNPJ' e sem número completo",
+    char.IsUpper(achSelAchouSelo.Mensagem[0])
+    && !achSelAchouSelo.Mensagem.Contains("CPF/CNPJ (CPF/CNPJ")
+    && achSelAchouSelo.Mensagem.Contains("CPF/CNPJ no selo (terminado em 44)")
+    && !achSelAchouSelo.Mensagem.Contains("111.222.333-44"));
+
+var seloDocAmb = new SeloLido
+{
+    ElementoId = "sAmb",
+    Parametros = new List<ParametroInventario>
+    {
+        new ParametroInventario { Nome = "Proprietário", Valor = "Fulano Fictício" },
+        new ParametroInventario { Nome = "Campo Livre", Valor = "111.222.333-55" }
+    }
+};
+var achSelAmb = AnaliseProjetoLegal.Executar(
+    new List<FolhaLida> { new FolhaLida { Numero = "PL-001", Selos = GrupoLido<SeloLido>.ComItens(seloDocAmb) } },
+    dadosSemDoc, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SEL-1");
+Certo("SEL-1 (titular incerto): começa com maiúscula, sem repetição 'CPF/CNPJ (CPF/CNPJ' e sem número completo",
+    achSelAmb.Mensagem.StartsWith("Encontrado CPF/CNPJ (terminado em 55)", StringComparison.Ordinal)
+    && !achSelAmb.Mensagem.Contains("CPF/CNPJ (CPF/CNPJ")
+    && !achSelAmb.Mensagem.Contains("111.222.333-55"));
 
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;
