@@ -181,6 +181,8 @@
     ]
   },
   "quadroUnidades": {
+    "percentualUnidadesPcdMin": 3,
+    "fonteUnidadesPcdMin": "critério do escritório",
     "conferidoNaLei": false,
     "termosReforma": [
       "reforma",
@@ -679,7 +681,7 @@
       "prioridade": "Media",
       "tipos": ["T"],
       "modo": "P",
-      "artigo": "CO 34; parecer",
+      "artigo": "critério do escritório; parecer",
       "conferidoNaLei": false,
       "termosBusca": ["unidade", "vaga", "reforma"],
       "mensagem": "Unidades privativas/comerciais, unidades PcD, vagas e dados de reforma no quadro de áreas."

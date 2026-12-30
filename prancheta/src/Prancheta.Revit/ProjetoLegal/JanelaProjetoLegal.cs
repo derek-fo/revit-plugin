@@ -59,6 +59,15 @@ namespace Prancheta.Revit
         private readonly TextBox _txtMedidas;
         private readonly TextBox _txtLarguraPasseio;
         private readonly TextBox _txtDistanciaEsquina;
+        private readonly Grid _painelMultifamiliar;
+        private readonly TextBox _txtUnidadesPrivativas;
+        private readonly TextBox _txtUnidadesPcd;
+        private readonly TextBox _txtVagas;
+        private readonly TextBox _txtVagasPcd;
+        private readonly TextBlock _avisoUnidadesPrivativas;
+        private readonly TextBlock _avisoUnidadesPcd;
+        private readonly TextBlock _avisoVagas;
+        private readonly TextBlock _avisoVagasPcd;
         private readonly ComboBox _comboDataSelo;
         private readonly TextBlock _txtNaoSalvos;
         private DadosFormularioProjetoLegal _dadosBase;
@@ -144,6 +153,7 @@ namespace Prancheta.Revit
             gridDados.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             gridDados.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             gridDados.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            gridDados.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             _comboTipo = CriarCombo(
                 new[] { "Escolha o tipo", "Casa", "Multifamiliar", "Comercial" },
@@ -155,6 +165,14 @@ namespace Prancheta.Revit
             _txtMedidas = CriarCaixa(iniciais?.MedidasTerreno);
             _txtLarguraPasseio = CriarCaixa(iniciais?.LarguraPasseio);
             _txtDistanciaEsquina = CriarCaixa(iniciais?.DistanciaEsquina);
+            _txtUnidadesPrivativas = CriarCaixa(iniciais?.UnidadesPrivativas);
+            _txtUnidadesPcd = CriarCaixa(iniciais?.UnidadesPcd);
+            _txtVagas = CriarCaixa(iniciais?.Vagas);
+            _txtVagasPcd = CriarCaixa(iniciais?.VagasPcd);
+            _avisoUnidadesPrivativas = CriarAvisoCampo();
+            _avisoUnidadesPcd = CriarAvisoCampo();
+            _avisoVagas = CriarAvisoCampo();
+            _avisoVagasPcd = CriarAvisoCampo();
             _comboDataSelo = CriarCombo(new[] { "Do projeto", "Da folha", "Não sei" }, (int)(iniciais?.DataImpressaNoSelo ?? OrigemDataSelo.DoProjeto));
 
             AdicionarCampo(gridDados, 0, 0, 1, "Tipo de projeto", _comboTipo);
@@ -166,6 +184,20 @@ namespace Prancheta.Revit
             AdicionarCampo(gridDados, 2, 0, 2, "Data impressa no selo", _comboDataSelo);
             AdicionarCampo(gridDados, 2, 2, 2, "Largura do passeio (m)", _txtLarguraPasseio);
             AdicionarCampo(gridDados, 2, 4, 2, "Distância até a esquina (m)", _txtDistanciaEsquina);
+
+            _painelMultifamiliar = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+            _painelMultifamiliar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _painelMultifamiliar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _painelMultifamiliar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _painelMultifamiliar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            AdicionarCampoComAviso(_painelMultifamiliar, 0, 0, "Unidades privativas", _txtUnidadesPrivativas, _avisoUnidadesPrivativas);
+            AdicionarCampoComAviso(_painelMultifamiliar, 0, 1, "Unidades PcD", _txtUnidadesPcd, _avisoUnidadesPcd);
+            AdicionarCampoComAviso(_painelMultifamiliar, 1, 0, "Vagas", _txtVagas, _avisoVagas);
+            AdicionarCampoComAviso(_painelMultifamiliar, 1, 1, "Vagas PcD", _txtVagasPcd, _avisoVagasPcd);
+            Grid.SetRow(_painelMultifamiliar, 3);
+            Grid.SetColumn(_painelMultifamiliar, 0);
+            Grid.SetColumnSpan(_painelMultifamiliar, 6);
+            gridDados.Children.Add(_painelMultifamiliar);
 
             var barraBotoes = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 8, 0, 0) };
             _txtNaoSalvos = new TextBlock
@@ -186,13 +218,15 @@ namespace Prancheta.Revit
             btnAnalisar.Click += (s, e) => ExecutarAnalise();
             barraBotoes.Children.Add(btnSalvar);
             barraBotoes.Children.Add(btnAnalisar);
-            Grid.SetRow(barraBotoes, 3);
+            Grid.SetRow(barraBotoes, 4);
             Grid.SetColumn(barraBotoes, 0);
             Grid.SetColumnSpan(barraBotoes, 6);
             gridDados.Children.Add(barraBotoes);
 
             _dadosBase = LerFormulario();
-            _comboTipo.SelectionChanged += (s, e) => AtualizarIndicadorNaoSalvos();
+            AtualizarVisibilidadeMultifamiliar();
+            ValidarCamposMultifamiliar(focarPrimeiroErro: false);
+            _comboTipo.SelectionChanged += (s, e) => { AtualizarVisibilidadeMultifamiliar(); ValidarCamposMultifamiliar(focarPrimeiroErro: false); AtualizarIndicadorNaoSalvos(); };
             _comboDataSelo.SelectionChanged += (s, e) => AtualizarIndicadorNaoSalvos();
             _txtProprietarios.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
             _txtDocumentos.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
@@ -201,6 +235,10 @@ namespace Prancheta.Revit
             _txtMedidas.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
             _txtLarguraPasseio.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
             _txtDistanciaEsquina.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
+            _txtUnidadesPrivativas.TextChanged += (s, e) => { ValidarCamposMultifamiliar(focarPrimeiroErro: false); AtualizarIndicadorNaoSalvos(); };
+            _txtUnidadesPcd.TextChanged += (s, e) => { ValidarCamposMultifamiliar(focarPrimeiroErro: false); AtualizarIndicadorNaoSalvos(); };
+            _txtVagas.TextChanged += (s, e) => { ValidarCamposMultifamiliar(focarPrimeiroErro: false); AtualizarIndicadorNaoSalvos(); };
+            _txtVagasPcd.TextChanged += (s, e) => { ValidarCamposMultifamiliar(focarPrimeiroErro: false); AtualizarIndicadorNaoSalvos(); };
 
             cardDados.Child = gridDados;
             Grid.SetRow(cardDados, 1);
@@ -395,6 +433,57 @@ namespace Prancheta.Revit
             return escolha;
         }
 
+        private void AtualizarVisibilidadeMultifamiliar()
+        {
+            if (_painelMultifamiliar == null) return;
+            var tipo = _comboTipo.SelectedIndex > 0 ? (TipoProjetoLegal)(_comboTipo.SelectedIndex - 1) : (TipoProjetoLegal?)null;
+            _painelMultifamiliar.Visibility = tipo == TipoProjetoLegal.Multifamiliar
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
+        private bool ValidarCamposMultifamiliar(bool focarPrimeiroErro)
+        {
+            var tipo = _comboTipo.SelectedIndex > 0 ? (TipoProjetoLegal)(_comboTipo.SelectedIndex - 1) : (TipoProjetoLegal?)null;
+            if (tipo != TipoProjetoLegal.Multifamiliar)
+            {
+                AplicarErroCampo(_txtUnidadesPrivativas, _avisoUnidadesPrivativas, "");
+                AplicarErroCampo(_txtUnidadesPcd, _avisoUnidadesPcd, "");
+                AplicarErroCampo(_txtVagas, _avisoVagas, "");
+                AplicarErroCampo(_txtVagasPcd, _avisoVagasPcd, "");
+                return true;
+            }
+
+            var val = ResultadoValidacaoProgramaMultifamiliar.Validar(
+                _txtUnidadesPrivativas.Text,
+                _txtUnidadesPcd.Text,
+                _txtVagas.Text,
+                _txtVagasPcd.Text);
+
+            AplicarErroCampo(_txtUnidadesPrivativas, _avisoUnidadesPrivativas, val.ErroUnidadesPrivativas);
+            AplicarErroCampo(_txtUnidadesPcd, _avisoUnidadesPcd, val.ErroUnidadesPcd);
+            AplicarErroCampo(_txtVagas, _avisoVagas, val.ErroVagas);
+            AplicarErroCampo(_txtVagasPcd, _avisoVagasPcd, val.ErroVagasPcd);
+
+            if (!val.Valido && focarPrimeiroErro)
+            {
+                if (!string.IsNullOrEmpty(val.ErroUnidadesPrivativas)) _txtUnidadesPrivativas.Focus();
+                else if (!string.IsNullOrEmpty(val.ErroUnidadesPcd)) _txtUnidadesPcd.Focus();
+                else if (!string.IsNullOrEmpty(val.ErroVagas)) _txtVagas.Focus();
+                else if (!string.IsNullOrEmpty(val.ErroVagasPcd)) _txtVagasPcd.Focus();
+            }
+
+            return val.Valido;
+        }
+
+        private static void AplicarErroCampo(TextBox caixa, TextBlock aviso, string erro)
+        {
+            var temErro = !string.IsNullOrWhiteSpace(erro);
+            aviso.Text = erro ?? "";
+            aviso.Visibility = temErro ? Visibility.Visible : Visibility.Collapsed;
+            caixa.BorderBrush = temErro ? Vermelho : Borda;
+        }
+
         private DadosProjetoLegalSalvos LerFormulario() => new DadosProjetoLegalSalvos
         {
             TipoProjeto = _comboTipo.SelectedIndex > 0 ? (TipoProjetoLegal)(_comboTipo.SelectedIndex - 1) : (TipoProjetoLegal?)null,
@@ -405,6 +494,10 @@ namespace Prancheta.Revit
             MedidasTerreno = _txtMedidas.Text ?? "",
             LarguraPasseio = _txtLarguraPasseio.Text ?? "",
             DistanciaEsquina = _txtDistanciaEsquina.Text ?? "",
+            UnidadesPrivativas = _txtUnidadesPrivativas.Text ?? "",
+            UnidadesPcd = _txtUnidadesPcd.Text ?? "",
+            Vagas = _txtVagas.Text ?? "",
+            VagasPcd = _txtVagasPcd.Text ?? "",
             DataImpressaNoSelo = (OrigemDataSelo)Math.Max(0, _comboDataSelo.SelectedIndex)
         };
 
@@ -446,7 +539,21 @@ namespace Prancheta.Revit
 
         private void SalvarDados(bool fecharAoConcluir = false)
         {
+            if (!ValidarCamposMultifamiliar(focarPrimeiroErro: true))
+            {
+                _salvandoParaFechar = false;
+                MostrarAvisoTopo("Corrija os campos de unidades e vagas destacados antes de salvar.");
+                _statusBarra.Text = "Dados não salvos: há campos inválidos.";
+                return;
+            }
             var form = LerFormulario();
+            var anterior = _dadosBase;
+            var deveAvisarAtualizarQuadro = form.TemAlteracaoProgramaEmRelacaoA(anterior)
+                || (form.TipoProjeto == TipoProjetoLegal.Multifamiliar
+                    && (!string.IsNullOrWhiteSpace(form.UnidadesPrivativas)
+                        || !string.IsNullOrWhiteSpace(form.UnidadesPcd)
+                        || !string.IsNullOrWhiteSpace(form.Vagas)
+                        || !string.IsNullOrWhiteSpace(form.VagasPcd)));
             _statusBarra.Text = "Salvando dados no projeto…";
             var enviado = EnviarParaRevit(app =>
             {
@@ -468,13 +575,23 @@ namespace Prancheta.Revit
                     }
                     _dadosBase = form;
                     AtualizarIndicadorNaoSalvos();
-                    LimparAvisoTopo();
-                    _statusBarra.Text = "Dados salvos no projeto.";
                     if (fecharAoConcluir)
                     {
+                        LimparAvisoTopo();
                         _forcarFechar = true;
                         _salvandoParaFechar = false;
                         Close();
+                        return;
+                    }
+                    if (deveAvisarAtualizarQuadro)
+                    {
+                        MostrarAvisoTopo("Dados salvos. Rode \"Atualizar quadro\" para atualizar as linhas de unidades e vagas no quadro de áreas.");
+                        _statusBarra.Text = "Dados salvos no projeto. Lembre-se de rodar \"Atualizar quadro\".";
+                    }
+                    else
+                    {
+                        LimparAvisoTopo();
+                        _statusBarra.Text = "Dados salvos no projeto.";
                     }
                 });
             });
@@ -490,6 +607,12 @@ namespace Prancheta.Revit
                 MostrarAvisoTopo("Escolha o tipo de projeto (Casa, Multifamiliar ou Comercial) antes de analisar.");
                 _statusBarra.Text = "Aguardando escolha do tipo de projeto.";
                 _comboTipo.Focus();
+                return;
+            }
+            if (!ValidarCamposMultifamiliar(focarPrimeiroErro: true))
+            {
+                MostrarAvisoTopo("Corrija os campos de unidades e vagas destacados antes de analisar.");
+                _statusBarra.Text = "Análise não iniciada: há campos inválidos.";
                 return;
             }
             _statusBarra.Text = "Analisando folhas PL-…";
@@ -1371,6 +1494,36 @@ namespace Prancheta.Revit
             Grid.SetColumnSpan(sp, colSpan);
             g.Children.Add(sp);
         }
+
+        private static void AdicionarCampoComAviso(Grid g, int row, int col, string rotulo, TextBox caixa, TextBlock aviso)
+        {
+            caixa.Width = 96;
+            caixa.HorizontalAlignment = HorizontalAlignment.Left;
+            var linha = new Grid();
+            linha.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            linha.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(caixa, 0);
+            linha.Children.Add(caixa);
+            Grid.SetColumn(aviso, 1);
+            linha.Children.Add(aviso);
+
+            var sp = new StackPanel { Margin = new Thickness(4, 2, 4, 2) };
+            sp.Children.Add(new TextBlock { Text = rotulo, Foreground = TextoSuave, FontSize = 11, Margin = new Thickness(0, 0, 0, 2) });
+            sp.Children.Add(linha);
+            Grid.SetRow(sp, row);
+            Grid.SetColumn(sp, col);
+            g.Children.Add(sp);
+        }
+
+        private static TextBlock CriarAvisoCampo() => new TextBlock
+        {
+            Foreground = Vermelho,
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0),
+            Visibility = Visibility.Collapsed
+        };
 
         private static TextBox CriarCaixa(string texto) => new TextBox
         {

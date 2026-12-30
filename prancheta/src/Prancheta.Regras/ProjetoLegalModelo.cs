@@ -323,6 +323,10 @@ namespace Prancheta.Regras
         public string MedidasTerreno { get; set; } = "";
         public string LarguraPasseio { get; set; } = "";
         public string DistanciaEsquina { get; set; } = "";
+        public string UnidadesPrivativas { get; set; } = "";
+        public string UnidadesPcd { get; set; } = "";
+        public string Vagas { get; set; } = "";
+        public string VagasPcd { get; set; } = "";
         public OrigemDataSelo DataImpressaNoSelo { get; set; } = OrigemDataSelo.DoProjeto;
 
         public bool TemAlteracaoEmRelacaoA(DadosFormularioProjetoLegal referencia)
@@ -337,7 +341,108 @@ namespace Prancheta.Regras
                 || !string.Equals(Norm(NumeroEndereco), Norm(referencia.NumeroEndereco), StringComparison.Ordinal)
                 || !string.Equals(Norm(MedidasTerreno), Norm(referencia.MedidasTerreno), StringComparison.Ordinal)
                 || !string.Equals(Norm(LarguraPasseio), Norm(referencia.LarguraPasseio), StringComparison.Ordinal)
-                || !string.Equals(Norm(DistanciaEsquina), Norm(referencia.DistanciaEsquina), StringComparison.Ordinal);
+                || !string.Equals(Norm(DistanciaEsquina), Norm(referencia.DistanciaEsquina), StringComparison.Ordinal)
+                || !string.Equals(Norm(UnidadesPrivativas), Norm(referencia.UnidadesPrivativas), StringComparison.Ordinal)
+                || !string.Equals(Norm(UnidadesPcd), Norm(referencia.UnidadesPcd), StringComparison.Ordinal)
+                || !string.Equals(Norm(Vagas), Norm(referencia.Vagas), StringComparison.Ordinal)
+                || !string.Equals(Norm(VagasPcd), Norm(referencia.VagasPcd), StringComparison.Ordinal);
+        }
+
+        public bool TemAlteracaoProgramaEmRelacaoA(DadosFormularioProjetoLegal referencia)
+        {
+            if (referencia == null) return true;
+            static string Norm(string s) => (s ?? "").Trim();
+            return TipoProjeto != referencia.TipoProjeto
+                || !string.Equals(Norm(UnidadesPrivativas), Norm(referencia.UnidadesPrivativas), StringComparison.Ordinal)
+                || !string.Equals(Norm(UnidadesPcd), Norm(referencia.UnidadesPcd), StringComparison.Ordinal)
+                || !string.Equals(Norm(Vagas), Norm(referencia.Vagas), StringComparison.Ordinal)
+                || !string.Equals(Norm(VagasPcd), Norm(referencia.VagasPcd), StringComparison.Ordinal);
+        }
+    }
+
+    public class ResultadoValidacaoProgramaMultifamiliar
+    {
+        public int? UnidadesPrivativas { get; set; }
+        public int? UnidadesPcd { get; set; }
+        public int? Vagas { get; set; }
+        public int? VagasPcd { get; set; }
+        public string ErroUnidadesPrivativas { get; set; } = "";
+        public string ErroUnidadesPcd { get; set; } = "";
+        public string ErroVagas { get; set; } = "";
+        public string ErroVagasPcd { get; set; } = "";
+
+        public bool Valido =>
+            string.IsNullOrEmpty(ErroUnidadesPrivativas)
+            && string.IsNullOrEmpty(ErroUnidadesPcd)
+            && string.IsNullOrEmpty(ErroVagas)
+            && string.IsNullOrEmpty(ErroVagasPcd);
+
+        public static ResultadoValidacaoProgramaMultifamiliar Validar(
+            string unidadesPrivativas,
+            string unidadesPcd,
+            string vagas,
+            string vagasPcd)
+        {
+            var r = new ResultadoValidacaoProgramaMultifamiliar();
+            var (up, errUp) = LerInteiroNaoNegativoOpcional(unidadesPrivativas);
+            var (upcd, errUpcd) = LerInteiroNaoNegativoOpcional(unidadesPcd);
+            var (vg, errVg) = LerInteiroNaoNegativoOpcional(vagas);
+            var (vgpcd, errVgpcd) = LerInteiroNaoNegativoOpcional(vagasPcd);
+
+            r.UnidadesPrivativas = up;
+            r.UnidadesPcd = upcd;
+            r.Vagas = vg;
+            r.VagasPcd = vgpcd;
+            r.ErroUnidadesPrivativas = errUp;
+            r.ErroUnidadesPcd = errUpcd;
+            r.ErroVagas = errVg;
+            r.ErroVagasPcd = errVgpcd;
+
+            if (string.IsNullOrEmpty(r.ErroUnidadesPcd) && upcd.HasValue)
+            {
+                if (!up.HasValue)
+                {
+                    if (string.IsNullOrEmpty(r.ErroUnidadesPrivativas))
+                        r.ErroUnidadesPcd = "Preencha unidades privativas.";
+                }
+                else if (upcd.Value > up.Value)
+                {
+                    r.ErroUnidadesPcd = "Maior que unidades privativas.";
+                }
+            }
+
+            if (string.IsNullOrEmpty(r.ErroVagasPcd) && vgpcd.HasValue)
+            {
+                if (!vg.HasValue)
+                {
+                    if (string.IsNullOrEmpty(r.ErroVagas))
+                        r.ErroVagasPcd = "Preencha o total de vagas.";
+                }
+                else if (vgpcd.Value > vg.Value)
+                {
+                    r.ErroVagasPcd = "Maior que o total de vagas.";
+                }
+            }
+
+            return r;
+        }
+
+        private static (int? Valor, string Erro) LerInteiroNaoNegativoOpcional(string texto)
+        {
+            var s = (texto ?? "").Trim();
+            if (s.Length == 0) return (null, "");
+            if (s.StartsWith("-", StringComparison.Ordinal))
+                return (null, "Não aceita número negativo.");
+            if (s.Contains(",") || s.Contains("."))
+                return (null, "Use apenas número inteiro.");
+            for (var i = 0; i < s.Length; i++)
+            {
+                if (!char.IsDigit(s[i]))
+                    return (null, "Use apenas número inteiro.");
+            }
+            if (!int.TryParse(s, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n))
+                return (null, "Número inválido.");
+            return (n, "");
         }
     }
 
@@ -352,6 +457,10 @@ namespace Prancheta.Regras
         public List<double> MedidasTerreno { get; set; } = new List<double>();
         public double? LarguraPasseioM { get; set; }
         public double? DistanciaEsquinaM { get; set; }
+        public int? UnidadesPrivativas { get; set; }
+        public int? UnidadesPcd { get; set; }
+        public int? Vagas { get; set; }
+        public int? VagasPcd { get; set; }
         public List<ParametroInventario> ParametrosProjeto { get; set; } = new List<ParametroInventario>();
         public bool ParametrosProjetoNaoLidos { get; set; }
         public string DataEmissaoProjeto { get; set; } = "";
@@ -448,6 +557,8 @@ namespace Prancheta.Regras
 
     public class ConfigQuadroUnidadesProjetoLegal
     {
+        public int PercentualUnidadesPcdMin { get; set; } = 3;
+        public string FonteUnidadesPcdMin { get; set; } = "critério do escritório";
         public bool ConferidoNaLei { get; set; }
         public List<string> TermosReforma { get; set; } = new List<string>();
         public List<string> TermosUnidadesPrivativas { get; set; } = new List<string>();

@@ -495,7 +495,7 @@ namespace Prancheta.Regras
                 Titulo = "Quadro de áreas antigo",
                 Prioridade = "Alta",
                 Modo = "P",
-                Artigo = "CO 21, 34; parecer; CO 17 a 20"
+                Artigo = "CO 21; parecer; CO 17 a 20"
             };
             var baseAssinatura = (dados?.Quadro?.TextosQuadroAntigo ?? new List<string>())
                 .Where(t => !string.IsNullOrWhiteSpace(t))
@@ -4980,7 +4980,78 @@ namespace Prancheta.Regras
             return achados;
         }
 
-        // D. Quadro: unidades e vagas (QUA-2 M, QUA-3 N, QUA-4 só se reforma/a regularizar/a demolir): só no quadro do plugin; sempre ConferirAMao
+        private static (int TotalVagasTexto, int TotalFamiliasVaga, bool AlgumGrupoNaoLido) ContarVagasPlantasVag1(List<FolhaLida> folhas, ConfigProjetoLegal config)
+        {
+            var cfgVag = config?.Vagas ?? new LimitesVagasProjetoLegal();
+            var termosVaga = cfgVag.TermosVaga?.Count > 0
+                ? cfgVag.TermosVaga
+                : new List<string> { "vaga", "estacionamento", "box", "garagem" };
+
+            var folhasValidas = (folhas ?? Enumerable.Empty<FolhaLida>())
+                .Where(f => !f.Placeholder && !EhCapa(f))
+                .ToList();
+            var algumNaoLido = folhasValidas.Any(f => !f.Vistas.FoiLido);
+
+            var vistas = folhasValidas
+                .Where(f => f.Vistas.FoiLido)
+                .SelectMany(f => f.Vistas.Itens
+                    .Where(v => v.Tipo == TipoVistaLegal.Situacao || v.Tipo == TipoVistaLegal.Localizacao || v.Tipo == TipoVistaLegal.Planta)
+                    .Select(v => (f.Numero, Vista: v)))
+                .ToList();
+
+            var vagasTextoLidas = new List<(string Folha, VistaLida Vista, string ElementoId, int? Numero)>();
+            var familiasVaga = new List<(string Folha, VistaLida Vista, VagaFamiliaLida Vaga)>();
+
+            foreach (var (folha, vista) in vistas)
+            {
+                if (!vista.Textos.FoiLido || !vista.Anotacoes.FoiLido || !vista.VagasFamilia.FoiLido)
+                    algumNaoLido = true;
+                if (vista.Textos.FoiLido)
+                    foreach (var t in vista.Textos.Itens.Where(t => TextoIndicaVaga(t.Texto, termosVaga, config)))
+                        vagasTextoLidas.Add((folha, vista, t.ElementoId, InterpretarTextoVaga(t.Texto, config).Numero));
+                if (vista.Anotacoes.FoiLido)
+                    foreach (var t in vista.Anotacoes.Itens.Where(t => TextoIndicaVaga(t.Texto, termosVaga, config)))
+                        vagasTextoLidas.Add((folha, vista, t.ElementoId, InterpretarTextoVaga(t.Texto, config).Numero));
+                if (vista.VagasFamilia.FoiLido)
+                    foreach (var vf in vista.VagasFamilia.Itens)
+                        familiasVaga.Add((folha, vista, vf));
+            }
+
+            var familiasDedup = DeduplicarMelhorPorElementoId(
+                familiasVaga,
+                x => x.Vaga.ElementoId,
+                x => x.Vista,
+                x => x.Vaga.MesmoNivelVista);
+
+            var numeradasUnicas = vagasTextoLidas
+                .Where(v => v.Numero.HasValue)
+                .Select(v => v.Numero.Value)
+                .Distinct()
+                .Count();
+
+            var semNumeroUnicas = DeduplicarMelhorPorElementoId(
+                vagasTextoLidas.Where(v => !v.Numero.HasValue).ToList(),
+                x => x.ElementoId,
+                x => x.Vista,
+                _ => true).Count;
+
+            return (numeradasUnicas + semNumeroUnicas, familiasDedup.Count, algumNaoLido);
+        }
+
+        private static bool ValoresQuadroInteiroOuTracoIguais(string atual, string esperado)
+        {
+            static string Norm(string s)
+            {
+                var t = (s ?? "").Trim();
+                if (t == "-" || t == "—") return "—";
+                if (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
+                    return n.ToString(CultureInfo.InvariantCulture);
+                return t;
+            }
+            return string.Equals(Norm(atual), Norm(esperado), StringComparison.Ordinal);
+        }
+
+        // D. Quadro: unidades e vagas (QUA-2 M, QUA-3 N, QUA-4 só se reforma/a regularizar/a demolir)
         private static List<AchadoProjetoLegal> AvaliarQuaUnidadesEVagas(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados, ConfigProjetoLegal config)
         {
             var ehMulti = dados.TipoProjeto == TipoProjetoLegal.Multifamiliar;
@@ -4998,27 +5069,27 @@ namespace Prancheta.Regras
                 Prioridade = regra.Prioridade,
                 Tipos = regra.Tipos,
                 Modo = "P",
-                Artigo = regra.Artigo
+                Artigo = ""
             };
 
-            var locais = reformaAchados.Select(r => r.Local).Where(l => l != null).ToList();
+            var locaisReforma = reformaAchados.Select(r => r.Local).Where(l => l != null).ToList();
             var baseAssinatura = new List<string> { $"tipo:{dados.TipoProjeto}", $"reforma:{temReforma}" };
             foreach (var r in reformaAchados) baseAssinatura.Add("ref:" + r.Chave);
 
             var exigencias = new List<string>();
-            if (ehMulti) exigencias.Add("unidades privativas, unidades PcD e vagas (CO 34; QUA-2)");
+            if (ehMulti) exigencias.Add("unidades privativas, unidades PcD e vagas (QUA-2)");
             if (ehCom) exigencias.Add("número de unidades comerciais, área privativa de cada uma e vagas (QUA-3)");
             if (temReforma) exigencias.Add("existente com Habite-se, a regularizar, a demolir, a construir e total coerentes (QUA-4)");
 
             if (dados.Quadro == null || !dados.Quadro.FoiLido || !dados.Quadro.Presente)
                 return Lista(CriarAchado(regraCartao, SituacaoAchado.ConferirAMao,
                     $"Quadro de áreas do plugin não encontrado ou não lido. Conferir no quadro: {string.Join("; ", exigencias)}.",
-                    "sem quadro", locais, baseAssinatura: baseAssinatura));
+                    "sem quadro", locaisReforma, baseAssinatura: baseAssinatura));
 
             if (dados.Quadro.QuadroForaDasFolhas)
                 return Lista(CriarAchado(regraCartao, SituacaoAchado.ConferirAMao,
                     $"Quadro de áreas desenhado pelo plugin está fora das folhas PL-. Conferir no quadro: {string.Join("; ", exigencias)}.",
-                    "quadro fora das folhas PL-", locais, baseAssinatura: baseAssinatura));
+                    "quadro fora das folhas PL-", locaisReforma, baseAssinatura: baseAssinatura));
 
             var cfgQ = config.QuadroUnidades ?? new ConfigQuadroUnidadesProjetoLegal();
             var linhas = dados.Quadro.Linhas ?? new List<LinhaQuadroLida>();
@@ -5031,16 +5102,6 @@ namespace Prancheta.Regras
                 var listaTermos = termos?.Count > 0 ? termos : padrao.ToList();
                 return textosLinhas.Any(t => ContemTermoPalavraInteira(t, listaTermos, config));
             }
-
-            var encontrados = new List<string>();
-            var possiveisOutroTexto = new List<string>();
-            var faltam = new List<string>();
-            var faltouAlgoUnidadesOuVagasNoQuadro = false;
-
-            var termosUnidPriv = cfgQ.TermosUnidadesPrivativas?.Count > 0 ? cfgQ.TermosUnidadesPrivativas : new List<string> { "unidade privativa", "unidades privativas", "apartamento", "economia", "uh" };
-            var termosUnidPcd = cfgQ.TermosUnidadesPcd?.Count > 0 ? cfgQ.TermosUnidadesPcd : new List<string> { "unidade pcd", "unidades pcd", "apartamento pcd", "uh pcd" };
-            var termosUnidCom = cfgQ.TermosUnidadesComerciais?.Count > 0 ? cfgQ.TermosUnidadesComerciais : new List<string> { "unidade comercial", "unidades comerciais", "sala comercial", "loja", "area privativa" };
-            var termosVagasQ = cfgQ.TermosVagasQuadro?.Count > 0 ? cfgQ.TermosVagasQuadro : new List<string> { "vaga", "estacionamento", "box" };
 
             var textosOutrosPl = new List<(string Folha, string Vista, string VistaId, TextoLido Item)>();
             foreach (var f in (folhas ?? Enumerable.Empty<FolhaLida>()).Where(x => !x.Placeholder && !EhCapa(x)))
@@ -5060,6 +5121,207 @@ namespace Prancheta.Regras
                     }
             }
 
+            // Multifamiliar com quadro do plugin: conferência estruturada (QUA-2), sem citar artigo nem comparar unidades com o desenho
+            if (ehMulti)
+            {
+                var resultadosMulti = new List<AchadoProjetoLegal>();
+                var pctPcd = cfgQ.PercentualUnidadesPcdMin > 0 ? cfgQ.PercentualUnidadesPcdMin : 3;
+                var fontePcd = !string.IsNullOrWhiteSpace(cfgQ.FonteUnidadesPcdMin) ? cfgQ.FonteUnidadesPcdMin : "critério do escritório";
+                var vagPlantas = ContarVagasPlantasVag1(folhas, config);
+
+                var baseQua2 = new List<string>
+                {
+                    $"tipo:{dados.TipoProjeto}",
+                    $"salvo:u={dados.UnidadesPrivativas}|upcd={dados.UnidadesPcd}|v={dados.Vagas}|vpcd={dados.VagasPcd}|pct={pctPcd}",
+                    $"vag1:txt={vagPlantas.TotalVagasTexto}|fam={vagPlantas.TotalFamiliasVaga}|nl={vagPlantas.AlgumGrupoNaoLido}"
+                };
+                foreach (var l in linhas)
+                    baseQua2.Add($"linha:{l.Chave}|{l.Nome}|{l.Valor}");
+
+                string LerValorChave(string chave) =>
+                    linhas.FirstOrDefault(l => string.Equals(l.Chave, chave, StringComparison.OrdinalIgnoreCase))?.Valor?.Trim();
+
+                var regraQua2 = new RegraProjetoLegal
+                {
+                    Id = regra.Id,
+                    Titulo = "Quadro: unidades e vagas",
+                    Prioridade = regra.Prioridade,
+                    Tipos = regra.Tipos,
+                    Modo = "A",
+                    Artigo = ""
+                };
+
+                if (!dados.UnidadesPrivativas.HasValue && !dados.Vagas.HasValue)
+                {
+                    var locaisOutros = new List<LocalAchado>();
+                    var possOutro = new List<string>();
+                    var termosUnidPrivM = cfgQ.TermosUnidadesPrivativas?.Count > 0 ? cfgQ.TermosUnidadesPrivativas : new List<string> { "unidade privativa", "unidades privativas", "apartamento", "economia", "uh" };
+                    var termosUnidPcdM = cfgQ.TermosUnidadesPcd?.Count > 0 ? cfgQ.TermosUnidadesPcd : new List<string> { "unidade pcd", "unidades pcd", "apartamento pcd", "uh pcd" };
+                    var termosVagasM = cfgQ.TermosVagasQuadro?.Count > 0 ? cfgQ.TermosVagasQuadro : new List<string> { "vaga", "estacionamento", "box" };
+
+                    void ProcurarOutro(string rotulo, Func<string, bool> casou)
+                    {
+                        var ach = textosOutrosPl.Where(x => casou(x.Item.Texto)).ToList();
+                        if (ach.Count == 0) return;
+                        possOutro.Add($"{rotulo} ({ach.Count} texto(s))");
+                        foreach (var x in ach)
+                        {
+                            locaisOutros.Add(Loc(x.Folha, x.Vista, x.Item.ElementoId, x.Item.PosicaoMm, x.VistaId, InventarioFolhas.ResumirTexto(x.Item.Texto, 40)));
+                            baseQua2.Add($"outro:{rotulo}|{x.Folha}|{x.VistaId}|{x.Item.ElementoId}|{InventarioFolhas.ResumirTexto(x.Item.Texto, 0)}");
+                        }
+                    }
+
+                    ProcurarOutro("unidades privativas", t => ContemTermoPalavraInteira(t, termosUnidPrivM, config));
+                    ProcurarOutro("unidades PcD", t => ContemTermoPalavraInteira(t, termosUnidPcdM, config));
+                    ProcurarOutro("vagas", t => TextoIndicaVaga(t, termosVagasM, config));
+
+                    var blocoPoss = possOutro.Count > 0 ? $" Possível, em outro texto: {string.Join("; ", possOutro)}." : "";
+                    var msgVazio = $"Campos de unidades e vagas não preenchidos. Preencha na janela do Projeto legal e rode \"Atualizar quadro\" para incluir no quadro de áreas.{blocoPoss}";
+                    baseQua2.Add("estado:sem_campos");
+                    resultadosMulti.Add(CriarAchado(regraQua2, SituacaoAchado.ConferirAMao, msgVazio, "campos não preenchidos", locaisOutros, baseAssinatura: baseQua2));
+                }
+                else
+                {
+                    var divergencias = new List<string>();
+                    void ConferirLinha(string rotulo, string chave, string esperado)
+                    {
+                        var atual = LerValorChave(chave);
+                        if (atual == null)
+                            divergencias.Add($"{rotulo}: salvo {esperado}, ausente no quadro");
+                        else if (!ValoresQuadroInteiroOuTracoIguais(atual, esperado))
+                            divergencias.Add($"{rotulo}: salvo {esperado}, no quadro {atual}");
+                    }
+
+                    if (dados.UnidadesPrivativas.HasValue)
+                    {
+                        var pcdMin = QuadroAreas.CalcularUnidadesPcdMinimo(dados.UnidadesPrivativas.Value, pctPcd);
+                        ConferirLinha("Unidades privativas", "unidades.privativas", dados.UnidadesPrivativas.Value.ToString(CultureInfo.InvariantCulture));
+                        ConferirLinha("Unidades PcD mínimo", "unidades.pcd.min", pcdMin.ToString(CultureInfo.InvariantCulture));
+                        ConferirLinha("Unidades PcD existente", "unidades.pcd.exist", dados.UnidadesPcd.HasValue ? dados.UnidadesPcd.Value.ToString(CultureInfo.InvariantCulture) : "—");
+                    }
+
+                    if (dados.Vagas.HasValue)
+                    {
+                        ConferirLinha("Vagas", "vagas.total", dados.Vagas.Value.ToString(CultureInfo.InvariantCulture));
+                        ConferirLinha("Vagas PcD", "vagas.pcd", dados.VagasPcd.HasValue ? dados.VagasPcd.Value.ToString(CultureInfo.InvariantCulture) : "—");
+                    }
+
+                    if (divergencias.Count > 0)
+                    {
+                        baseQua2.AddRange(divergencias.Select(d => "div:" + d));
+                        var msgCorr = $"Quadro de áreas diferente dos dados salvos: {string.Join("; ", divergencias)}. Rode \"Atualizar quadro\" para atualizar o quadro.";
+                        resultadosMulti.Add(CriarAchado(regraQua2, SituacaoAchado.Corrigir, msgCorr, string.Join("; ", divergencias), baseAssinatura: baseQua2));
+                    }
+                    else
+                    {
+                        var pendencias = new List<string>();
+
+                        if (!dados.UnidadesPrivativas.HasValue)
+                            pendencias.Add("preencha \"Unidades privativas\" e \"Unidades PcD\" na janela do Projeto legal e rode \"Atualizar quadro\"");
+                        else
+                        {
+                            var pcdMin = QuadroAreas.CalcularUnidadesPcdMinimo(dados.UnidadesPrivativas.Value, pctPcd);
+                            if (!dados.UnidadesPcd.HasValue)
+                                pendencias.Add($"\"Unidades PcD\" não preenchido (mínimo de {pcdMin} para {dados.UnidadesPrivativas.Value} privativas — {pctPcd} % arredondado para cima, {fontePcd}; confirme a regra com a prefeitura e atualize o quadro)");
+                            else if (dados.UnidadesPcd.Value < pcdMin)
+                                pendencias.Add($"unidades PcD abaixo do mínimo: {dados.UnidadesPcd.Value} existente(s) para {dados.UnidadesPrivativas.Value} privativas (mínimo de {pcdMin}, correspondente a {pctPcd} % arredondado para cima — {fontePcd}; confirme a regra com a prefeitura)");
+                        }
+
+                        if (!dados.Vagas.HasValue)
+                            pendencias.Add("preencha \"Vagas\" (e \"Vagas PcD\", se houver) na janela do Projeto legal e rode \"Atualizar quadro\"");
+                        else
+                        {
+                            if (vagPlantas.TotalVagasTexto > 0 && vagPlantas.TotalVagasTexto != dados.Vagas.Value)
+                                pendencias.Add($"vagas no quadro ({dados.Vagas.Value}) diferem das contadas nas plantas pelo VAG-1 ({vagPlantas.TotalVagasTexto} em textos)");
+                            if (vagPlantas.TotalFamiliasVaga > 0 && vagPlantas.TotalFamiliasVaga != dados.Vagas.Value)
+                                pendencias.Add($"vagas no quadro ({dados.Vagas.Value}) diferem das contadas nas plantas pelo VAG-1 ({vagPlantas.TotalFamiliasVaga} família(s) de vaga)");
+                        }
+
+                        var partesValores = new List<string>();
+                        if (dados.UnidadesPrivativas.HasValue)
+                        {
+                            var pcdMin = QuadroAreas.CalcularUnidadesPcdMinimo(dados.UnidadesPrivativas.Value, pctPcd);
+                            var pcdExistTxt = dados.UnidadesPcd.HasValue ? dados.UnidadesPcd.Value.ToString(CultureInfo.InvariantCulture) : "—";
+                            partesValores.Add($"{dados.UnidadesPrivativas.Value} unidades privativas (PcD mínimo {pcdMin}, existente {pcdExistTxt})");
+                        }
+                        if (dados.Vagas.HasValue)
+                        {
+                            var vagPcdTxt = dados.VagasPcd.HasValue ? dados.VagasPcd.Value.ToString(CultureInfo.InvariantCulture) : "—";
+                            partesValores.Add($"{dados.Vagas.Value} vagas (PcD: {vagPcdTxt})");
+                        }
+                        var resumoVal = string.Join("; ", partesValores);
+
+                        if (pendencias.Count > 0)
+                        {
+                            baseQua2.AddRange(pendencias.Select(p => "pend:" + p));
+                            var msgPend = CapitalizarPrimeiraLetra(string.Join("; ", pendencias)) + ".";
+                            resultadosMulti.Add(CriarAchado(regraQua2, SituacaoAchado.ConferirAMao, msgPend, resumoVal, baseAssinatura: baseQua2));
+                        }
+                        else
+                        {
+                            baseQua2.Add("ok:" + resumoVal);
+                            var notaVag = (vagPlantas.TotalVagasTexto > 0 || vagPlantas.TotalFamiliasVaga > 0)
+                                ? $" Contagem de vagas nas plantas (VAG-1) coerente ({dados.Vagas.Value})."
+                                : "";
+                            var msgOk = $"Quadro coerente com os dados salvos: {resumoVal}.{notaVag}";
+                            resultadosMulti.Add(CriarAchado(regraQua2, SituacaoAchado.Ok, msgOk, resumoVal, baseAssinatura: baseQua2));
+                        }
+                    }
+                }
+
+                if (temReforma)
+                {
+                    var regraQua4 = new RegraProjetoLegal
+                    {
+                        Id = "QUA-4",
+                        Titulo = "Quadro: reforma",
+                        Prioridade = regra.Prioridade,
+                        Tipos = regra.Tipos,
+                        Modo = "P",
+                        Artigo = "parecer"
+                    };
+                    var itensRef = new (string Rotulo, List<string> Termos, string[] Padrao)[]
+                    {
+                        ("existente com Habite-se", cfgQ.TermosHabitese, new[] { "existente", "habite-se", "habite se" }),
+                        ("a regularizar", cfgQ.TermosRegularizar, new[] { "a regularizar", "regularizar" }),
+                        ("a demolir", cfgQ.TermosDemolir, new[] { "a demolir", "demolir" }),
+                        ("a construir", cfgQ.TermosConstruir, new[] { "a construir", "construir", "ampliacao" })
+                    };
+                    var refAchados = new List<string>();
+                    var refFaltam = new List<string>();
+                    foreach (var it in itensRef)
+                    {
+                        if (QuadroContem(it.Termos, it.Padrao)) refAchados.Add(it.Rotulo);
+                        else refFaltam.Add(it.Rotulo);
+                    }
+                    var encRef = new List<string> { "indicação de reforma/regularização/demolição no projeto (QUA-4)" };
+                    if (refAchados.Count > 0) encRef.Add($"no quadro: {string.Join(", ", refAchados)} (QUA-4)");
+                    var faltaRef = refFaltam.Count > 0
+                        ? $" Falta: conferir no quadro de reforma: {string.Join(", ", refFaltam)} e total coerente (QUA-4)."
+                        : " Conferir à mão os totais de reforma no quadro.";
+                    var baseRef = new List<string>(baseAssinatura);
+                    baseRef.AddRange(encRef.Select(x => "enc:" + x));
+                    baseRef.AddRange(refFaltam.Select(x => "falta:" + x));
+                    resultadosMulti.Add(CriarAchado(regraQua4, SituacaoAchado.ConferirAMao,
+                        $"Encontrado: {string.Join("; ", encRef)}.{faltaRef}",
+                        string.Join(", ", encRef.Take(2)),
+                        locaisReforma,
+                        baseAssinatura: baseRef));
+                }
+
+                return resultadosMulti;
+            }
+
+            // Comercial (QUA-3) e Casa com reforma (QUA-4) continuam como estão
+            var locais = new List<LocalAchado>(locaisReforma);
+            var encontrados = new List<string>();
+            var possiveisOutroTexto = new List<string>();
+            var faltam = new List<string>();
+            var faltouAlgoUnidadesOuVagasNoQuadro = false;
+
+            var termosUnidCom = cfgQ.TermosUnidadesComerciais?.Count > 0 ? cfgQ.TermosUnidadesComerciais : new List<string> { "unidade comercial", "unidades comerciais", "sala comercial", "loja", "area privativa" };
+            var termosVagasQ = cfgQ.TermosVagasQuadro?.Count > 0 ? cfgQ.TermosVagasQuadro : new List<string> { "vaga", "estacionamento", "box" };
+
             bool ProcurarEmOutrosTextos(string rotulo, Func<string, bool> casou)
             {
                 var achadosTxt = textosOutrosPl.Where(x => casou(x.Item.Texto)).ToList();
@@ -5071,36 +5333,6 @@ namespace Prancheta.Regras
                     baseAssinatura.Add($"outro:{rotulo}|{x.Folha}|{x.VistaId}|{x.Item.ElementoId}|{InventarioFolhas.ResumirTexto(x.Item.Texto, 0)}");
                 }
                 return true;
-            }
-
-            if (ehMulti)
-            {
-                if (QuadroContem(cfgQ.TermosUnidadesPrivativas, "unidade privativa", "unidades privativas", "apartamento", "economia", "uh"))
-                    encontrados.Add("unidades privativas no quadro (QUA-2)");
-                else
-                {
-                    faltouAlgoUnidadesOuVagasNoQuadro = true;
-                    ProcurarEmOutrosTextos("unidades privativas", t => ContemTermoPalavraInteira(t, termosUnidPriv, config));
-                    faltam.Add("unidades privativas no quadro (CO 34; QUA-2)");
-                }
-
-                if (QuadroContem(cfgQ.TermosUnidadesPcd, "unidade pcd", "unidades pcd", "apartamento pcd", "uh pcd"))
-                    encontrados.Add("unidades PcD no quadro (QUA-2)");
-                else
-                {
-                    faltouAlgoUnidadesOuVagasNoQuadro = true;
-                    ProcurarEmOutrosTextos("unidades PcD", t => ContemTermoPalavraInteira(t, termosUnidPcd, config));
-                    faltam.Add("unidades PcD no quadro (CO 34; QUA-2)");
-                }
-
-                if (QuadroContem(cfgQ.TermosVagasQuadro, "vaga", "estacionamento", "box"))
-                    encontrados.Add("vagas no quadro (QUA-2)");
-                else
-                {
-                    faltouAlgoUnidadesOuVagasNoQuadro = true;
-                    ProcurarEmOutrosTextos("vagas", t => TextoIndicaVaga(t, termosVagasQ, config));
-                    faltam.Add("vagas no quadro (CO 34; QUA-2)");
-                }
             }
 
             if (ehCom)

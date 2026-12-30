@@ -4853,7 +4853,7 @@ var fBoxVaga = new List<FolhaLida>
 var achBoxVaga = AnaliseProjetoLegal.Executar(fBoxVaga, dadosMulti1B, pelotas, cfgPl).Achados.Single(a => a.RegraId == "VAG-1");
 var dadosQuadroBox = new DadosProjetoLegal
 {
-    TipoProjeto = TipoProjetoLegal.Multifamiliar, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026",
+    TipoProjeto = TipoProjetoLegal.Comercial, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026",
     Quadro = new QuadroLido { FoiLido = true, Presente = true, EhDoPlugin = true, Linhas = new List<LinhaQuadroLida> { new LinhaQuadroLida { Chave = "vagas", Nome = "Box", Valor = "10" } } }
 };
 var achQuadroBox = AnaliseProjetoLegal.Executar(fBoxBanheiro, dadosQuadroBox, pelotas, cfgPl).Achados.Single(a => a.RegraId == "QUA-2");
@@ -5051,7 +5051,7 @@ Certo("8 (REC-1 >= 3,00 m + assinatura): fundos 3,20 m atende aos dois e mudanç
     && !resRecMudou8.Achados.Single(a => a.RegraId == "REC-1").EstaConferidoManualmente
     && resRecMudou8.Achados.Single(a => a.RegraId == "REC-1").MudouDesdeConferencia);
 
-// 9. QUA-2/QUA-3 com quadro do plugin: explica ausência de linhas de unidades/vagas e procura em outros textos das folhas PL- ("Possível, em outro texto" com link)
+// 9. QUA-2/QUA-3 com quadro do plugin: Comercial mantém aviso de quadro sem linhas + "Possível, em outro texto"; Multifamiliar sem campos preenchidos pede para preencher e atualizar o quadro
 var fOutrosTextosQuadro = new List<FolhaLida>
 {
     new FolhaLida
@@ -5059,7 +5059,8 @@ var fOutrosTextosQuadro = new List<FolhaLida>
         Numero = "PL-001", Nome = "Situação",
         TextosNaFolha = GrupoLido<TextoLido>.ComItens(
             new TextoLido { ElementoId = "to1", Texto = "Total: 8 apartamentos e 1 unidade PcD" },
-            new TextoLido { ElementoId = "to2", Texto = "Estacionamento: 10 vagas" })
+            new TextoLido { ElementoId = "to2", Texto = "Estacionamento: 10 vagas" },
+            new TextoLido { ElementoId = "to3", Texto = "4 lojas comerciais" })
     }
 };
 var dadosMultiQuadroPlugin = new DadosProjetoLegal
@@ -5072,12 +5073,25 @@ var dadosMultiQuadroPlugin = new DadosProjetoLegal
     }
 };
 var achQua2Outro = AnaliseProjetoLegal.Executar(fOutrosTextosQuadro, dadosMultiQuadroPlugin, pelotas, cfgPl).Achados.Single(a => a.RegraId == "QUA-2");
-Certo("9 (QUA-2 com quadro do plugin): explica que o quadro atual não tem linhas de unidades/vagas e mostra 'Possível, em outro texto' com links",
+Certo("9 (QUA-2 Multifamiliar sem campos preenchidos): pede para preencher e atualizar o quadro e mostra 'Possível, em outro texto' com links",
     achQua2Outro.Situacao == SituacaoAchado.ConferirAMao
-    && achQua2Outro.Mensagem.Contains("O quadro de áreas atual do plugin ainda não tem linhas de unidades e vagas.")
+    && achQua2Outro.Mensagem.Contains("Preencha na janela do Projeto legal")
+    && achQua2Outro.Mensagem.Contains("Atualizar quadro")
     && achQua2Outro.Mensagem.Contains("Possível, em outro texto:")
     && achQua2Outro.Locais.Any(l => l.ElementoId == "to1")
     && achQua2Outro.Locais.Any(l => l.ElementoId == "to2"));
+
+var dadosComQuadroPlugin = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Comercial, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026",
+    Quadro = dadosMultiQuadroPlugin.Quadro
+};
+var achQua3Outro = AnaliseProjetoLegal.Executar(fOutrosTextosQuadro, dadosComQuadroPlugin, pelotas, cfgPl).Achados.Single(a => a.RegraId == "QUA-2");
+Certo("9 (QUA-3 Comercial com quadro do plugin): continua igual, explicando que o quadro atual não tem linhas e mostrando 'Possível, em outro texto'",
+    achQua3Outro.Situacao == SituacaoAchado.ConferirAMao
+    && achQua3Outro.Mensagem.Contains("O quadro de áreas atual do plugin ainda não tem linhas de unidades e vagas.")
+    && achQua3Outro.Mensagem.Contains("Possível, em outro texto:")
+    && achQua3Outro.Locais.Any(l => l.ElementoId == "to3"));
 
 // Assinatura em 9 (QUA-2): mudar texto em outra folha invalida assinatura
 var regsQua2 = AnaliseProjetoLegal.MarcarConferenciaManual(null, achQua2Outro, TipoConferenciaManual.JaConferido, "ok", "30/12/2026");
@@ -5096,6 +5110,277 @@ AnaliseProjetoLegal.AplicarConferenciasManuais(resQua2Mudou, regsQua2);
 Certo("9 (Assinatura QUA-2): mudar outro texto com unidades/vagas faz cartão conferido voltar",
     !resQua2Mudou.Achados.Single(a => a.RegraId == "QUA-2").EstaConferidoManualmente
     && resQua2Mudou.Achados.Single(a => a.RegraId == "QUA-2").MudouDesdeConferencia);
+
+// --- Unidades, unidades PcD e vagas no quadro de áreas (somente Multifamiliar) ---
+
+// 1. Arredondamento PcD mínimo (3 % arredondado para cima, sem ponto flutuante) + JSON da cidade
+Certo("Quadro Multifamiliar (PcD mínimo 3 %): 1->1, 33->1, 34->2, 100->3, 101->4 e 0->0 sem erro de ponto flutuante",
+    QuadroAreas.CalcularUnidadesPcdMinimo(0, 3) == 0
+    && QuadroAreas.CalcularUnidadesPcdMinimo(1, 3) == 1
+    && QuadroAreas.CalcularUnidadesPcdMinimo(33, 3) == 1
+    && QuadroAreas.CalcularUnidadesPcdMinimo(34, 3) == 2
+    && QuadroAreas.CalcularUnidadesPcdMinimo(100, 3) == 3
+    && QuadroAreas.CalcularUnidadesPcdMinimo(101, 3) == 4);
+
+Certo("JSON pelotas.projeto-legal.json: percentual 3 %, fonte 'critério do escritório', conferidoNaLei=false e QUA-2 sem artigo",
+    cfgPl.QuadroUnidades.PercentualUnidadesPcdMin == 3
+    && cfgPl.QuadroUnidades.FonteUnidadesPcdMin == "critério do escritório"
+    && !cfgPl.QuadroUnidades.ConferidoNaLei
+    && !cfgPl.Regras.Single(r => r.Id == "QUA-2").Artigo.Contains("CO 34"));
+
+// 2. Validação dos campos inteiros opcionais na janela
+var valOk = ResultadoValidacaoProgramaMultifamiliar.Validar("40", "2", "45", "");
+var valZero = ResultadoValidacaoProgramaMultifamiliar.Validar("10", "0", "0", "0");
+var valNeg = ResultadoValidacaoProgramaMultifamiliar.Validar("-5", "", "-1", "");
+var valDec = ResultadoValidacaoProgramaMultifamiliar.Validar("12,5", "1.5", "10", "0,5");
+var valPcdMaior = ResultadoValidacaoProgramaMultifamiliar.Validar("10", "11", "8", "9");
+var valPcdSemTotal = ResultadoValidacaoProgramaMultifamiliar.Validar("", "1", "", "2");
+Certo("Validação campos Multifamiliar: aceita inteiros/vazios/zero e recusa negativo, decimal, PcD maior que total e PcD sem total",
+    valOk.Valido && valOk.UnidadesPrivativas == 40 && valOk.UnidadesPcd == 2 && valOk.Vagas == 45 && !valOk.VagasPcd.HasValue
+    && valZero.Valido && valZero.UnidadesPcd == 0 && valZero.Vagas == 0 && valZero.VagasPcd == 0
+    && !valNeg.Valido && !string.IsNullOrEmpty(valNeg.ErroUnidadesPrivativas) && !string.IsNullOrEmpty(valNeg.ErroVagas)
+    && !valDec.Valido && !string.IsNullOrEmpty(valDec.ErroUnidadesPrivativas) && !string.IsNullOrEmpty(valDec.ErroUnidadesPcd) && !string.IsNullOrEmpty(valDec.ErroVagasPcd)
+    && !valPcdMaior.Valido && !string.IsNullOrEmpty(valPcdMaior.ErroUnidadesPcd) && !string.IsNullOrEmpty(valPcdMaior.ErroVagasPcd)
+    && !valPcdSemTotal.Valido && !string.IsNullOrEmpty(valPcdSemTotal.ErroUnidadesPcd) && !string.IsNullOrEmpty(valPcdSemTotal.ErroVagasPcd));
+
+// 3. Dados antigos salvos (JSON sem os 4 campos novos) continuam abrindo normalmente
+var jsonLegadoForm = "{\"TipoProjeto\":1,\"Proprietarios\":\"Fulano Ficticio\",\"Endereco\":\"Rua das Flores\",\"NumeroEndereco\":\"100\"}";
+var formLegado = System.Text.Json.JsonSerializer.Deserialize<DadosFormularioProjetoLegal>(jsonLegadoForm);
+var formComPrograma = new DadosFormularioProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Multifamiliar,
+    Proprietarios = "Fulano Ficticio",
+    Endereco = "Rua das Flores",
+    NumeroEndereco = "100",
+    UnidadesPrivativas = "40",
+    UnidadesPcd = "2",
+    Vagas = "45",
+    VagasPcd = "2"
+};
+Certo("Compatibilidade com dados antigos: JSON sem campos de unidades/vagas abre com strings vazias e detecta alteração",
+    formLegado != null
+    && formLegado.TipoProjeto == TipoProjetoLegal.Multifamiliar
+    && formLegado.UnidadesPrivativas == ""
+    && formLegado.UnidadesPcd == ""
+    && formLegado.Vagas == ""
+    && formLegado.VagasPcd == ""
+    && formComPrograma.TemAlteracaoEmRelacaoA(formLegado)
+    && formComPrograma.TemAlteracaoProgramaEmRelacaoA(formLegado));
+
+// 4. Quadro sem dados Multifamiliar (e EV / Casa / Comercial) fica idêntico ao atual
+var tabBaseSemProg = QuadroAreas.Montar(medEdificio, entQuadro, limQuadro);
+var tabCasaComProg = QuadroAreas.Montar(medEdificio, entQuadro, limQuadro, programa: new DadosProgramaQuadro
+{
+    EhMultifamiliar = false,
+    UnidadesPrivativas = 40,
+    UnidadesPcd = 2,
+    Vagas = 45,
+    VagasPcd = 2
+});
+var tabMultiVazio = QuadroAreas.Montar(medEdificio, entQuadro, limQuadro, programa: new DadosProgramaQuadro
+{
+    EhMultifamiliar = true
+});
+Certo("Quadro sem dados ou não-Multifamiliar fica idêntico ao atual (inclusive EV)",
+    tabBaseSemProg.Grupos.Select(g => g.Chave).SequenceEqual(tabCasaComProg.Grupos.Select(g => g.Chave))
+    && tabBaseSemProg.TodasLinhas.Select(l => (l.Chave, l.Linha, l.Valor)).SequenceEqual(tabCasaComProg.TodasLinhas.Select(l => (l.Chave, l.Linha, l.Valor)))
+    && tabBaseSemProg.TodasLinhas.Select(l => (l.Chave, l.Linha, l.Valor)).SequenceEqual(tabMultiVazio.TodasLinhas.Select(l => (l.Chave, l.Linha, l.Valor)))
+    && tabBaseSemProg.Grupos.Last().Chave == "grupo.uso");
+
+// 5. Quadro Multifamiliar: grupos Unidades e Vagas após Uso do solo, PcD vazio como "—", grupo omitido se total vazio, sem artigo
+var tabMultiCompleto = QuadroAreas.Montar(medEdificio, entQuadro, limQuadro, programa: new DadosProgramaQuadro
+{
+    EhMultifamiliar = true,
+    UnidadesPrivativas = 34,
+    UnidadesPcd = null,
+    Vagas = 40,
+    VagasPcd = null,
+    PercentualUnidadesPcdMin = 3
+});
+var linMultiC = tabMultiCompleto.TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("Quadro Multifamiliar: grupos Unidades e Vagas entram após Uso do solo, PcD vazio vira '—' (nunca '0') e sem artigo",
+    tabMultiCompleto.Grupos.Skip(tabMultiCompleto.Grupos.Count - 3).Select(g => g.Nome).SequenceEqual(new[] { "Uso do solo", "Unidades", "Vagas" })
+    && linMultiC["unidades.privativas"].Linha == "Privativas" && linMultiC["unidades.privativas"].Valor == "34"
+    && linMultiC["unidades.pcd.min"].Linha == "PcD mínimo" && linMultiC["unidades.pcd.min"].Valor == "2"
+    && linMultiC["unidades.pcd.exist"].Linha == "PcD existente" && linMultiC["unidades.pcd.exist"].Valor == "—" && linMultiC["unidades.pcd.exist"].NaoMedido
+    && linMultiC["vagas.total"].Linha == "Total" && linMultiC["vagas.total"].Valor == "40"
+    && linMultiC["vagas.pcd"].Linha == "PcD" && linMultiC["vagas.pcd"].Valor == "—" && linMultiC["vagas.pcd"].NaoMedido
+    && !tabMultiCompleto.TodasLinhas.Any(l => l.Valor.Contains("CO ") || l.Valor.Contains("art.")));
+
+var tabSoUnidades = QuadroAreas.Montar(medEdificio, entQuadro, limQuadro, programa: new DadosProgramaQuadro
+{
+    EhMultifamiliar = true,
+    UnidadesPrivativas = 33,
+    UnidadesPcd = 0,
+    Vagas = null,
+    VagasPcd = null
+});
+Certo("Quadro Multifamiliar: só desenha grupo com total preenchido e respeita PcD=0 quando digitado explicitamente",
+    tabSoUnidades.Grupos.Any(g => g.Chave == "grupo.unidades")
+    && !tabSoUnidades.Grupos.Any(g => g.Chave == "grupo.vagas")
+    && tabSoUnidades.TodasLinhas.Single(l => l.Chave == "unidades.pcd.min").Valor == "1"
+    && tabSoUnidades.TodasLinhas.Single(l => l.Chave == "unidades.pcd.exist").Valor == "0");
+
+// 6. Valores editados à mão mantidos ao adicionar os novos grupos no quadro existente
+var tabMultiComManuais = QuadroAreas.Montar(
+    medEdificio,
+    entSemMicro,
+    limQuadro,
+    nomesPersonalizados: new Dictionary<string, string> { ["unidades.privativas"] = "Apartamentos" },
+    valoresManuais: new Dictionary<string, string>
+    {
+        ["terreno.microrregiao"] = "ZZ.9.9",
+        ["vagas.pcd"] = "1 (manual)"
+    },
+    programa: new DadosProgramaQuadro
+    {
+        EhMultifamiliar = true,
+        UnidadesPrivativas = 34,
+        UnidadesPcd = 2,
+        Vagas = 40,
+        VagasPcd = null
+    }).TodasLinhas.ToDictionary(l => l.Chave, l => l);
+Certo("Atualizar quadro com Unidades/Vagas mantém nomes personalizados e valores editados à mão em itens '—'",
+    tabMultiComManuais["terreno.microrregiao"].Valor == "ZZ.9.9"
+    && tabMultiComManuais["unidades.privativas"].Linha == "Apartamentos"
+    && tabMultiComManuais["vagas.pcd"].Valor == "1 (manual)" && tabMultiComManuais["vagas.pcd"].NaoMedido);
+
+// 7. Análise QUA-2 com quadro do plugin (5 estados + sem comparar unidades com desenho + assinatura)
+List<LinhaQuadroLida> LinhasQuadroMulti(string uPriv, string uPcdMin, string uPcdExist, string vTot, string vPcd)
+{
+    var l = new List<LinhaQuadroLida> { new LinhaQuadroLida { Chave = "areas.total", Nome = "Total", Valor = "1.200,00 m²" } };
+    if (uPriv != null) l.Add(new LinhaQuadroLida { Chave = "unidades.privativas", Nome = "Unidades — Privativas", Valor = uPriv });
+    if (uPcdMin != null) l.Add(new LinhaQuadroLida { Chave = "unidades.pcd.min", Nome = "Unidades — PcD mínimo", Valor = uPcdMin });
+    if (uPcdExist != null) l.Add(new LinhaQuadroLida { Chave = "unidades.pcd.exist", Nome = "Unidades — PcD existente", Valor = uPcdExist });
+    if (vTot != null) l.Add(new LinhaQuadroLida { Chave = "vagas.total", Nome = "Vagas — Total", Valor = vTot });
+    if (vPcd != null) l.Add(new LinhaQuadroLida { Chave = "vagas.pcd", Nome = "Vagas — PcD", Valor = vPcd });
+    return l;
+}
+
+var fMultiPlantas10Vagas = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-002", Nome = "Plantas",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vTerreoQ2", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Textos = GrupoLido<TextoLido>.ComItens(
+                    Enumerable.Range(1, 10).Select(i => new TextoLido { ElementoId = $"vg{i}", Texto = $"Vaga {i:00} / 5,00x2,50" }).ToArray())
+            },
+            new VistaLida
+            {
+                VistaId = "vTipoQ2", Nome = "Pavimento tipo", Tipo = TipoVistaLegal.Planta,
+                // Só 4 apartamentos desenhados no pavimento tipo (prédio tem 34 unidades no total): QUA-2 NÃO deve comparar unidades com desenho!
+                Ambientes = GrupoLido<AmbienteLido>.ComItens(
+                    new AmbienteLido { ElementoId = "ap1", Nome = "Apartamento 101", AreaM2 = 55 },
+                    new AmbienteLido { ElementoId = "ap2", Nome = "Apartamento 102", AreaM2 = 55 },
+                    new AmbienteLido { ElementoId = "ap3", Nome = "Apartamento 103", AreaM2 = 55 },
+                    new AmbienteLido { ElementoId = "ap4", Nome = "Apartamento 104", AreaM2 = 55 })
+            })
+    }
+};
+
+// 7a. Tudo coerente -> OK (mostrando valores e sem comparar unidades com o desenho)
+var dadosQua2Ok = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Multifamiliar,
+    DataHoje = dadosOk.DataHoje,
+    DataEmissaoProjeto = "15/12/2026",
+    UnidadesPrivativas = 34,
+    UnidadesPcd = 2,
+    Vagas = 10,
+    VagasPcd = 1,
+    Quadro = new QuadroLido { FoiLido = true, Presente = true, EhDoPlugin = true, Linhas = LinhasQuadroMulti("34", "2", "2", "10", "1") }
+};
+var achQua2Ok = AnaliseProjetoLegal.Executar(fMultiPlantas10Vagas, dadosQua2Ok, pelotas, cfgPl).Achados.Single(a => a.RegraId == "QUA-2");
+Certo("QUA-2 (tudo coerente): dá OK mostrando valores, sem comparar unidades com desenho e sem citar artigo",
+    achQua2Ok.Situacao == SituacaoAchado.Ok
+    && achQua2Ok.Mensagem.Contains("34 unidades privativas")
+    && achQua2Ok.Mensagem.Contains("10 vagas")
+    && !achQua2Ok.Mensagem.Contains("CO 34")
+    && !achQua2Ok.Artigo.Contains("CO 34"));
+
+// 7b. Quadro diferente dos dados salvos -> Corrigir com os dois valores e pedido de atualizar o quadro
+var dadosQua2DiffQuadro = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Multifamiliar,
+    DataHoje = dadosOk.DataHoje,
+    DataEmissaoProjeto = "15/12/2026",
+    UnidadesPrivativas = 34,
+    UnidadesPcd = 2,
+    Vagas = 10,
+    VagasPcd = 1,
+    Quadro = new QuadroLido { FoiLido = true, Presente = true, EhDoPlugin = true, Linhas = LinhasQuadroMulti("30", "1", "2", "10", "1") }
+};
+var achQua2Diff = AnaliseProjetoLegal.Executar(fMultiPlantas10Vagas, dadosQua2DiffQuadro, pelotas, cfgPl).Achados.Single(a => a.RegraId == "QUA-2");
+Certo("QUA-2 (quadro diferente dos dados salvos): dá Corrigir com os dois valores e pede para atualizar o quadro",
+    achQua2Diff.Situacao == SituacaoAchado.Corrigir
+    && achQua2Diff.Mensagem.Contains("34")
+    && achQua2Diff.Mensagem.Contains("30")
+    && achQua2Diff.Mensagem.Contains("Atualizar quadro"));
+
+// 7c. Unidades PcD abaixo do mínimo -> Conferir à mão, critério do escritório, confirmar com prefeitura, sem artigo
+var dadosQua2PcdBaixo = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Multifamiliar,
+    DataHoje = dadosOk.DataHoje,
+    DataEmissaoProjeto = "15/12/2026",
+    UnidadesPrivativas = 34,
+    UnidadesPcd = 1,
+    Vagas = 10,
+    VagasPcd = 1,
+    Quadro = new QuadroLido { FoiLido = true, Presente = true, EhDoPlugin = true, Linhas = LinhasQuadroMulti("34", "2", "1", "10", "1") }
+};
+var achQua2PcdBaixo = AnaliseProjetoLegal.Executar(fMultiPlantas10Vagas, dadosQua2PcdBaixo, pelotas, cfgPl).Achados.Single(a => a.RegraId == "QUA-2");
+Certo("QUA-2 (Unidades PcD abaixo do mínimo): Conferir à mão citando critério do escritório e prefeitura, sem artigo",
+    achQua2PcdBaixo.Situacao == SituacaoAchado.ConferirAMao
+    && achQua2PcdBaixo.Mensagem.Contains("critério do escritório")
+    && achQua2PcdBaixo.Mensagem.Contains("prefeitura")
+    && !achQua2PcdBaixo.Mensagem.Contains("CO 34")
+    && !achQua2PcdBaixo.Mensagem.Contains("art."));
+
+// 7d. Vagas diferentes das contadas nas plantas (VAG-1) -> Conferir à mão com os dois números
+var dadosQua2VagasDiff = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Multifamiliar,
+    DataHoje = dadosOk.DataHoje,
+    DataEmissaoProjeto = "15/12/2026",
+    UnidadesPrivativas = 34,
+    UnidadesPcd = 2,
+    Vagas = 12,
+    VagasPcd = 1,
+    Quadro = new QuadroLido { FoiLido = true, Presente = true, EhDoPlugin = true, Linhas = LinhasQuadroMulti("34", "2", "2", "12", "1") }
+};
+var achQua2VagasDiff = AnaliseProjetoLegal.Executar(fMultiPlantas10Vagas, dadosQua2VagasDiff, pelotas, cfgPl).Achados.Single(a => a.RegraId == "QUA-2");
+Certo("QUA-2 (vagas diferentes das contadas nas plantas VAG-1): Conferir à mão com os dois números",
+    achQua2VagasDiff.Situacao == SituacaoAchado.ConferirAMao
+    && achQua2VagasDiff.Mensagem.Contains("12")
+    && achQua2VagasDiff.Mensagem.Contains("10")
+    && achQua2VagasDiff.Mensagem.Contains("VAG-1"));
+
+// 7e. Assinatura da conferência manual em QUA-2: estável sem mudança e invalida ao mudar valores salvos/quadro/plantas
+var regsQua2Pcd = AnaliseProjetoLegal.MarcarConferenciaManual(null, achQua2PcdBaixo, TipoConferenciaManual.JaConferido, "prefeitura aceitou 1", "30/12/2026");
+var resQua2Mesmo = AnaliseProjetoLegal.Executar(fMultiPlantas10Vagas, dadosQua2PcdBaixo, pelotas, cfgPl);
+AnaliseProjetoLegal.AplicarConferenciasManuais(resQua2Mesmo, regsQua2Pcd);
+var dadosQua2PcdMudou = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Multifamiliar,
+    DataHoje = dadosOk.DataHoje,
+    DataEmissaoProjeto = "15/12/2026",
+    UnidadesPrivativas = 35,
+    UnidadesPcd = 1,
+    Vagas = 10,
+    VagasPcd = 1,
+    Quadro = new QuadroLido { FoiLido = true, Presente = true, EhDoPlugin = true, Linhas = LinhasQuadroMulti("35", "2", "1", "10", "1") }
+};
+var resQua2PcdMudou = AnaliseProjetoLegal.Executar(fMultiPlantas10Vagas, dadosQua2PcdMudou, pelotas, cfgPl);
+AnaliseProjetoLegal.AplicarConferenciasManuais(resQua2PcdMudou, regsQua2Pcd);
+Certo("QUA-2 (assinatura): mantém conferido sem mudança e volta a pendente ao mudar unidades/quadro",
+    resQua2Mesmo.Achados.Single(a => a.RegraId == "QUA-2").EstaConferidoManualmente
+    && !resQua2PcdMudou.Achados.Single(a => a.RegraId == "QUA-2").EstaConferidoManualmente
+    && resQua2PcdMudou.Achados.Single(a => a.RegraId == "QUA-2").MudouDesdeConferencia);
 
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

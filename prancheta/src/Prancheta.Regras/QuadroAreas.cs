@@ -15,6 +15,16 @@ namespace Prancheta.Regras
         public bool IncluirBalancoMaximo { get; set; } = false;
     }
 
+    public class DadosProgramaQuadro
+    {
+        public bool EhMultifamiliar { get; set; }
+        public int? UnidadesPrivativas { get; set; }
+        public int? UnidadesPcd { get; set; }
+        public int? Vagas { get; set; }
+        public int? VagasPcd { get; set; }
+        public int PercentualUnidadesPcdMin { get; set; } = 3;
+    }
+
     public class LinhaQuadro
     {
         public string Chave { get; set; } = "";
@@ -47,6 +57,13 @@ namespace Prancheta.Regras
     {
         private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
+        /// <summary>Calcula o mínimo de unidades PcD (percentual arredondado para cima, sem erro de ponto flutuante).</summary>
+        public static int CalcularUnidadesPcdMinimo(int unidadesPrivativas, int percentual = 3)
+        {
+            if (unidadesPrivativas <= 0 || percentual <= 0) return 0;
+            return (int)(((long)unidadesPrivativas * percentual + 99L) / 100L);
+        }
+
         public static TabelaQuadro Montar(
             ResultadoMedicao medicao,
             Entrada entrada = null,
@@ -54,7 +71,8 @@ namespace Prancheta.Regras
             List<Ponto> loteMundo = null,
             IDictionary<string, string> nomesPersonalizados = null,
             IDictionary<string, string> valoresManuais = null,
-            OpcoesQuadro opcoes = null)
+            OpcoesQuadro opcoes = null,
+            DadosProgramaQuadro programa = null)
         {
             if (medicao == null) throw new ArgumentNullException(nameof(medicao));
             opcoes ??= new OpcoesQuadro();
@@ -343,6 +361,75 @@ namespace Prancheta.Regras
             // 10. Uso do solo
             var usoTexto = entrada != null ? Entrada.NomeUso(entrada.Uso) : "—";
             tabela.Grupos.Add(GrupoSimples("grupo.uso", "Uso do solo", "terreno.uso", usoTexto));
+
+            // 11 e 12. Unidades e Vagas (somente Multifamiliar e quando o total do grupo está preenchido)
+            if (programa != null && programa.EhMultifamiliar)
+            {
+                if (programa.UnidadesPrivativas.HasValue)
+                {
+                    var pctPcd = programa.PercentualUnidadesPcdMin > 0 ? programa.PercentualUnidadesPcdMin : 3;
+                    var pcdMin = CalcularUnidadesPcdMinimo(programa.UnidadesPrivativas.Value, pctPcd);
+                    var grupoUnidades = new GrupoQuadro
+                    {
+                        Chave = "grupo.unidades",
+                        Nome = NomeOuPadrao("grupo.unidades", "Unidades"),
+                        GrupoUnido = false
+                    };
+                    var lPriv = new LinhaQuadro
+                    {
+                        Chave = "unidades.privativas",
+                        Linha = NomeOuPadrao("unidades.privativas", "Privativas"),
+                        Valor = programa.UnidadesPrivativas.Value.ToString(CultureInfo.InvariantCulture)
+                    };
+                    var lPcdMin = new LinhaQuadro
+                    {
+                        Chave = "unidades.pcd.min",
+                        Linha = NomeOuPadrao("unidades.pcd.min", "PcD mínimo"),
+                        Valor = pcdMin.ToString(CultureInfo.InvariantCulture)
+                    };
+                    var lPcdExist = new LinhaQuadro
+                    {
+                        Chave = "unidades.pcd.exist",
+                        Linha = NomeOuPadrao("unidades.pcd.exist", "PcD existente"),
+                        Valor = programa.UnidadesPcd.HasValue
+                            ? programa.UnidadesPcd.Value.ToString(CultureInfo.InvariantCulture)
+                            : "—"
+                    };
+                    AplicarManual(lPcdExist);
+                    grupoUnidades.Linhas.Add(lPriv);
+                    grupoUnidades.Linhas.Add(lPcdMin);
+                    grupoUnidades.Linhas.Add(lPcdExist);
+                    tabela.Grupos.Add(grupoUnidades);
+                }
+
+                if (programa.Vagas.HasValue)
+                {
+                    var grupoVagas = new GrupoQuadro
+                    {
+                        Chave = "grupo.vagas",
+                        Nome = NomeOuPadrao("grupo.vagas", "Vagas"),
+                        GrupoUnido = false
+                    };
+                    var lVagTot = new LinhaQuadro
+                    {
+                        Chave = "vagas.total",
+                        Linha = NomeOuPadrao("vagas.total", "Total"),
+                        Valor = programa.Vagas.Value.ToString(CultureInfo.InvariantCulture)
+                    };
+                    var lVagPcd = new LinhaQuadro
+                    {
+                        Chave = "vagas.pcd",
+                        Linha = NomeOuPadrao("vagas.pcd", "PcD"),
+                        Valor = programa.VagasPcd.HasValue
+                            ? programa.VagasPcd.Value.ToString(CultureInfo.InvariantCulture)
+                            : "—"
+                    };
+                    AplicarManual(lVagPcd);
+                    grupoVagas.Linhas.Add(lVagTot);
+                    grupoVagas.Linhas.Add(lVagPcd);
+                    tabela.Grupos.Add(grupoVagas);
+                }
+            }
 
             return tabela;
         }

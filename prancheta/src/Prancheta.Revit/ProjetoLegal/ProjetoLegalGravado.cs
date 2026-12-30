@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Autodesk.Revit.DB;
@@ -176,10 +177,14 @@ namespace Prancheta.Revit
 
             var largPasseio = AnaliseProjetoLegal.ExtrairPrimeiroNumeroBr(s.LarguraPasseio);
             var distEsquina = AnaliseProjetoLegal.ExtrairPrimeiroNumeroBr(s.DistanciaEsquina);
+            var tipo = s.TipoProjeto ?? TipoProjetoLegal.Casa;
+            var valProg = tipo == TipoProjetoLegal.Multifamiliar
+                ? ResultadoValidacaoProgramaMultifamiliar.Validar(s.UnidadesPrivativas, s.UnidadesPcd, s.Vagas, s.VagasPcd)
+                : null;
 
             return new DadosProjetoLegal
             {
-                TipoProjeto = s.TipoProjeto ?? TipoProjetoLegal.Casa,
+                TipoProjeto = tipo,
                 DataImpressaNoSelo = s.DataImpressaNoSelo,
                 DataHoje = dataHoje.Date,
                 Proprietarios = (s.Proprietarios ?? "").Split(new[] { ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),
@@ -188,7 +193,53 @@ namespace Prancheta.Revit
                 NumeroEndereco = (s.NumeroEndereco ?? "").Trim(),
                 MedidasTerreno = medidas,
                 LarguraPasseioM = largPasseio.HasValue && largPasseio.Value > 0 ? largPasseio : null,
-                DistanciaEsquinaM = distEsquina.HasValue && distEsquina.Value > 0 ? distEsquina : null
+                DistanciaEsquinaM = distEsquina.HasValue && distEsquina.Value > 0 ? distEsquina : null,
+                UnidadesPrivativas = valProg != null && string.IsNullOrEmpty(valProg.ErroUnidadesPrivativas) ? valProg.UnidadesPrivativas : null,
+                UnidadesPcd = valProg != null && string.IsNullOrEmpty(valProg.ErroUnidadesPcd) ? valProg.UnidadesPcd : null,
+                Vagas = valProg != null && string.IsNullOrEmpty(valProg.ErroVagas) ? valProg.Vagas : null,
+                VagasPcd = valProg != null && string.IsNullOrEmpty(valProg.ErroVagasPcd) ? valProg.VagasPcd : null
+            };
+        }
+
+        /// <summary>Lê os dados de unidades e vagas salvos para montar o quadro de áreas (somente leitura, sem transação).</summary>
+        public static DadosProgramaQuadro ObterProgramaParaQuadro(Document doc)
+        {
+            var salvo = Ler(doc);
+            if (salvo == null || salvo.TipoProjeto != TipoProjetoLegal.Multifamiliar)
+                return null;
+
+            var val = ResultadoValidacaoProgramaMultifamiliar.Validar(
+                salvo.UnidadesPrivativas,
+                salvo.UnidadesPcd,
+                salvo.Vagas,
+                salvo.VagasPcd);
+
+            var unid = string.IsNullOrEmpty(val.ErroUnidadesPrivativas) ? val.UnidadesPrivativas : null;
+            var unidPcd = string.IsNullOrEmpty(val.ErroUnidadesPcd) ? val.UnidadesPcd : null;
+            var vag = string.IsNullOrEmpty(val.ErroVagas) ? val.Vagas : null;
+            var vagPcd = string.IsNullOrEmpty(val.ErroVagasPcd) ? val.VagasPcd : null;
+
+            if (!unid.HasValue && !vag.HasValue)
+                return null;
+
+            var pct = 3;
+            try
+            {
+                var pastaCidades = Path.Combine(Aplicativo.Pasta, "cidades");
+                var cfg = ConfigProjetoLegal.LerPasta(pastaCidades, "pelotas");
+                if (cfg?.QuadroUnidades?.PercentualUnidadesPcdMin > 0)
+                    pct = cfg.QuadroUnidades.PercentualUnidadesPcdMin;
+            }
+            catch { }
+
+            return new DadosProgramaQuadro
+            {
+                EhMultifamiliar = true,
+                UnidadesPrivativas = unid,
+                UnidadesPcd = unidPcd,
+                Vagas = vag,
+                VagasPcd = vagPcd,
+                PercentualUnidadesPcdMin = pct
             };
         }
 

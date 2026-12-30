@@ -23,7 +23,7 @@ Implemente **um passo por vez**, na ordem. Cada passo tem um critério de pronto
 | Altura | Mostrar a máxima com as folgas (13 + 10 % + 5 %) e a altura final até o topo da platibanda, para provar que não passou |
 | Área construída | **Planos de área** do Revit, no lugar da hachura temporária, pela **face externa** das paredes. Área técnica **coberta** entra só no térreo e nos pavimentos; casa de máquinas e reservatório superior não |
 | Área permeável | Pisos de grama ou regiões hachuradas, escolhidos por tipo |
-| Programa (unidades, vagas) | **Fora do quadro do EV.** Fica para o projeto legal |
+| Programa (unidades, vagas) | **Fora do quadro do EV.** No Projeto legal (somente Multifamiliar), os grupos "Unidades" e "Vagas" entram ao final do quadro quando preenchidos na janela do Projeto legal e atualizado o quadro |
 | Uso do solo | Só o uso pensado: residencial, comercial ou misto |
 | O quadro | Desenhado pelo plugin. Nada de linhas e textos manuais |
 
@@ -61,8 +61,14 @@ Revisado em 24/12/2026 para seguir **o padrão de prancha do escritório**, medi
 | | Lateral e fundos | "(0,4 x 13,00 / 2) = 2,60 m" |
 | Microrregião | (grupo ocupa as duas colunas) | informada |
 | Uso do solo | (grupo ocupa as duas colunas) | uso |
+| Unidades _(só Multifamiliar, com total preenchido)_ | Privativas | informado |
+| | PcD mínimo | 3 % arredondado para cima (critério do escritório, sem artigo) |
+| | PcD existente | informado ou "—" |
+| Vagas _(só Multifamiliar, com total preenchido)_ | Total | informado |
+| | PcD | informado ou "—" |
 
 - **Contas aparecem; artigos da lei não.** Os artigos ficam no relatório.
+- **Unidades e Vagas (Multifamiliar):** cada grupo só aparece quando o tipo salvo no Projeto legal for Multifamiliar e o respectivo total estiver preenchido; PcD vazio sai como `"—"` (nunca como `"0"`). Sem esses dados, inclusive no EV, o quadro fica igual ao padrão acima. O percentual de PcD mínimo (`3 %`, `"conferidoNaLei": false`, fonte `"critério do escritório"`) vem de `cidades/pelotas.projeto-legal.json`, calculado em aritmética inteira sem erro de ponto flutuante e sem citar artigo. Ao rodar **"Atualizar quadro"**, as linhas entram mantendo posição, largura do selo, estilo, nomes personalizados e valores editados à mão.
 - **Recuos** mostram só o exigido. Laterais e fundos diferentes viram duas linhas, com "isento" quando for 0.
 - **Linhas opcionais**, escolhidas na janela de estilo e gravadas no projeto. Ligadas: taxa de ocupação, índice de aproveitamento e altura. Desligadas: testada, zona e regime, balanço máximo.
 - Agrupamento escrito como "(x7)".
@@ -250,7 +256,7 @@ Sem estudo gravado, "Atualizar quadro" desenha só a coluna do projeto e avisa "
 ## Fora desta versão
 
 - Recuos do projeto medidos (depende das cotas).
-- Programa: unidades, vagas, PCD (projeto legal).
+- Programa no quadro do EV (unidades e vagas entram apenas no Projeto legal Multifamiliar; Comercial e reforma ficam para etapa futura).
 - Áreas não computáveis, se um dia a prefeitura exigir.
 - Outras cidades.
 

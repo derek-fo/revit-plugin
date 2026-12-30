@@ -72,7 +72,8 @@ namespace Prancheta.Revit
 
                     try
                     {
-                        var (vista, avisosDesenho) = DesenhadorQuadro.Desenhar(doc, resultado, estudo, prefsQuadro);
+                        var programa = ProjetoLegalGravado.ObterProgramaParaQuadro(doc);
+                        var (vista, avisosDesenho) = DesenhadorQuadro.Desenhar(doc, resultado, estudo, prefsQuadro, programa);
                         var msg = $"Quadro atualizado na vista \"{vista.Name}\" (escala 1:{vista.Scale}).";
                         if (avisosDesenho.Count > 0)
                             msg += "\n\nObservações:\n• " + string.Join("\n• ", avisosDesenho);
@@ -793,6 +794,7 @@ namespace Prancheta.Revit
             var prefsQuadro = QuadroGravado.Ler(doc);
             if (prefsQuadro.ValoresManuais.Count > 0)
             {
+                var programa = ProjetoLegalGravado.ObterProgramaParaQuadro(doc);
                 var tabelaMan = QuadroAreas.Montar(
                     r,
                     estudo?.Entrada,
@@ -800,7 +802,8 @@ namespace Prancheta.Revit
                     estudo?.LoteMundo,
                     prefsQuadro.NomesPersonalizados,
                     prefsQuadro.ValoresManuais,
-                    prefsQuadro.Opcoes);
+                    prefsQuadro.Opcoes,
+                    programa);
                 var itensManuais = tabelaMan.Grupos
                     .SelectMany(g => g.Linhas.Select(l => (Grupo: g, Linha: l)))
                     .Where(x => x.Linha.NaoMedido && prefsQuadro.ValoresManuais.ContainsKey(x.Linha.Chave))

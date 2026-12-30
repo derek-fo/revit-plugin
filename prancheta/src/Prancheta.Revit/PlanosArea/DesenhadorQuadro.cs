@@ -32,7 +32,8 @@ namespace Prancheta.Revit
             Document doc,
             ResultadoMedicao medicao,
             RegistroEstudo estudo,
-            PreferenciasQuadro prefs)
+            PreferenciasQuadro prefs,
+            DadosProgramaQuadro programa = null)
         {
             var avisos = new List<string>();
             if (estudo == null)
@@ -66,12 +67,24 @@ namespace Prancheta.Revit
 
             var vista = ObterOuCriarVista(doc, avisos);
 
-            // 1. Ler edições do arquiteto antes de apagar o quadro anterior
+            // 1. Ler edições do arquiteto e posição atual antes de apagar o quadro anterior
             var elemsParaApagar = new List<ElementId>();
+            double minXPes = double.MaxValue;
+            double maxYPes = double.MinValue;
+            var temPosicaoAnterior = false;
             foreach (var elem in new FilteredElementCollector(doc, vista.Id).WhereElementIsNotElementType())
             {
                 if (!QuadroGravado.EhElementoDoPlugin(elem)) continue;
                 elemsParaApagar.Add(elem.Id);
+
+                if (elem is DetailCurve dc && dc.GeometryCurve != null)
+                {
+                    var p0 = dc.GeometryCurve.GetEndPoint(0);
+                    var p1 = dc.GeometryCurve.GetEndPoint(1);
+                    minXPes = Math.Min(minXPes, Math.Min(p0.X, p1.X));
+                    maxYPes = Math.Max(maxYPes, Math.Max(p0.Y, p1.Y));
+                    temPosicaoAnterior = true;
+                }
 
                 if (elem is TextNote tn)
                 {
@@ -113,7 +126,8 @@ namespace Prancheta.Revit
                 estudo?.LoteMundo,
                 prefs.NomesPersonalizados,
                 prefs.ValoresManuais,
-                prefs.Opcoes);
+                prefs.Opcoes,
+                programa);
 
             var chavesAtuais = new HashSet<string>(tabela.TodasLinhas.Select(l => l.Chave), StringComparer.Ordinal);
             var chavesPavObsoletas = prefs.NomesPersonalizados.Keys
@@ -143,6 +157,10 @@ namespace Prancheta.Revit
             double Pes(double mm) => UnitUtils.ConvertToInternalUnits((mm * escala) / 1000.0, UnitTypeId.Meters);
             double PapelParaPes(double mm) => UnitUtils.ConvertToInternalUnits(mm / 1000.0, UnitTypeId.Meters);
             double PesPapelParaMm(double pes) => UnitUtils.ConvertFromInternalUnits(pes, UnitTypeId.Meters) * 1000.0;
+            double PesVistaParaMm(double pes) => (UnitUtils.ConvertFromInternalUnits(pes, UnitTypeId.Meters) * 1000.0) / escala;
+
+            var origemXMm = temPosicaoAnterior ? PesVistaParaMm(minXPes) : 0.0;
+            var origemYMm = temPosicaoAnterior ? PesVistaParaMm(maxYPes) : 0.0;
 
             var textosCriados = new List<CelulaTexto>();
             var tempsParaApagar = new List<ElementId>();
@@ -158,7 +176,7 @@ namespace Prancheta.Revit
                 {
                     HorizontalAlignment = HorizontalTextAlignment.Center
                 };
-                var tn = TextNote.Create(doc, vista.Id, new XYZ(Pes(xColMm + largColMm / 2.0), 0, 0), larguraTexto, conteudo, opts);
+                var tn = TextNote.Create(doc, vista.Id, new XYZ(Pes(origemXMm + xColMm + largColMm / 2.0), Pes(origemYMm), 0), larguraTexto, conteudo, opts);
                 if (!string.IsNullOrEmpty(chave))
                 {
                     QuadroGravado.MarcarTexto(tn, new MetaTextoQuadro
@@ -188,7 +206,7 @@ namespace Prancheta.Revit
                 {
                     Nota = tn,
                     NotaPalavraTemp = notaPalavraTemp,
-                    XCentroMm = xColMm + largColMm / 2.0,
+                    XCentroMm = origemXMm + xColMm + largColMm / 2.0,
                     LargColMm = largColMm,
                     ChaveAviso = chaveAviso,
                     NomeExibir = nomeLinha
@@ -256,11 +274,11 @@ namespace Prancheta.Revit
 
             // Passo C: definir alturas das linhas (mínimo 10 mm; cresce se texto quebrou) e posicionar os textos
             var alturaTituloMm = Math.Max(10.0, (celTitulo?.AlturaRealMm ?? 0) + 3.0);
-            var yAtualMm = 0.0;
+            var yAtualMm = origemYMm;
 
             void LinhaHorizontal(double xIniMm, double xFimMm, double yMm)
             {
-                var seg = Line.CreateBound(new XYZ(Pes(xIniMm), Pes(yMm), 0), new XYZ(Pes(xFimMm), Pes(yMm), 0));
+                var seg = Line.CreateBound(new XYZ(Pes(origemXMm + xIniMm), Pes(yMm), 0), new XYZ(Pes(origemXMm + xFimMm), Pes(yMm), 0));
                 var dc = doc.Create.NewDetailCurve(vista, seg);
                 dc.LineStyle = estiloLinha;
                 QuadroGravado.MarcarElemento(dc);
@@ -268,7 +286,7 @@ namespace Prancheta.Revit
 
             void LinhaVertical(double xMm, double yTopoMm, double yBaseMm)
             {
-                var seg = Line.CreateBound(new XYZ(Pes(xMm), Pes(yTopoMm), 0), new XYZ(Pes(xMm), Pes(yBaseMm), 0));
+                var seg = Line.CreateBound(new XYZ(Pes(origemXMm + xMm), Pes(yTopoMm), 0), new XYZ(Pes(origemXMm + xMm), Pes(yBaseMm), 0));
                 var dc = doc.Create.NewDetailCurve(vista, seg);
                 dc.LineStyle = estiloLinha;
                 QuadroGravado.MarcarElemento(dc);
@@ -348,8 +366,8 @@ namespace Prancheta.Revit
             }
 
             // Bordas externas
-            LinhaVertical(0, 0, yAtualMm);
-            LinhaVertical(largTotalMm, 0, yAtualMm);
+            LinhaVertical(0, origemYMm, yAtualMm);
+            LinhaVertical(largTotalMm, origemYMm, yAtualMm);
 
             t.Commit();
             return (vista, avisos);
