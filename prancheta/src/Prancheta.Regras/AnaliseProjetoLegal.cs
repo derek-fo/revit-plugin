@@ -2426,6 +2426,101 @@ namespace Prancheta.Regras
             return norm;
         }
 
+        /// <summary>Extrai o núcleo do nome da rua do campo Endereço, sem tipo de logradouro, número, bairro, acentos ou maiúsculas.</summary>
+        public static string ExtrairNucleoLogradouro(string endereco)
+        {
+            if (string.IsNullOrWhiteSpace(endereco)) return "";
+            var norm = NormalizarTexto(endereco).Trim();
+            if (norm.Length == 0) return "";
+
+            // Corta em vírgula, separador de bairro (" - ", " – ", " / ") ou palavra "bairro" / "cep"
+            var idxCorte = norm.IndexOf(',');
+            if (idxCorte >= 0) norm = norm.Substring(0, idxCorte);
+            norm = Regex.Replace(norm, @"\s+(?:[-–/]|bairro\b|cep\b).*$", "").Trim();
+
+            // Remove indicação de número no fim ("nº 123", "n. 123", "s/n" ou número solto no fim quando há letras antes)
+            norm = Regex.Replace(norm, @"(?:\s+(?:n[º°o]?\.?|numero)\s*\d+[a-z]?|\s+s\s*/\s*n)$", "").Trim();
+            if (Regex.IsMatch(norm, @"[a-z]"))
+                norm = Regex.Replace(norm, @"\s+\d+[a-z]?$", "").Trim();
+
+            // Remove tipo de logradouro inicial (ex.: rua, r., avenida, av., travessa, tv., estrada, rodovia, praça, alameda...)
+            norm = Regex.Replace(norm, @"^(?:rua|r\.|avenida|av\.|travessa|tv\.|estrada|est\.|rodovia|rod\.|praca|p(?:c|ca)\.|alameda|al\.|largo|passagem|logradouro|via)(?![\p{L}\p{N}])\s*", "").Trim();
+
+            norm = Regex.Replace(norm, @"[^\p{L}\p{N}]+", " ").Trim();
+            return norm;
+        }
+
+        private static bool LinhaContemNucleoRua(string linha, string nucleoRua)
+        {
+            if (string.IsNullOrWhiteSpace(linha) || string.IsNullOrWhiteSpace(nucleoRua)) return false;
+            var normLinha = Regex.Replace(NormalizarTexto(linha), @"[^\p{L}\p{N}]+", " ").Trim();
+            if (normLinha.Length == 0) return false;
+            if (nucleoRua.Length < 3)
+                return string.Equals(normLinha, nucleoRua, StringComparison.Ordinal);
+
+            var tokens = nucleoRua.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (tokens.Length == 0) return false;
+            var padrao = @"(?<![\p{L}\p{N}])" + string.Join(@"[\s\-]+", tokens.Select(Regex.Escape)) + @"(?![\p{L}\p{N}])";
+            return Regex.IsMatch(normLinha, padrao);
+        }
+
+        private enum ClassificacaoPlantaPasseio
+        {
+            Confirmada,
+            Indeterminada,
+            OutroPavimento
+        }
+
+        private static ClassificacaoPlantaPasseio ClassificarVistaParaLarguraPasseio(VistaLida vista)
+        {
+            if (vista == null) return ClassificacaoPlantaPasseio.Indeterminada;
+            if (vista.Tipo == TipoVistaLegal.Situacao || vista.Tipo == TipoVistaLegal.Localizacao)
+                return ClassificacaoPlantaPasseio.Confirmada;
+            if (vista.Tipo != TipoVistaLegal.Planta)
+                return ClassificacaoPlantaPasseio.OutroPavimento;
+
+            var texto = NormalizarTexto($"{vista.TituloNaFolha} {vista.Nome} {vista.NivelNome}");
+            if (Regex.IsMatch(texto, @"(?<![\p{L}\p{N}])terreo(?![\p{L}\p{N}])"))
+                return ClassificacaoPlantaPasseio.Confirmada;
+
+            var ehOutro = Regex.IsMatch(texto,
+                @"(?<![\p{L}\p{N}])(?:superior|subsolo|mezanino|atico|barrilete|cobertura|telhado|tipo|pavimento\s+tipo|segundo|terceiro|quarto|quinto|sexto|[2-9][º°o]?\s*(?:pav(?:imento)?|piso|andar)|(?:pav(?:imento)?|piso|andar)\s*[2-9]|n[2-9]|p[2-9])(?![\p{L}\p{N}])");
+            if (ehOutro)
+                return ClassificacaoPlantaPasseio.OutroPavimento;
+
+            if (Regex.IsMatch(texto, @"(?<![\p{L}\p{N}])(?:nivel\s*0|piso\s*0|n0)(?![\p{L}\p{N}])"))
+                return ClassificacaoPlantaPasseio.Confirmada;
+
+            return ClassificacaoPlantaPasseio.Indeterminada;
+        }
+
+        /// <summary>Decide se a linha "Encontrado" da janela só repete o que já está na mensagem (não altera a assinatura).</summary>
+        public static bool DeveOcultarLinhaEncontrado(string mensagem, string encontrado)
+        {
+            if (string.IsNullOrWhiteSpace(encontrado)) return true;
+            var msgNorm = Regex.Replace(NormalizarTexto(mensagem ?? ""), @"\s+", " ").Trim().TrimEnd('.');
+            var encNorm = Regex.Replace(NormalizarTexto(encontrado), @"\s+", " ").Trim().TrimEnd('.');
+            if (encNorm.Length == 0) return true;
+            if (msgNorm.Contains(encNorm)) return true;
+
+            if (encNorm == "sem indicacao" && (msgNorm.Contains("nenhum item localizado") || msgNorm.Contains("sem indicacao")))
+                return true;
+            if (encNorm == "nao lido" && (msgNorm.Contains("nao lido") || msgNorm.Contains("nao lidos") || msgNorm.Contains("nao puderam ser lidos")))
+                return true;
+
+            var partes = Regex.Split(encNorm, @"\s*;\s*|,\s+")
+                .Select(p => p.Trim().TrimEnd('.'))
+                .Where(p => p.Length > 0)
+                .ToList();
+            return partes.Count > 1 && partes.All(p => msgNorm.Contains(p));
+        }
+
+        /// <summary>Troca quebras de linha e tabulações por espaço nos rótulos de links da janela (não altera a assinatura).</summary>
+        public static string FormatarRotuloLink(string texto) =>
+            string.IsNullOrEmpty(texto)
+                ? ""
+                : Regex.Replace(texto, @"[\r\n\u2028\u2029\t]+", " ").Trim();
+
         private static double? ExtrairAlturaEmMetros(Match m)
         {
             if (m == null || !m.Success) return null;
@@ -2791,6 +2886,7 @@ namespace Prancheta.Regras
             var locais = new List<LocalAchado>();
             var locaisPossiveisPiso = new List<LocalAchado>();
             var locaisPossiveisIncl = new List<LocalAchado>();
+            var locaisPossiveisLargura = new List<LocalAchado>();
             var baseAssinatura = new List<string>();
             var tiposPisoAchados = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var tiposPisoPossiveis = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -2801,6 +2897,7 @@ namespace Prancheta.Regras
             var temCotaTatilProxima = false;
             var tatilSemPosicao = false;
             var temCotaLarguraIgual = false;
+            var temCotaLarguraPossivel = false;
             var temTextoPasseio = false;
 
             if (dados.LarguraPasseioM.HasValue && dados.LarguraPasseioM.Value > 0)
@@ -2921,14 +3018,28 @@ namespace Prancheta.Regras
 
                 if (dados.LarguraPasseioM.HasValue && dados.LarguraPasseioM.Value > 0)
                 {
-                    foreach (var c in vista.Cotas.Itens)
+                    var classLarg = ClassificarVistaParaLarguraPasseio(vista);
+                    if (classLarg != ClassificacaoPlantaPasseio.OutroPavimento)
                     {
-                        if (ExtrairTodosValoresCotas(new[] { c }).Any(v => Math.Abs(v - dados.LarguraPasseioM.Value) <= tolDist + 1e-9))
+                        var largVal = string.Format(Br, "{0:0.00} m", dados.LarguraPasseioM.Value);
+                        foreach (var c in vista.Cotas.Itens)
                         {
-                            temCotaLarguraIgual = true;
-                            var largVal = string.Format(Br, "{0:0.00} m", dados.LarguraPasseioM.Value);
-                            locais.Add(Loc(folha, vista.Nome, c.ElementoId, c.PosicaoMm, vista.VistaId, largVal));
-                            baseAssinatura.Add($"cota_larg:{folha}|{vista.VistaId}|{c.ElementoId}|{largVal}");
+                            if (!ExtrairTodosValoresCotas(new[] { c }).Any(v => Math.Abs(v - dados.LarguraPasseioM.Value) <= tolDist + 1e-9))
+                                continue;
+
+                            var locLarg = Loc(folha, vista.Nome, c.ElementoId, c.PosicaoMm, vista.VistaId, largVal);
+                            if (classLarg == ClassificacaoPlantaPasseio.Confirmada)
+                            {
+                                temCotaLarguraIgual = true;
+                                locais.Add(locLarg);
+                                baseAssinatura.Add($"cota_larg:{folha}|{vista.VistaId}|{c.ElementoId}|{largVal}");
+                            }
+                            else
+                            {
+                                temCotaLarguraPossivel = true;
+                                locaisPossiveisLargura.Add(locLarg);
+                                baseAssinatura.Add($"cota_larg_poss:{folha}|{vista.VistaId}|{c.ElementoId}|{largVal}");
+                            }
                         }
                     }
                 }
@@ -2961,7 +3072,14 @@ namespace Prancheta.Regras
                 if (temCotaLarguraIgual)
                     encontrados.Add($"cota de largura igual à informada ({largTxt})");
                 else
+                {
                     faltam.Add($"cota de largura igual à informada ({largTxt})");
+                    if (temCotaLarguraPossivel)
+                    {
+                        possiveis.Add($"cota de largura ({largTxt})");
+                        locais.AddRange(locaisPossiveisLargura);
+                    }
+                }
             }
             else
             {
@@ -3138,6 +3256,11 @@ namespace Prancheta.Regras
             var logradourosPorChave = new Dictionary<string, string>(StringComparer.Ordinal);
             var temCotaEsquinaUnica = false;
             var somasEsquina = new List<string>();
+            var nucleoRuaLote = ExtrairNucleoLogradouro(dados.Endereco);
+            var achouRuaLote = false;
+
+            if (!string.IsNullOrEmpty(nucleoRuaLote))
+                baseAssinatura.Add($"rua_lote_inf:{nucleoRuaLote}");
 
             if (dados.DistanciaEsquinaM.HasValue && dados.DistanciaEsquinaM.Value > 0)
                 baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "esquina_inf:{0:0.00}", dados.DistanciaEsquinaM.Value));
@@ -3154,9 +3277,12 @@ namespace Prancheta.Regras
                     if (linha.Length == 0) continue;
 
                     var ehLog = ContemTermoPalavraInteira(linha, termosLog, config);
-                    if (ehLog)
+                    var ehRuaLote = !string.IsNullOrEmpty(nucleoRuaLote) && LinhaContemNucleoRua(linha, nucleoRuaLote);
+                    if (ehRuaLote) achouRuaLote = true;
+
+                    if (ehLog || ehRuaLote)
                     {
-                        var chave = NormalizarChaveLogradouro(linha);
+                        var chave = ehRuaLote ? ("lote:" + nucleoRuaLote) : NormalizarChaveLogradouro(linha);
                         if (chave.Length > 0)
                         {
                             var rotulo = InventarioFolhas.ResumirTexto(linha, 50);
@@ -3241,7 +3367,15 @@ namespace Prancheta.Regras
             if (logradourosOrd.Count > 0)
                 encontrados.Add($"{logradourosOrd.Count} logradouro(s) ({string.Join(", ", logradourosOrd.Take(3))})");
             if (logradourosOrd.Count < minLogs)
-                faltam.Add($"nomes de {minLogs} logradouros (encontrado(s) {logradourosOrd.Count})");
+                faltam.Add($"encontrados {logradourosOrd.Count} de {minLogs} logradouros");
+
+            if (!string.IsNullOrEmpty(nucleoRuaLote))
+            {
+                if (achouRuaLote)
+                    encontrados.Add("rua do endereço do lote");
+                else
+                    faltam.Add("a rua do endereço do lote (pode estar dentro do DWG, que o plugin não lê)");
+            }
 
             if (dados.DistanciaEsquinaM.HasValue && dados.DistanciaEsquinaM.Value > 0)
             {
@@ -3654,6 +3788,14 @@ namespace Prancheta.Regras
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao,
                     string.Format(Br, "Estudo gravado ({0:0.00} m): R = 0,4 × {0:0.00} / 2 = {1:0.00} m (PD 124, §1º, a); um analista já pediu 3,00 m; confirme com a prefeitura.", h, r),
                     string.Format(Br, "H = {0:0.00} m → R = {1:0.00} m", h, r), baseAssinatura: baseRec);
+            }
+
+            if (dados.TipoProjeto == TipoProjetoLegal.Casa)
+            {
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                    "Até 10 m, fundos de 3,00 m (PD 123, V); regime de 13 m, 2,60 m (PD 124, §1º, a), um analista já pediu 3,00 m, confirme com a prefeitura.",
+                    "sem altura gravada",
+                    baseAssinatura: new[] { "casa_sem_altura" });
             }
 
             return CriarAchado(regra, SituacaoAchado.ConferirAMao,

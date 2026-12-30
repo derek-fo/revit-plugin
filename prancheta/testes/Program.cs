@@ -3041,9 +3041,17 @@ var achRec13 = AnaliseProjetoLegal.Executar(fNivOk, dadosRec13, pelotas, cfgPl).
 Certo("REC-4 (13 m): ConferirAMao com R = 2,60 m e aviso de 3,00 m",
     achRec13.Situacao == SituacaoAchado.ConferirAMao && achRec13.Mensagem.Contains("2,60 m") && achRec13.Mensagem.Contains("um analista já pediu 3,00 m"));
 
-var achRecSem = AnaliseProjetoLegal.Executar(fNivOk, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "REC-4");
-Certo("REC-4 (sem estudo): mostra os dois regimes e pede para rodar Viabilidade",
-    achRecSem.Situacao == SituacaoAchado.ConferirAMao && achRecSem.Mensagem.Contains("Viabilidade") && achRecSem.Mensagem.Contains("2,60 m"));
+var achRecSemCasa = AnaliseProjetoLegal.Executar(fNivOk, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "REC-4");
+Certo("REC-4 (Casa sem estudo): mostra 3,00 m e 2,60 m sem mandar rodar Viabilidade",
+    achRecSemCasa.Situacao == SituacaoAchado.ConferirAMao
+    && !achRecSemCasa.Mensagem.Contains("Viabilidade")
+    && achRecSemCasa.Mensagem.Contains("3,00 m")
+    && achRecSemCasa.Mensagem.Contains("2,60 m")
+    && achRecSemCasa.Mensagem.Contains("um analista já pediu 3,00 m"));
+
+var achRecSemMulti = AnaliseProjetoLegal.Executar(fNivOk, dadosMulti1B, pelotas, cfgPl).Achados.Single(a => a.RegraId == "REC-4");
+Certo("REC-4 (Multifamiliar sem estudo): continua pedindo para rodar Viabilidade",
+    achRecSemMulti.Situacao == SituacaoAchado.ConferirAMao && achRecSemMulti.Mensagem.Contains("Viabilidade") && achRecSemMulti.Mensagem.Contains("2,60 m"));
 
 // 7. ACE-2/3/4: cartão único Acessibilidade em Multifamiliar e Comercial; não se aplica em Casa
 var fAce = new List<FolhaLida>
@@ -4093,7 +4101,7 @@ var achSitFT = resFT.Achados.Single(a => a.RegraId == "SIT-2");
 var achFecFT = resFT.Achados.Single(a => a.RegraId == "FEC-1");
 var achPerFT = resFT.Achados.Single(a => a.RegraId == "PER-1");
 Certo("Falsos termos: 'Pav.' não é 'av.', 'degradê' não é 'grade' e 'terraço' não é 'terra'",
-    achSitFT.Mensagem.Contains("encontrado(s) 0")
+    achSitFT.Mensagem.Contains("encontrados 0 de 3 logradouros")
     && achFecFT.Mensagem.Contains("Encontrado: nenhum item localizado")
     && achPerFT.Mensagem.Contains("sem tipo de revestimento"));
 
@@ -4186,6 +4194,140 @@ Certo("PER-1 com pisos/regiões: texto próximo completa 1 área, longe não con
     && achPer1PisosPos.Mensagem.Contains("12,00 m²")
     && achPer1PisosPos.Mensagem.Contains("não foi possível relacionar")
     && achPer1PisosPos.Mensagem.Contains("9,00 m²"));
+
+// --- Ajustes pós-teste f6a5b48 (Commit 1) ---
+// 1. PAS-1: largura informada só conta em situação, localização e térreo; outro pavimento ignora; indeterminado vira Possível; repetida conta 1 vez mantendo links
+var fPasOutroPav = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vSupPas", Nome = "2º Pavimento", NivelNome = "N2", Tipo = TipoVistaLegal.Planta,
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cSup250", ValorM = 2.50 })
+        })
+    }
+};
+var achPasOutroPav = AnaliseProjetoLegal.Executar(fPasOutroPav, dadosPasseio, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PAS-1");
+Certo("PAS-1: cota igual à largura em outro pavimento (2º Pavimento) é ignorada (nem encontrada nem possível)",
+    achPasOutroPav.Mensagem.Contains("Falta:")
+    && achPasOutroPav.Mensagem.Contains("cota de largura igual à informada (2,50 m)")
+    && !achPasOutroPav.Mensagem.Contains("Possível, confirme se é do passeio")
+    && !achPasOutroPav.Locais.Any(l => l.ElementoId == "cSup250"));
+
+var fPasIndet = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vIndPas", Nome = "Planta Baixa", Tipo = TipoVistaLegal.Planta,
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cInd250", ValorM = 2.50 })
+        })
+    }
+};
+var achPasIndet = AnaliseProjetoLegal.Executar(fPasIndet, dadosPasseio, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PAS-1");
+Certo("PAS-1: planta sem indicação de térreo mostra largura como 'Possível, confirme se é do passeio' e mantém em Falta",
+    achPasIndet.Mensagem.Contains("Possível, confirme se é do passeio: cota de largura (2,50 m)")
+    && achPasIndet.Mensagem.Contains("Falta:")
+    && achPasIndet.Mensagem.Contains("cota de largura igual à informada (2,50 m)")
+    && achPasIndet.Locais.Any(l => l.ElementoId == "cInd250"));
+
+var fPasTerreoRep = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vSitRep", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+                Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cRep1", ValorM = 2.50 })
+            },
+            new VistaLida
+            {
+                VistaId = "vTerRep", Nome = "Planta Térreo", Tipo = TipoVistaLegal.Planta,
+                Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cRep2", ValorM = 2.50 })
+            })
+    }
+};
+var achPasTerreoRep = AnaliseProjetoLegal.Executar(fPasTerreoRep, dadosPasseio, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PAS-1");
+var ocorrenciasLargMsg = System.Text.RegularExpressions.Regex.Matches(achPasTerreoRep.Mensagem, @"cota de largura igual à informada \(2,50 m\)").Count;
+Certo("PAS-1: cota igual em situação e térreo conta uma vez na mensagem e mantém os dois links",
+    ocorrenciasLargMsg == 1
+    && achPasTerreoRep.Locais.Any(l => l.ElementoId == "cRep1")
+    && achPasTerreoRep.Locais.Any(l => l.ElementoId == "cRep2"));
+
+// 2. SIT-2: compara rua do Endereço (sem tipo/número/bairro/acento/maiúscula), aceita sem "Rua/Av.", conta sem duplicar, e nova frase "encontrados X de Y logradouros"
+var dadosEndFlores = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026",
+    Endereco = "Rua das Flôres, 123 - Centro"
+};
+var fSitSemPrefixo = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vSitFl1", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+                Textos = GrupoLido<TextoLido>.ComItens(
+                    new TextoLido { ElementoId = "tf1", Texto = "DAS FLORES" },
+                    new TextoLido { ElementoId = "tf2", Texto = "Rua Beta" })
+            },
+            new VistaLida
+            {
+                VistaId = "vSitFl2", Nome = "Localização", Tipo = TipoVistaLegal.Localizacao,
+                Textos = GrupoLido<TextoLido>.ComItens(
+                    new TextoLido { ElementoId = "tf3", Texto = "R. das Flores" })
+            })
+    }
+};
+var achSitFlores = AnaliseProjetoLegal.Executar(fSitSemPrefixo, dadosEndFlores, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SIT-2");
+Certo("SIT-2: aceita rua do endereço sem 'Rua/Av.', conta no total sem duplicar e usa 'encontrados 2 de 3 logradouros'",
+    achSitFlores.Mensagem.Contains("2 logradouro(s)")
+    && achSitFlores.Mensagem.Contains("encontrados 2 de 3 logradouros")
+    && achSitFlores.Mensagem.Contains("rua do endereço do lote")
+    && !achSitFlores.Mensagem.Contains("pode estar dentro do DWG"));
+
+var fSitSemRuaLote = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vSitSRL", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+            Textos = GrupoLido<TextoLido>.ComItens(
+                new TextoLido { ElementoId = "tsl1", Texto = "Rua Alfa" },
+                new TextoLido { ElementoId = "tsl2", Texto = "Avenida Beta" })
+        })
+    }
+};
+var achSitSemRuaLote = AnaliseProjetoLegal.Executar(fSitSemRuaLote, dadosEndFlores, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SIT-2");
+Certo("SIT-2: quando falta a rua do lote, avisa que pode estar dentro do DWG",
+    achSitSemRuaLote.Mensagem.Contains("a rua do endereço do lote (pode estar dentro do DWG, que o plugin não lê)")
+    && achSitSemRuaLote.Mensagem.Contains("encontrados 2 de 3 logradouros"));
+
+// 4. Janela: ocultar linha Encontrado repetitiva e limpar quebras de linha nos links sem alterar assinatura
+var achComQuebra = new AchadoProjetoLegal
+{
+    RegraId = "PAS-1", Situacao = SituacaoAchado.ConferirAMao,
+    Mensagem = "Encontrado: tipo de piso (paver). Falta: rampa de veículos.",
+    Encontrado = "tipo de piso (paver)",
+    Locais = new List<LocalAchado> { new LocalAchado { Folha = "PL-001", Vista = "Situação", ElementoId = "e1", Descricao = "Passeio em paver\r\n" } }
+};
+var assAntesUi = AnaliseProjetoLegal.CalcularAssinatura(achComQuebra);
+var ocultaRep = AnaliseProjetoLegal.DeveOcultarLinhaEncontrado(achComQuebra.Mensagem, achComQuebra.Encontrado);
+var mostraNovo = !AnaliseProjetoLegal.DeveOcultarLinhaEncontrado("2 esquadria(s) sem dimensões.", "PL-001: Porta sem código");
+var rotuloLimpo = AnaliseProjetoLegal.FormatarRotuloLink("Passeio em paver\r\n1,5%\r");
+var assDepoisUi = AnaliseProjetoLegal.CalcularAssinatura(achComQuebra);
+Certo("Janela: esconde Encontrado repetitivo, limpa quebras de linha em links e mantém assinatura intacta",
+    ocultaRep && mostraNovo && rotuloLimpo == "Passeio em paver 1,5%" && assAntesUi == assDepoisUi);
 
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

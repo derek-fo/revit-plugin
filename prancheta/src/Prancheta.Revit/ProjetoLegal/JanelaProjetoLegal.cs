@@ -1166,15 +1166,17 @@ namespace Prancheta.Revit
                 Margin = new Thickness(0, 3, 0, 0)
             });
 
-            var encontradoTxt = string.IsNullOrWhiteSpace(a.Encontrado) ? "—" : a.Encontrado;
-            sp.Children.Add(new TextBlock
+            if (!AnaliseProjetoLegal.DeveOcultarLinhaEncontrado(a.Mensagem, a.Encontrado))
             {
-                Text = $"Encontrado: {encontradoTxt}",
-                Foreground = TextoSuave,
-                TextWrapping = TextWrapping.Wrap,
-                FontSize = 11,
-                Margin = new Thickness(0, 2, 0, 0)
-            });
+                sp.Children.Add(new TextBlock
+                {
+                    Text = $"Encontrado: {a.Encontrado}",
+                    Foreground = TextoSuave,
+                    TextWrapping = TextWrapping.Wrap,
+                    FontSize = 11,
+                    Margin = new Thickness(0, 2, 0, 0)
+                });
+            }
 
             if (a.Situacao == SituacaoAchado.Ok)
             {
@@ -1195,7 +1197,7 @@ namespace Prancheta.Revit
                             var g = gruposOk[i];
                             var linkLoc = new TextBlock
                             {
-                                Text = g.Rotulo,
+                                Text = AnaliseProjetoLegal.FormatarRotuloLink(g.Rotulo),
                                 Foreground = Azul,
                                 FontSize = 11,
                                 TextDecorations = TextDecorations.Underline,
@@ -1253,10 +1255,13 @@ namespace Prancheta.Revit
                         {
                             var loc = locaisUnicos[i];
                             var partes = new List<string>();
-                            if (!string.IsNullOrWhiteSpace(loc.Folha)) partes.Add(loc.Folha);
-                            if (!string.IsNullOrWhiteSpace(loc.Vista)) partes.Add(loc.Vista);
-                            if (!string.IsNullOrWhiteSpace(loc.Descricao)) partes.Add(loc.Descricao);
-                            var rotulo = partes.Count > 0 ? string.Join(" · ", partes) : loc.ElementoId;
+                            var folhaLimpa = AnaliseProjetoLegal.FormatarRotuloLink(loc.Folha);
+                            var vistaLimpa = AnaliseProjetoLegal.FormatarRotuloLink(loc.Vista);
+                            var descLimpa = AnaliseProjetoLegal.FormatarRotuloLink(loc.Descricao);
+                            if (!string.IsNullOrWhiteSpace(folhaLimpa)) partes.Add(folhaLimpa);
+                            if (!string.IsNullOrWhiteSpace(vistaLimpa)) partes.Add(vistaLimpa);
+                            if (!string.IsNullOrWhiteSpace(descLimpa)) partes.Add(descLimpa);
+                            var rotulo = partes.Count > 0 ? string.Join(" · ", partes) : AnaliseProjetoLegal.FormatarRotuloLink(loc.ElementoId);
 
                             var linkLoc = new TextBlock
                             {
