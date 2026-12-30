@@ -4351,7 +4351,8 @@ Certo("A (Recuos e divisas): acha recuo e balanço, avisa pergolado sem 'sem cob
     achRecDiv.Situacao == SituacaoAchado.ConferirAMao
     && achRecDiv.Titulo == "Recuos e divisas"
     && achRecDiv.Mensagem.Contains("textos de recuo")
-    && achRecDiv.Mensagem.Contains("L/20")
+    && achRecDiv.Mensagem.Contains("1/20 da largura da via")
+    && !achRecDiv.Mensagem.Contains("L/20")
     && achRecDiv.Mensagem.Contains("pergolado sem indicação de \"sem cobertura\"")
     && achRecDiv.Mensagem.Contains("4,00 m")
     && achRecDiv.Mensagem.Contains("Código Civil 1301")
@@ -4414,9 +4415,10 @@ Certo("B (Alturas e proteções em Casa): PED-1 como possível, PAR-1 conta 2 pa
     && achAltCasa.Titulo == "Alturas e proteções"
     && achAltCasa.Mensagem.Contains("Possível:")
     && achAltCasa.Mensagem.Contains("2,80 m")
-    && achAltCasa.Mensagem.Contains("2 de 0,15 m")
+    && achAltCasa.Mensagem.Contains("2 de 0,15 m (Alvenaria 15cm)")
     && achAltCasa.Mensagem.Contains("laudo técnico")
-    && achAltCasa.Mensagem.Contains("CO 102")
+    && System.Text.RegularExpressions.Regex.Matches(achAltCasa.Mensagem, @"\(recomendação para casa unifamiliar, CO 102\)").Count == 1
+    && achAltCasa.Mensagem.EndsWith("PED-1 e PAR-1 (recomendação para casa unifamiliar, CO 102).", StringComparison.Ordinal)
     && !achAltCasa.Mensagem.Contains("GUA-1")
     && !achAltCasa.Mensagem.Contains("SAC-1")
     && !achAltCasa.Mensagem.Contains("ALT-1")
@@ -4668,6 +4670,197 @@ Certo("Grupos não lidos: novos cartões (REC-1, PED-1, VAG-1, ACE-2, FOT-1) avi
         var a = resNLNovoLote.Achados.Single(x => x.RegraId == id);
         return a.Situacao == SituacaoAchado.ConferirAMao && a.Mensagem.Contains("não lidos");
     }));
+
+// --- Ajustes pós-teste 87bdc3d (Commit 1: itens 1 a 5) ---
+// 1. SIT-2: parênteses com nome alternativo vs sem nome de rua (número, lote, quadra), contando uma rua só
+var dadosEndPar = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026",
+    Endereco = "Rua das Flores (Beco Azul), 100"
+};
+var fSitParAmbos = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Situação",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vSP1", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+            Textos = GrupoLido<TextoLido>.ComItens(
+                new TextoLido { ElementoId = "sp1", Texto = "Rua das Flores" },
+                new TextoLido { ElementoId = "sp2", Texto = "Beco Azul" },
+                new TextoLido { ElementoId = "sp3", Texto = "Rua Beta" })
+        })
+    }
+};
+var achSitParAmbos = AnaliseProjetoLegal.Executar(fSitParAmbos, dadosEndPar, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SIT-2");
+Certo("1 (SIT-2): 'Rua das Flores (Beco Azul), 100' aceita ambos os nomes e conta uma rua só (2 logradouros com Rua Beta)",
+    achSitParAmbos.Mensagem.Contains("rua do endereço do lote")
+    && achSitParAmbos.Mensagem.Contains("2 logradouro(s)")
+    && achSitParAmbos.Mensagem.Contains("encontrados 2 de 3 logradouros"));
+
+var fSitParSoAlt = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Situação",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vSP2", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+            Textos = GrupoLido<TextoLido>.ComItens(new TextoLido { ElementoId = "spAlt", Texto = "Beco Azul" })
+        })
+    }
+};
+Certo("1 (SIT-2): achar só o nome entre parênteses ('Beco Azul') satisfaz a rua do lote",
+    AnaliseProjetoLegal.Executar(fSitParSoAlt, dadosEndPar, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SIT-2")
+        .Mensagem.Contains("rua do endereço do lote"));
+
+var nucleosIgnorados = AnaliseProjetoLegal.ExtrairNucleosLogradouro("Rua das Flores (lote 5) (quadra B) (100), 200");
+Certo("1 (SIT-2): ignora parênteses com número, lote ou quadra",
+    nucleosIgnorados.Count == 1 && nucleosIgnorados[0] == "das flores");
+
+// 2. Links: remove "↵" de ResumirTexto só na exibição (no meio vira espaço, no fim some), sem mudar ResumirTexto nem assinatura
+var resumidoComSeta = InventarioFolhas.ResumirTexto("Linha 1\r\nLinha 2\r");
+var rotuloSemSeta = AnaliseProjetoLegal.FormatarRotuloLink(resumidoComSeta);
+Certo("2 (Links): FormatarRotuloLink troca '↵' no meio por espaço e remove no fim, mantendo ResumirTexto intacto",
+    resumidoComSeta.Contains("↵") && rotuloSemSeta == "Linha 1 Linha 2");
+
+// 3a, 3b, 3c, 3d. PED-1: sem "balcao", link da sacada, paredes agrupadas por tipo/espessura, revestimento <= 0,08 m separado, 1 link por grupo de parede e por cota distinta em cada corte, ordem dos links e CO 102 uma vez no fim
+var fPedBalcao = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Planta",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vBalc", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "aBalc", Nome = "Balcão de atendimento", AreaM2 = 8 })
+        })
+    }
+};
+var achPedBalcao = AnaliseProjetoLegal.Executar(fPedBalcao, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PED-1");
+Certo("3a (PED-1): 'Balcão' não é tratado como sacada e não cobra GUA-1 nem SAC-1",
+    !achPedBalcao.Mensagem.Contains("GUA-1") && !achPedBalcao.Mensagem.Contains("SAC-1"));
+
+var fPedCompleto = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Planta e Corte",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vPcPl", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "ambSacLink", Nome = "Sacada frontal", AreaM2 = 6 }),
+                ParedesExternas = GrupoLido<ParedeExternaLida>.ComItens(
+                    new ParedeExternaLida { ElementoId = "pA1", NomeTipo = "Alvenaria 15", EspessuraM = 0.15 },
+                    new ParedeExternaLida { ElementoId = "pA2", NomeTipo = "Alvenaria 15", EspessuraM = 0.15 },
+                    new ParedeExternaLida { ElementoId = "pB1", NomeTipo = "Bloco 18", EspessuraM = 0.18 },
+                    new ParedeExternaLida { ElementoId = "pRev1", NomeTipo = "Reboco", EspessuraM = 0.03 },
+                    new ParedeExternaLida { ElementoId = "pRev2", NomeTipo = "Reboco", EspessuraM = 0.03 })
+            },
+            new VistaLida
+            {
+                VistaId = "vPcCt", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte,
+                Cotas = GrupoLido<CotaLida>.ComItens(
+                    new CotaLida { ElementoId = "cPdA", ValorM = 2.80 },
+                    new CotaLida { ElementoId = "cPdB", ValorM = 2.80 },
+                    new CotaLida { ElementoId = "cPdC", ValorM = 3.00 })
+            })
+    }
+};
+var achPedComp = AnaliseProjetoLegal.Executar(fPedCompleto, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PED-1");
+Certo("3a/b/c (PED-1): mostra link da sacada, agrupa paredes com tipo, separa revestimento <= 0,08 m, 1 link por grupo de parede e por cota distinta, na ordem sacada -> paredes -> pé-direito",
+    achPedComp.Mensagem.Contains("2 de 0,15 m (Alvenaria 15)")
+    && achPedComp.Mensagem.Contains("1 de 0,18 m (Bloco 18)")
+    && achPedComp.Mensagem.Contains("provável revestimento, não contadas; se o revestimento for modelado separado, somar as camadas")
+    && achPedComp.Locais.Count == 6
+    && achPedComp.Locais[0].ElementoId == "ambSacLink"
+    && achPedComp.Locais[1].Descricao == "2 de 0,15 m (Alvenaria 15)"
+    && achPedComp.Locais[2].Descricao == "1 de 0,18 m (Bloco 18)"
+    && achPedComp.Locais[3].Descricao.Contains("Reboco")
+    && achPedComp.Locais[4].Descricao.Contains("2,80 m (2 cotas)")
+    && achPedComp.Locais[5].Descricao.Contains("3,00 m"));
+
+// Assinatura em 3c: apagar uma das cotas de 2,80 m (mantendo o mesmo link) muda a assinatura
+var regsPedComp = AnaliseProjetoLegal.MarcarConferenciaManual(null, achPedComp, TipoConferenciaManual.JaConferido, "ok", "30/12/2026");
+var fPedMenosUmaCota = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Planta e Corte",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vPcPl", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "ambSacLink", Nome = "Sacada frontal", AreaM2 = 6 }),
+                ParedesExternas = GrupoLido<ParedeExternaLida>.ComItens(
+                    new ParedeExternaLida { ElementoId = "pA1", NomeTipo = "Alvenaria 15", EspessuraM = 0.15 },
+                    new ParedeExternaLida { ElementoId = "pA2", NomeTipo = "Alvenaria 15", EspessuraM = 0.15 },
+                    new ParedeExternaLida { ElementoId = "pB1", NomeTipo = "Bloco 18", EspessuraM = 0.18 },
+                    new ParedeExternaLida { ElementoId = "pRev1", NomeTipo = "Reboco", EspessuraM = 0.03 },
+                    new ParedeExternaLida { ElementoId = "pRev2", NomeTipo = "Reboco", EspessuraM = 0.03 })
+            },
+            new VistaLida
+            {
+                VistaId = "vPcCt", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte,
+                Cotas = GrupoLido<CotaLida>.ComItens(
+                    new CotaLida { ElementoId = "cPdA", ValorM = 2.80 },
+                    new CotaLida { ElementoId = "cPdC", ValorM = 3.00 })
+            })
+    }
+};
+var resPedMenosCota = AnaliseProjetoLegal.Executar(fPedMenosUmaCota, dadosDoProjetoOk, pelotas, cfgPl);
+AnaliseProjetoLegal.AplicarConferenciasManuais(resPedMenosCota, regsPedComp);
+Certo("3c (Assinatura PED-1): apagar 1 cota de 2,80 m faz o cartão conferido voltar",
+    !resPedMenosCota.Achados.Single(a => a.RegraId == "PED-1").EstaConferidoManualmente
+    && resPedMenosCota.Achados.Single(a => a.RegraId == "PED-1").MudouDesdeConferencia);
+
+// 5. Box: só conta como vaga com número ou letra; "Box" de banheiro é ignorado; família de vaga conta sempre; quadro do plugin mantém "box"
+var fBoxBanheiro = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Planta",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vBoxB", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Textos = GrupoLido<TextoLido>.ComItens(
+                new TextoLido { ElementoId = "tb1", Texto = "Box de vidro" },
+                new TextoLido { ElementoId = "tb2", Texto = "Box" })
+        })
+    }
+};
+var achBoxBanh = AnaliseProjetoLegal.Executar(fBoxBanheiro, dadosMulti1B, pelotas, cfgPl).Achados.Single(a => a.RegraId == "VAG-1");
+Certo("5 (Box): 'Box' e 'Box de vidro' não contam como vaga em VAG-1",
+    achBoxBanh.Mensagem.Contains("Encontrado: nenhum item localizado"));
+
+var fBoxVaga = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001", Nome = "Planta",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vBoxV", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Textos = GrupoLido<TextoLido>.ComItens(
+                new TextoLido { ElementoId = "tbv1", Texto = "Box 12" },
+                new TextoLido { ElementoId = "tbv2", Texto = "Box A" }),
+            VagasFamilia = GrupoLido<VagaFamiliaLida>.ComItens(new VagaFamiliaLida { ElementoId = "vfBox", Nome = "Box" })
+        })
+    }
+};
+var achBoxVaga = AnaliseProjetoLegal.Executar(fBoxVaga, dadosMulti1B, pelotas, cfgPl).Achados.Single(a => a.RegraId == "VAG-1");
+var dadosQuadroBox = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Multifamiliar, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026",
+    Quadro = new QuadroLido { FoiLido = true, Presente = true, EhDoPlugin = true, Linhas = new List<LinhaQuadroLida> { new LinhaQuadroLida { Chave = "vagas", Nome = "Box", Valor = "10" } } }
+};
+var achQuadroBox = AnaliseProjetoLegal.Executar(fBoxBanheiro, dadosQuadroBox, pelotas, cfgPl).Achados.Single(a => a.RegraId == "QUA-2");
+Certo("5 (Box): 'Box 12', 'Box A', família 'Box' e linha 'Box' no quadro do plugin contam como vaga",
+    achBoxVaga.Mensagem.Contains("2 texto(s) de vaga")
+    && achBoxVaga.Mensagem.Contains("1 família(s) de vaga")
+    && achQuadroBox.Mensagem.Contains("vagas no quadro"));
 
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

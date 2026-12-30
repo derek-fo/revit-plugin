@@ -138,6 +138,7 @@
     "peDireitoMinM": 2.5,
     "guardaCorpoMinM": 1.1,
     "paredeExternaMinM": 0.22,
+    "paredeRevestimentoMaxM": 0.08,
     "conferidoNaLei": false,
     "termosPeDireito": [
       "pe-direito",
@@ -150,8 +151,7 @@
     ],
     "termosSacada": [
       "sacada",
-      "varanda",
-      "balcao"
+      "varanda"
     ],
     "termosDivisoriaSacada": [
       "divisoria de sacada",

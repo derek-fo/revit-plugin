@@ -428,6 +428,7 @@ namespace Prancheta.Regras
         public double PeDireitoMinM { get; set; } = 2.50;
         public double GuardaCorpoMinM { get; set; } = 1.10;
         public double ParedeExternaMinM { get; set; } = 0.22;
+        public double ParedeRevestimentoMaxM { get; set; } = 0.08;
         public bool ConferidoNaLei { get; set; }
         public List<string> TermosPeDireito { get; set; } = new List<string>();
         public List<string> TermosGuardaCorpo { get; set; } = new List<string>();
