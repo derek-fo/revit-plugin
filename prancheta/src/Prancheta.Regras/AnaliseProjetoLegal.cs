@@ -30,13 +30,13 @@ namespace Prancheta.Regras
             RegexOptions.Compiled);
         private static readonly Regex RegexAreaM2Texto = new Regex(@"(?i)(?:\d+(?:[.,]\d+)?\s*m(?:²|2)|(?<![\p{L}\p{N}])m(?:²|2))(?![\p{L}\p{N}])", RegexOptions.Compiled);
         private static readonly ConcurrentDictionary<string, Regex> CacheRegexPalavraInteira = new ConcurrentDictionary<string, Regex>(StringComparer.Ordinal);
-        private static readonly HashSet<string> RegrasQuadroAntigo = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "PER-2", "QUA-1", "QUA-5", "ALT-2" };
+        private static readonly HashSet<string> RegrasQuadroAntigo = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "PER-2", "QUA-1", "QUA-5", "ALT-2", "QUA-2" };
 
         private static readonly string[] RegrasAtivas =
         {
-            "FOL-1", "FOL-2", "FOL-4", "FOL-5", "FOL-6", "FOL-7", "FOL-8", "FOL-9", "FOL-10", "FOL-11", "FOL-12", "FOL-13",
-            "SEL-1", "SEL-2", "SIT-5", "SIT-2", "PAS-1", "FEC-1", "PER-1", "QUA-1", "QUA-5", "PER-2", "ESQ-1", "ESQ-3", "ESC-1", "ALT-2",
-            "NIV-1", "ESC-2", "VAG-2", "PER-3", "REC-4", "ACE-2"
+            "FOL-1", "FOL-2", "FOL-3", "FOL-4", "FOL-5", "FOL-6", "FOL-7", "FOL-8", "FOL-9", "FOL-10", "FOL-11", "FOL-12", "FOL-13",
+            "SEL-1", "SEL-2", "SIT-5", "SIT-2", "PAS-1", "FEC-1", "PER-1", "QUA-1", "QUA-5", "QUA-2", "PER-2", "ESQ-1", "ESQ-3", "ESC-1", "ALT-2",
+            "NIV-1", "ESC-2", "VAG-1", "VAG-2", "PER-3", "REC-1", "PED-1", "ACE-2", "FOT-1"
         };
 
         public static int ContarPavimentosPlantas(IEnumerable<FolhaLida> folhas)
@@ -108,7 +108,7 @@ namespace Prancheta.Regras
                     if (!quadroAntigoEmitido)
                     {
                         quadroAntigoEmitido = true;
-                        resultado.Achados.Add(CriarAchadoQuadroAntigo(dados));
+                        resultado.Achados.Add(CriarAchadoQuadroAntigo(dados, ordenadas, config));
                     }
                     continue;
                 }
@@ -359,6 +359,7 @@ namespace Prancheta.Regras
             {
                 "FOL-1" => Lista(AvaliarFol1(regra, folhas)),
                 "FOL-2" => AvaliarFol2(regra, folhas, dados, config),
+                "FOL-3" => Lista(AvaliarFol3(regra, folhas, config)),
                 "FOL-4" => AvaliarFol4(regra, folhas),
                 "FOL-5" => Lista(AvaliarFol5(regra, folhas)),
                 "FOL-6" => Lista(AvaliarFol6(regra, folhas)),
@@ -378,6 +379,7 @@ namespace Prancheta.Regras
                 "PER-1" => Lista(AvaliarPer1(regra, folhas, config)),
                 "QUA-1" => Lista(AvaliarQua1(regra, dados, config.Tolerancias)),
                 "QUA-5" => Lista(AvaliarQua5(regra, dados, config.Tolerancias)),
+                "QUA-2" => AvaliarQuaUnidadesEVagas(regra, folhas, dados, config),
                 "PER-2" => Lista(AvaliarPer2(regra, folhas, dados, cidade, config)),
                 "ESQ-1" => Lista(AvaliarEsq1(regra, folhas)),
                 "ESQ-3" => AvaliarEsq3(regra, folhas, config.Tolerancias),
@@ -385,10 +387,13 @@ namespace Prancheta.Regras
                 "ALT-2" => Lista(AvaliarAlt2(regra, folhas, dados, config.Tolerancias)),
                 "NIV-1" => AvaliarNiv1(regra, folhas, dados, config, config.Tolerancias),
                 "ESC-2" => Lista(AvaliarEsc2(regra, folhas, config, config.Tolerancias)),
+                "VAG-1" => Lista(AvaliarVag1(regra, folhas, config, config.Tolerancias)),
                 "VAG-2" => Lista(AvaliarVag2(regra, folhas, config, config.Tolerancias)),
                 "PER-3" => Lista(AvaliarPer3(regra, folhas, config)),
-                "REC-4" => Lista(AvaliarRec4(regra, dados)),
+                "REC-1" => Lista(AvaliarRecuosEDivisas(regra, folhas, dados, cidade, config)),
+                "PED-1" => Lista(AvaliarAlturasEProtecoes(regra, folhas, dados, config, config.Tolerancias)),
                 "ACE-2" => Lista(AvaliarAcessibilidade(regra, folhas, dados, config)),
+                "FOT-1" => Lista(AvaliarLembretesFinais(regra, folhas, dados, config)),
                 _ => new List<AchadoProjetoLegal>()
             };
         }
@@ -450,30 +455,64 @@ namespace Prancheta.Regras
             && !dados.Quadro.QuadroForaDasFolhas
             && (dados.Quadro.QuadroAntigoTextosSoltos || !dados.Quadro.EhDoPlugin);
 
-        private static AchadoProjetoLegal CriarAchadoQuadroAntigo(DadosProjetoLegal dados)
+        private static AchadoProjetoLegal CriarAchadoQuadroAntigo(DadosProjetoLegal dados, List<FolhaLida> folhas, ConfigProjetoLegal config)
         {
+            var ids = new List<string> { "PER-2", "QUA-1", "QUA-5", "ALT-2" };
+            var extrasMsg = new List<string>();
+            if (dados?.TipoProjeto == TipoProjetoLegal.Multifamiliar)
+            {
+                ids.Add("QUA-2");
+                extrasMsg.Add("unidades privativas, unidades PcD e vagas (QUA-2)");
+            }
+            else if (dados?.TipoProjeto == TipoProjetoLegal.Comercial)
+            {
+                ids.Add("QUA-3");
+                extrasMsg.Add("unidades comerciais, área privativa de cada uma e vagas (QUA-3)");
+            }
+
+            var reformaAchados = DetectarIndicacoesReforma(folhas, dados, config);
+            if (reformaAchados.Count > 0)
+            {
+                ids.Add("QUA-4");
+                extrasMsg.Add("existente com Habite-se, a regularizar, a demolir, a construir e total (QUA-4)");
+            }
+
+            var idsTexto = string.Join(", ", ids);
+            var idsFrase = ids.Count > 1
+                ? string.Join(", ", ids.Take(ids.Count - 1)) + " e " + ids[ids.Count - 1]
+                : ids[0];
             var regraUnica = new RegraProjetoLegal
             {
-                Id = "PER-2, QUA-1, QUA-5, ALT-2",
+                Id = idsTexto,
                 Titulo = "Quadro de áreas antigo",
                 Prioridade = "Alta",
                 Modo = "P",
-                Artigo = "CO 21; parecer; CO 17 a 20"
+                Artigo = "CO 21, 34; parecer; CO 17 a 20"
             };
-            var textosQuadro = (dados?.Quadro?.TextosQuadroAntigo ?? new List<string>())
+            var baseAssinatura = (dados?.Quadro?.TextosQuadroAntigo ?? new List<string>())
                 .Where(t => !string.IsNullOrWhiteSpace(t))
                 .Select(t => "quadro:" + InventarioFolhas.ResumirTexto(t, 0))
                 .OrderBy(t => t, StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            var avisoSemTextos = textosQuadro.Count == 0
+            var semTextosQuadro = baseAssinatura.Count == 0;
+            baseAssinatura.Add($"tipo:{dados?.TipoProjeto}");
+            foreach (var r in reformaAchados)
+                baseAssinatura.Add($"ref:{r.Chave}");
+
+            var avisoSemTextos = semTextosQuadro
                 ? " Atenção: não foi possível identificar os textos deste quadro, portanto o plugin não percebe mudanças feitas nele."
                 : "";
+            var complementoExtras = extrasMsg.Count > 0
+                ? $" Conferir também no quadro: {string.Join("; ", extrasMsg)}."
+                : "";
+
             return CriarAchado(
                 regraUnica,
                 SituacaoAchado.ConferirAMao,
-                $"Quadro antigo em textos soltos: não foi possível conferir PER-2, QUA-1, QUA-5 e ALT-2 automaticamente. Confira à mão ou desenhe o quadro pelo plugin.{avisoSemTextos}",
-                "quadro antigo (PER-2, QUA-1, QUA-5, ALT-2)",
-                baseAssinatura: textosQuadro);
+                $"Quadro antigo em textos soltos: não foi possível conferir {idsFrase} automaticamente. Confira à mão ou desenhe o quadro pelo plugin.{complementoExtras}{avisoSemTextos}",
+                $"quadro antigo ({idsTexto})",
+                reformaAchados.Select(r => r.Local).Where(l => l != null),
+                baseAssinatura: baseAssinatura);
         }
 
         private static List<AchadoProjetoLegal> Lista(AchadoProjetoLegal a) => new List<AchadoProjetoLegal> { a };
@@ -3772,79 +3811,986 @@ namespace Prancheta.Regras
             return CriarAchado(regra, SituacaoAchado.ConferirAMao, string.Join("; ", partes) + ".", temArborizacao ? "vegetação indicada" : "sem indicação", locais, baseAssinatura: baseAssinatura);
         }
 
-        // REC-4: Sempre ConferirAMao, usando a altura do estudo gravado (ou ambos os regimes sem estudo)
-        private static AchadoProjetoLegal AvaliarRec4(RegraProjetoLegal regra, DadosProjetoLegal dados)
+        // A. Recuos e divisas (REC-1, REC-2, REC-3, REC-4, BAL-1, JAN-1): sempre ConferirAMao
+        private static AchadoProjetoLegal AvaliarRecuosEDivisas(
+            RegraProjetoLegal regra,
+            List<FolhaLida> folhas,
+            DadosProjetoLegal dados,
+            Cidade cidade,
+            ConfigProjetoLegal config)
         {
-            if (dados.AlturaEstudoGravadoM.HasValue && dados.AlturaEstudoGravadoM.Value > 0)
-            {
-                var h = dados.AlturaEstudoGravadoM.Value;
-                var baseRec = new[] { string.Format(CultureInfo.InvariantCulture, "altura_estudo:{0:0.00}", h) };
-                if (h <= 10.0 + 0.01)
-                    return CriarAchado(regra, SituacaoAchado.ConferirAMao,
-                        string.Format(Br, "Estudo gravado ({0:0.00} m, até 10 m): recuo de fundos mínimo de 3,00 m (PD 123, V).", h),
-                        string.Format(Br, "H = {0:0.00} m → 3,00 m", h), baseAssinatura: baseRec);
+            var cfgRec = config.Recuos ?? new LimitesRecuosProjetoLegal();
+            var altMaxFundos = cfgRec.AlturaMaxConstrucaoFundosM > 0 ? cfgRec.AlturaMaxConstrucaoFundosM : 4.00;
+            var termosRecuo = cfgRec.TermosRecuo?.Count > 0
+                ? cfgRec.TermosRecuo
+                : new List<string> { "recuo", "afastamento", "recuo frontal", "recuo de frente", "recuo lateral", "recuo de fundos" };
+            var termosBalanco = cfgRec.TermosBalanco?.Count > 0
+                ? cfgRec.TermosBalanco
+                : new List<string> { "balanco", "sacada em balanco", "marquise", "projecao em balanco" };
+            var termosPergolado = cfgRec.TermosPergolado?.Count > 0
+                ? cfgRec.TermosPergolado
+                : new List<string> { "pergolado", "pergola" };
+            var termosSemCobertura = cfgRec.TermosSemCobertura?.Count > 0
+                ? cfgRec.TermosSemCobertura
+                : new List<string> { "sem cobertura" };
+            var termosConstrucaoFundos = cfgRec.TermosConstrucaoFundos?.Count > 0
+                ? cfgRec.TermosConstrucaoFundos
+                : new List<string> { "edicula", "quiosque", "construcao nos fundos", "construcao no recuo" };
 
-                var r = Math.Round(0.4 * h / 2.0, 2);
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao,
-                    string.Format(Br, "Estudo gravado ({0:0.00} m): R = 0,4 × {0:0.00} / 2 = {1:0.00} m (PD 124, §1º, a); um analista já pediu 3,00 m; confirme com a prefeitura.", h, r),
-                    string.Format(Br, "H = {0:0.00} m → R = {1:0.00} m", h, r), baseAssinatura: baseRec);
-            }
-
-            if (dados.TipoProjeto == TipoProjetoLegal.Casa)
-            {
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao,
-                    "Até 10 m, fundos de 3,00 m (PD 123, V); regime de 13 m, 2,60 m (PD 124, §1º, a), um analista já pediu 3,00 m, confirme com a prefeitura.",
-                    "sem altura gravada",
-                    baseAssinatura: new[] { "casa_sem_altura" });
-            }
-
-            return CriarAchado(regra, SituacaoAchado.ConferirAMao,
-                "Sem estudo de viabilidade gravado — rode a Viabilidade para apurar a altura. Até 10 m: fundos de 3,00 m (PD 123, V). Regime de 13 m: R = 0,4 × H / 2 = 2,60 m (PD 124, §1º, a; um analista já pediu 3,00 m; confirme com a prefeitura).",
-                "sem estudo gravado");
-        }
-
-        // ACE-2, ACE-3 e ACE-4: cartão único "Acessibilidade", sempre ConferirAMao com links para ambientes encontrados
-        private static AchadoProjetoLegal AvaliarAcessibilidade(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados, ConfigProjetoLegal config)
-        {
             var vistas = folhas.Where(f => !f.Placeholder && !EhCapa(f) && f.Vistas.FoiLido)
-                .SelectMany(f => f.Vistas.Itens.Where(v => v.Tipo == TipoVistaLegal.Planta).Select(v => (f.Numero, Vista: v)))
+                .SelectMany(f => f.Vistas.Itens
+                    .Where(v => v.Tipo == TipoVistaLegal.Situacao || v.Tipo == TipoVistaLegal.Localizacao || v.Tipo == TipoVistaLegal.Planta || v.Tipo == TipoVistaLegal.Cobertura || v.Tipo == TipoVistaLegal.Corte || v.Tipo == TipoVistaLegal.Fachada)
+                    .Select(v => (f.Numero, Vista: v)))
                 .ToList();
 
+            var naoLidos = new List<string>();
             var locais = new List<LocalAchado>();
             var baseAssinatura = new List<string> { $"tipo:{dados.TipoProjeto}" };
-            var termosAce = new List<string> { "wc pcd", "bwc pcd", "sanitario pcd", "banheiro pcd", "corredor", "circulacao", "hall", "elevador" };
-            if (dados.TipoProjeto == TipoProjetoLegal.Multifamiliar)
-                termosAce.AddRange(new[] { "unidade pcd", "apartamento pcd", "apto pcd", "uh pcd" });
+            if (dados.AlturaEstudoGravadoM.HasValue)
+                baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "h_estudo:{0:0.00}", dados.AlturaEstudoGravadoM.Value));
+            if (dados.BalancoMaximoEstudoGravadoM.HasValue)
+                baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "bal_estudo:{0:0.00}", dados.BalancoMaximoEstudoGravadoM.Value));
+
+            var temRecuo = false;
+            var temBalanco = false;
+            var temPergoladoComSemCob = false;
+            var temPergoladoSemAviso = false;
+            var temConstrucaoFundos = false;
+
+            if (folhas.Where(f => !f.Placeholder && !EhCapa(f)).Any(f => !f.Vistas.FoiLido))
+                naoLidos.Add("vistas");
 
             foreach (var (folha, vista) in vistas)
             {
-                if (vista.Ambientes.FoiLido)
-                    foreach (var a in vista.Ambientes.Itens.Where(a => ContemComSinonimos(a.Nome, termosAce, config)))
+                if (!vista.Textos.FoiLido) naoLidos.Add($"textos ({folha}/{vista.Nome})");
+                if (!vista.Anotacoes.FoiLido) naoLidos.Add($"anotações ({folha}/{vista.Nome})");
+
+                var textosVista = (vista.Textos.FoiLido ? vista.Textos.Itens : Enumerable.Empty<TextoLido>())
+                    .Concat(vista.Anotacoes.FoiLido ? vista.Anotacoes.Itens : Enumerable.Empty<TextoLido>());
+
+                foreach (var t in textosVista)
+                {
+                    if (string.IsNullOrWhiteSpace(t.Texto)) continue;
+                    var achou = false;
+
+                    if (ContemTermoPalavraInteira(t.Texto, termosRecuo, config))
                     {
-                        locais.Add(Loc(folha, vista.Nome, a.ElementoId, a.PosicaoMm, vista.VistaId, a.Nome));
-                        baseAssinatura.Add($"amb:{folha}|{vista.VistaId}|{a.ElementoId}|{a.Nome}");
+                        temRecuo = true;
+                        achou = true;
+                        baseAssinatura.Add($"rec:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
                     }
-                if (vista.Textos.FoiLido)
-                    foreach (var t in vista.Textos.Itens.Where(t => ContemComSinonimos(t.Texto, termosAce, config)))
+                    if (ContemTermoPalavraInteira(t.Texto, termosBalanco, config))
                     {
-                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 30)));
-                        baseAssinatura.Add($"txt:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                        temBalanco = true;
+                        achou = true;
+                        baseAssinatura.Add($"bal:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
                     }
-                if (vista.Anotacoes.FoiLido)
-                    foreach (var t in vista.Anotacoes.Itens.Where(t => ContemComSinonimos(t.Texto, termosAce, config)))
+                    if (ContemTermoPalavraInteira(t.Texto, termosPergolado, config))
                     {
-                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 30)));
-                        baseAssinatura.Add($"anot:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                        achou = true;
+                        if (ContemTermoPalavraInteira(t.Texto, termosSemCobertura, config))
+                        {
+                            temPergoladoComSemCob = true;
+                            baseAssinatura.Add($"perg_ok:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                        }
+                        else
+                        {
+                            temPergoladoSemAviso = true;
+                            baseAssinatura.Add($"perg_sem:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                        }
                     }
+                    if (ContemTermoPalavraInteira(t.Texto, termosConstrucaoFundos, config))
+                    {
+                        temConstrucaoFundos = true;
+                        achou = true;
+                        baseAssinatura.Add($"fundos:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                    }
+
+                    if (achou)
+                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 40)));
+                }
+            }
+
+            // REC-4: mantém sempre 2,60 m e 3,00 m; em Casa sem estudo não manda rodar Viabilidade
+            string textoRec4;
+            if (dados.AlturaEstudoGravadoM.HasValue && dados.AlturaEstudoGravadoM.Value > 0)
+            {
+                var h = dados.AlturaEstudoGravadoM.Value;
+                if (h <= 10.0 + 0.01)
+                    textoRec4 = string.Format(Br, "Recuo de fundos (REC-4) — estudo gravado ({0:0.00} m, até 10 m): mínimo de 3,00 m (PD 123, V; no regime de 13 m seria 2,60 m).", h);
+                else
+                {
+                    var r = Math.Round(0.4 * h / 2.0, 2);
+                    textoRec4 = string.Format(Br, "Recuo de fundos (REC-4) — estudo gravado ({0:0.00} m): R = 0,4 × {0:0.00} / 2 = {1:0.00} m (PD 124, §1º, a; regime de 13 m: 2,60 m); um analista já pediu 3,00 m; confirme com a prefeitura.", h, r);
+                }
+            }
+            else if (dados.TipoProjeto == TipoProjetoLegal.Casa)
+            {
+                textoRec4 = "Recuo de fundos (REC-4): até 10 m, fundos de 3,00 m (PD 123, V); regime de 13 m, 2,60 m (PD 124, §1º, a), um analista já pediu 3,00 m, confirme com a prefeitura.";
+            }
+            else
+            {
+                textoRec4 = "Recuo de fundos (REC-4): sem estudo de viabilidade gravado — rode a Viabilidade para apurar a altura. Até 10 m: fundos de 3,00 m (PD 123, V). Regime de 13 m: R = 0,4 × H / 2 = 2,60 m (PD 124, §1º, a; um analista já pediu 3,00 m; confirme com a prefeitura).";
+            }
+
+            var encontrados = new List<string>();
+            var possiveis = new List<string>();
+            var faltam = new List<string>();
+
+            if (temRecuo) encontrados.Add("textos de recuo (REC-1)");
+            else faltam.Add("indicação e cotas de recuos (REC-1)");
+
+            var divisorBal = cidade?.Balanco?.Divisor > 0 ? cidade.Balanco.Divisor : 20.0;
+            var artBal = !string.IsNullOrWhiteSpace(cidade?.Balanco?.Artigo) ? cidade.Balanco.Artigo : "CO 132";
+            var limiteBalTxt = dados.BalancoMaximoEstudoGravadoM.HasValue && dados.BalancoMaximoEstudoGravadoM.Value > 0
+                ? string.Format(Br, "limite do estudo {0:0.00} m ({1})", dados.BalancoMaximoEstudoGravadoM.Value, artBal)
+                : string.Format(Br, "limite L/{0:0} ({1})", divisorBal, artBal);
+            if (temBalanco) encontrados.Add($"balanço/sacada em balanço ({limiteBalTxt}; BAL-1)");
+
+            if (temPergoladoComSemCob) encontrados.Add("pergolado indicado como \"sem cobertura\" (REC-3)");
+            if (temPergoladoSemAviso) faltam.Add("pergolado sem indicação de \"sem cobertura\" no texto (REC-3)");
+
+            if (temConstrucaoFundos) possiveis.Add($"possível construção no recuo de fundos — indicar altura (parecer limitou a {altMaxFundos.ToString("0.00", Br)} m, a confirmar; REC-2)");
+
+            var naoLidosOrd = naoLidos.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            if (naoLidosOrd.Count > 0)
+            {
+                faltam.Add($"grupos não lidos ({string.Join(", ", naoLidosOrd.Take(4))})");
+                baseAssinatura.AddRange(naoLidosOrd.Select(x => "nl:" + x));
             }
 
             var lembretes = new List<string>
             {
+                textoRec4,
+                string.Format(Br, "Construção no recuo de fundos (REC-2): lembrar de indicar a altura (um parecer limitou a {0:0.00} m, a confirmar).", altMaxFundos),
+                "Janela voltada para a divisa (JAN-1): lembrar de cotar a distância até o terreno vizinho (Código Civil 1301)."
+            };
+            if (!temBalanco)
+                lembretes.Add($"Balanço (BAL-1): se houver balanço ou sacada em balanço, indicar e cotar dentro do limite ({limiteBalTxt}).");
+
+            baseAssinatura.AddRange(encontrados.Select(x => "enc:" + x));
+            baseAssinatura.AddRange(possiveis.Select(x => "poss:" + x));
+            baseAssinatura.AddRange(faltam.Select(x => "falta:" + x));
+
+            var txtEnc = encontrados.Count > 0 ? string.Join("; ", encontrados) : "nenhum item localizado";
+            var blocoPoss = possiveis.Count > 0 ? $" Possível: {string.Join("; ", possiveis)}." : "";
+            var blocoFalta = faltam.Count > 0 ? $" Falta: {string.Join("; ", faltam)}." : "";
+            var msg = $"Encontrado: {txtEnc}.{blocoPoss}{blocoFalta} {string.Join(" ", lembretes)}";
+            var resumo = naoLidosOrd.Count > 0 && encontrados.Count == 0
+                ? "não lido"
+                : (encontrados.Count > 0 ? string.Join(", ", encontrados.Take(3)) : "conferir recuos e divisas");
+
+            var regraCartao = new RegraProjetoLegal
+            {
+                Id = regra.Id,
+                Titulo = "Recuos e divisas",
+                Prioridade = regra.Prioridade,
+                Tipos = regra.Tipos,
+                Modo = "P",
+                Artigo = regra.Artigo
+            };
+            return CriarAchado(regraCartao, SituacaoAchado.ConferirAMao, msg, resumo, locais, baseAssinatura: baseAssinatura);
+        }
+
+        // B. Alturas e proteções (PED-1, GUA-1, SAC-1, PAR-1, ALT-1): sempre ConferirAMao
+        private static AchadoProjetoLegal AvaliarAlturasEProtecoes(
+            RegraProjetoLegal regra,
+            List<FolhaLida> folhas,
+            DadosProjetoLegal dados,
+            ConfigProjetoLegal config,
+            ToleranciasProjetoLegal tol)
+        {
+            var cfgAlt = config.AlturasProtecoes ?? new LimitesAlturasProtecoesProjetoLegal();
+            var pdMin = cfgAlt.PeDireitoMinM > 0 ? cfgAlt.PeDireitoMinM : 2.50;
+            var guaMin = cfgAlt.GuardaCorpoMinM > 0 ? cfgAlt.GuardaCorpoMinM : 1.10;
+            var parMin = cfgAlt.ParedeExternaMinM > 0 ? cfgAlt.ParedeExternaMinM : 0.22;
+            var ehCasa = dados.TipoProjeto == TipoProjetoLegal.Casa;
+
+            var termosPd = cfgAlt.TermosPeDireito?.Count > 0
+                ? cfgAlt.TermosPeDireito
+                : new List<string> { "pe-direito", "pe direito", "p.d." };
+            var termosGua = cfgAlt.TermosGuardaCorpo?.Count > 0
+                ? cfgAlt.TermosGuardaCorpo
+                : new List<string> { "guarda-corpo", "guarda corpo" };
+            var termosSac = cfgAlt.TermosSacada?.Count > 0
+                ? cfgAlt.TermosSacada
+                : new List<string> { "sacada", "varanda", "balcao" };
+            var termosDivSac = cfgAlt.TermosDivisoriaSacada?.Count > 0
+                ? cfgAlt.TermosDivisoriaSacada
+                : new List<string> { "divisoria de sacada", "divisoria da sacada", "divisoria lateral", "parede divisoria", "divisoria" };
+            var termosMuroTipo = cfgAlt.TermosMuroNomeTipo?.Count > 0
+                ? cfgAlt.TermosMuroNomeTipo
+                : new List<string> { "muro", "mureta", "fechamento", "divisa", "gradil" };
+
+            var ativas = folhas.Where(f => !f.Placeholder && !EhCapa(f)).ToList();
+            var naoLidos = new List<string>();
+            if (ativas.Any(f => !f.Vistas.FoiLido)) naoLidos.Add("vistas");
+
+            var vistas = ativas.Where(f => f.Vistas.FoiLido)
+                .SelectMany(f => f.Vistas.Itens.Select(v => (Folha: f.Numero, Vista: v)))
+                .ToList();
+            var plantas = vistas.Where(x => x.Vista.Tipo == TipoVistaLegal.Planta).ToList();
+            var cortes = vistas.Where(x => x.Vista.Tipo == TipoVistaLegal.Corte).ToList();
+            var fachadas = vistas.Where(x => x.Vista.Tipo == TipoVistaLegal.Fachada).ToList();
+
+            var locais = new List<LocalAchado>();
+            var baseAssinatura = new List<string> { $"tipo:{dados.TipoProjeto}" };
+            var encontrados = new List<string>();
+            var possiveis = new List<string>();
+            var faltam = new List<string>();
+
+            // 1. PED-1: nos cortes, texto de pé-direito e cotas >= 2,50 m (tratadas só como possíveis)
+            var textosPdAchados = new List<string>();
+            var cotasPdPossiveis = new List<(string Folha, VistaLida Vista, CotaLida Cota, double Val)>();
+            var cotasAlturaCortes = new List<double>();
+            foreach (var (folha, vista) in cortes)
+            {
+                if (!vista.Textos.FoiLido) naoLidos.Add($"textos ({folha}/{vista.Nome})");
+                if (!vista.Anotacoes.FoiLido) naoLidos.Add($"anotações ({folha}/{vista.Nome})");
+                if (!vista.Cotas.FoiLido) naoLidos.Add($"cotas ({folha}/{vista.Nome})");
+
+                var textosCorte = (vista.Textos.FoiLido ? vista.Textos.Itens : Enumerable.Empty<TextoLido>())
+                    .Concat(vista.Anotacoes.FoiLido ? vista.Anotacoes.Itens : Enumerable.Empty<TextoLido>());
+                foreach (var t in textosCorte)
+                {
+                    if (string.IsNullOrWhiteSpace(t.Texto)) continue;
+                    if (ContemTermoPalavraInteira(t.Texto, termosPd, config))
+                    {
+                        var resTxt = InventarioFolhas.ResumirTexto(t.Texto, 40);
+                        textosPdAchados.Add(resTxt);
+                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, resTxt));
+                        baseAssinatura.Add($"pd_txt:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                    }
+                }
+
+                if (vista.Cotas.FoiLido)
+                {
+                    foreach (var c in vista.Cotas.Itens)
+                    {
+                        if (c.EhCotaAltura && c.ValorM.HasValue && c.ValorM.Value > 0)
+                            cotasAlturaCortes.Add(c.ValorM.Value);
+
+                        var vals = ExtrairTodosValoresCotas(new[] { c });
+                        var validosPd = vals.Where(v => v >= pdMin - (tol?.DistanciaM ?? 0.01) - 1e-9).ToList();
+                        if (validosPd.Count > 0)
+                        {
+                            var menor = validosPd.Min();
+                            cotasPdPossiveis.Add((folha, vista, c, menor));
+                            locais.Add(Loc(folha, vista.Nome, c.ElementoId, c.PosicaoMm, vista.VistaId, string.Format(Br, "possível PD {0:0.00} m", menor)));
+                            baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "pd_cota:{0}|{1}|{2}|{3:0.00}", folha, vista.VistaId, c.ElementoId, menor));
+                        }
+                    }
+                }
+            }
+
+            var recCasaCo102 = ehCasa ? " (recomendação para casa unifamiliar, CO 102)" : "";
+            if (textosPdAchados.Count > 0)
+                possiveis.Add($"pé-direito citado nos cortes ({textosPdAchados.Count} texto(s); conferir mínimo de {pdMin.ToString("0.00", Br)} m; PED-1){recCasaCo102}");
+            if (cotasPdPossiveis.Count > 0)
+            {
+                var valsPdResumo = string.Join(", ", cotasPdPossiveis.Select(x => string.Format(Br, "{0:0.00} m", x.Val)).Distinct().OrderBy(x => x, StringComparer.OrdinalIgnoreCase).Take(4));
+                possiveis.Add($"cotas nos cortes a partir de {pdMin.ToString("0.00", Br)} m ({valsPdResumo}; confirme se são pé-direito; PED-1){recCasaCo102}");
+            }
+            if (textosPdAchados.Count == 0 && cotasPdPossiveis.Count == 0)
+                faltam.Add($"pé-direito nos cortes (mínimo de {pdMin.ToString("0.00", Br)} m; PED-1){recCasaCo102}");
+
+            // 2. Sacada, GUA-1 e SAC-1
+            var temSacada = false;
+            var guaAlturasOk = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var guaAlturasBaixas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var guaSemAltura = false;
+            var divSacAlturas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var divSacSemAltura = false;
+
+            foreach (var (folha, vista) in plantas.Concat(cortes).Concat(fachadas))
+            {
+                if (vista.Tipo == TipoVistaLegal.Planta)
+                {
+                    if (!vista.Ambientes.FoiLido) naoLidos.Add($"ambientes ({folha}/{vista.Nome})");
+                    if (!vista.Textos.FoiLido) naoLidos.Add($"textos ({folha}/{vista.Nome})");
+                    if (!vista.Anotacoes.FoiLido) naoLidos.Add($"anotações ({folha}/{vista.Nome})");
+                }
+                else if (vista.Tipo == TipoVistaLegal.Fachada)
+                {
+                    if (!vista.Textos.FoiLido) naoLidos.Add($"textos ({folha}/{vista.Nome})");
+                    if (!vista.Anotacoes.FoiLido) naoLidos.Add($"anotações ({folha}/{vista.Nome})");
+                }
+
+                if (vista.Ambientes.FoiLido)
+                {
+                    foreach (var a in vista.Ambientes.Itens.Where(a => ContemTermoPalavraInteira(a.Nome, termosSac, config)))
+                    {
+                        temSacada = true;
+                        baseAssinatura.Add($"sac_amb:{folha}|{vista.VistaId}|{a.ElementoId}|{a.Nome}");
+                    }
+                }
+
+                var textosVista = (vista.Textos.FoiLido ? vista.Textos.Itens : Enumerable.Empty<TextoLido>())
+                    .Concat(vista.Anotacoes.FoiLido ? vista.Anotacoes.Itens : Enumerable.Empty<TextoLido>());
+
+                foreach (var t in textosVista)
+                {
+                    if (string.IsNullOrWhiteSpace(t.Texto)) continue;
+                    var citouSacada = ContemTermoPalavraInteira(t.Texto, termosSac, config);
+                    if (citouSacada)
+                    {
+                        temSacada = true;
+                        baseAssinatura.Add($"sac_txt:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                    }
+
+                    if (ContemTermoPalavraInteira(t.Texto, termosGua, config))
+                    {
+                        var achouAlt = false;
+                        foreach (Match m in RegexAlturaTexto.Matches(t.Texto))
+                        {
+                            var valM = ExtrairAlturaEmMetros(m);
+                            if (!valM.HasValue) continue;
+                            achouAlt = true;
+                            var hTxt = string.Format(Br, "{0:0.00} m", valM.Value);
+                            if (valM.Value < guaMin - 1e-4) guaAlturasBaixas.Add(hTxt);
+                            else guaAlturasOk.Add(hTxt);
+                            baseAssinatura.Add($"gua_h:{folha}|{vista.VistaId}|{t.ElementoId}|{hTxt}");
+                        }
+                        if (!achouAlt) guaSemAltura = true;
+                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 40)));
+                        baseAssinatura.Add($"gua_txt:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                    }
+
+                    var ehDivSac = ContemTermoPalavraInteira(t.Texto, termosDivSac, config);
+                    if (ehDivSac && (citouSacada || ContemTermoPalavraInteira(t.Texto, new[] { "divisoria de sacada", "divisoria da sacada", "divisoria lateral", "parede divisoria" }, config)))
+                    {
+                        var achouAlt = false;
+                        foreach (Match m in RegexAlturaTexto.Matches(t.Texto))
+                        {
+                            var valM = ExtrairAlturaEmMetros(m);
+                            if (!valM.HasValue) continue;
+                            achouAlt = true;
+                            var hTxt = string.Format(Br, "{0:0.00} m", valM.Value);
+                            divSacAlturas.Add(hTxt);
+                            baseAssinatura.Add($"sac_div_h:{folha}|{vista.VistaId}|{t.ElementoId}|{hTxt}");
+                        }
+                        if (!achouAlt) divSacSemAltura = true;
+                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 40)));
+                        baseAssinatura.Add($"sac_div_txt:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                    }
+                }
+            }
+
+            if (guaAlturasBaixas.Count > 0)
+            {
+                var baixasOrd = string.Join(", ", guaAlturasBaixas.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+                faltam.Add($"ATENÇÃO: guarda-corpo abaixo de {guaMin.ToString("0.00", Br)} m ({baixasOrd}) — lembrar de somar a mureta e o guarda-corpo sobre ela (NBR 14718; GUA-1)");
+            }
+            if (guaAlturasOk.Count > 0)
+            {
+                var okOrd = string.Join(", ", guaAlturasOk.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+                encontrados.Add($"guarda-corpo indicado ({okOrd}; GUA-1)");
+            }
+            else if (guaSemAltura)
+            {
+                encontrados.Add("menção a guarda-corpo (GUA-1)");
+                faltam.Add($"altura do guarda-corpo (mínimo de {guaMin.ToString("0.00", Br)} m, somando mureta e guarda-corpo; GUA-1)");
+            }
+            else if (temSacada && guaAlturasBaixas.Count == 0)
+            {
+                faltam.Add($"guarda-corpo de sacada com altura mínima de {guaMin.ToString("0.00", Br)} m (somar mureta e guarda-corpo; GUA-1)");
+            }
+
+            if (divSacAlturas.Count > 0)
+            {
+                var divOrd = string.Join(", ", divSacAlturas.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+                encontrados.Add($"divisória de sacada com altura ({divOrd}; SAC-1)");
+            }
+            else if (divSacSemAltura)
+            {
+                encontrados.Add("menção a divisória de sacada (SAC-1)");
+                faltam.Add("altura da divisória da sacada voltada para o vizinho (CO 133; CC 1301; SAC-1)");
+            }
+            else if (temSacada)
+            {
+                faltam.Add("divisória de sacada voltada para o vizinho com altura indicada (CO 133; CC 1301; SAC-1)");
+            }
+
+            // 3. PAR-1: paredes externas (função Exterior, sem cortina e sem muro pelo nome do tipo) < 0,22 m
+            var paredesNaoLidas = false;
+            var paredesTodas = new List<(string Folha, VistaLida Vista, ParedeExternaLida Parede)>();
+            foreach (var (folha, vista) in plantas)
+            {
+                if (!vista.ParedesExternas.FoiLido)
+                {
+                    paredesNaoLidas = true;
+                    naoLidos.Add($"paredes externas ({folha}/{vista.Nome})");
+                    continue;
+                }
+                foreach (var p in vista.ParedesExternas.Itens)
+                    paredesTodas.Add((folha, vista, p));
+            }
+
+            var paredesDedup = DeduplicarMelhorPorElementoId(
+                paredesTodas.Where(x => !x.Parede.EhParedeCortina && !ContemTermoPalavraInteira(x.Parede.NomeTipo, termosMuroTipo, config)),
+                x => x.Parede.ElementoId,
+                x => x.Vista,
+                x => x.Parede.MesmoNivelVista);
+
+            var paredesFinas = paredesDedup
+                .Where(x => x.Parede.EspessuraM > 0 && x.Parede.EspessuraM < parMin - 1e-4)
+                .OrderBy(x => x.Parede.EspessuraM)
+                .ThenBy(x => x.Folha, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.Parede.ElementoId, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            foreach (var p in paredesDedup)
+                baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "par:{0}|{1}|{2}|{3}|{4:0.000}", p.Folha, p.Vista.VistaId, p.Parede.ElementoId, p.Parede.NomeTipo, p.Parede.EspessuraM));
+
+            if (paredesFinas.Count > 0)
+            {
+                var gruposEsp = paredesFinas
+                    .GroupBy(x => Math.Round(x.Parede.EspessuraM, 2))
+                    .OrderBy(g => g.Key)
+                    .Select(g => string.Format(Br, "{0} de {1:0.00} m", g.Count(), g.Key))
+                    .ToList();
+                encontrados.Add($"paredes externas abaixo de {parMin.ToString("0.00", Br)} m: {string.Join(", ", gruposEsp)} — lembrar do laudo técnico e da ART do laudo (CO 127, par. único; PAR-1){recCasaCo102}");
+                foreach (var pf in paredesFinas)
+                {
+                    var descPar = string.Format(Br, "{0} ({1:0.00} m)", string.IsNullOrWhiteSpace(pf.Parede.NomeTipo) ? "Parede externa" : pf.Parede.NomeTipo, pf.Parede.EspessuraM);
+                    locais.Add(Loc(pf.Folha, pf.Vista.Nome, pf.Parede.ElementoId, pf.Parede.PosicaoMm, pf.Vista.VistaId, descPar));
+                }
+            }
+            else if (!paredesNaoLidas && paredesDedup.Count > 0)
+            {
+                encontrados.Add($"paredes externas lidas ({paredesDedup.Count}) com espessura a partir de {parMin.ToString("0.00", Br)} m (PAR-1){recCasaCo102}");
+            }
+
+            // 4. ALT-1: só em Multifamiliar e Comercial (compara com estudo gravado)
+            if (dados.TipoProjeto == TipoProjetoLegal.Multifamiliar || dados.TipoProjeto == TipoProjetoLegal.Comercial)
+            {
+                var limAlt = dados.AlturaMaximaEstudoGravadoM.HasValue && dados.AlturaMaximaEstudoGravadoM.Value > 0
+                    ? dados.AlturaMaximaEstudoGravadoM
+                    : (dados.AlturaEstudoGravadoM.HasValue && dados.AlturaEstudoGravadoM.Value > 0 ? dados.AlturaEstudoGravadoM : null);
+
+                if (!limAlt.HasValue)
+                {
+                    faltam.Add("sem estudo de viabilidade gravado para conferir o limite de altura (ALT-1)");
+                    baseAssinatura.Add("alt1:sem_estudo");
+                }
+                else
+                {
+                    var detLim = dados.AlturaEstudoGravadoM.HasValue && dados.AlturaMaximaEstudoGravadoM.HasValue && Math.Abs(dados.AlturaMaximaEstudoGravadoM.Value - dados.AlturaEstudoGravadoM.Value) > 0.01
+                        ? string.Format(Br, "regime {0:0.00} m, máxima física {1:0.00} m", dados.AlturaEstudoGravadoM.Value, dados.AlturaMaximaEstudoGravadoM.Value)
+                        : string.Format(Br, "limite {0:0.00} m", limAlt.Value);
+                    baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "alt1_lim:{0:0.00}|{1:0.00}", dados.AlturaEstudoGravadoM ?? 0, dados.AlturaMaximaEstudoGravadoM ?? 0));
+
+                    double? altQuadro = null;
+                    if (dados.Quadro != null && dados.Quadro.FoiLido && dados.Quadro.Presente && dados.Quadro.EhDoPlugin && !dados.Quadro.QuadroForaDasFolhas)
+                        altQuadro = ExtrairPrimeiroNumeroBr(dados.Quadro.ObterValor("altura.exist"));
+
+                    if (altQuadro.HasValue)
+                    {
+                        baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "alt1_quadro:{0:0.00}", altQuadro.Value));
+                        var tolDist = tol?.DistanciaM ?? 0.01;
+                        if (altQuadro.Value <= limAlt.Value + tolDist + 1e-9)
+                            encontrados.Add(string.Format(Br, "altura no quadro ({0:0.00} m) dentro do estudo gravado ({1}; ALT-1)", altQuadro.Value, detLim));
+                        else
+                            faltam.Add(string.Format(Br, "altura no quadro ({0:0.00} m) acima do estudo gravado ({1}; ALT-1)", altQuadro.Value, detLim));
+                    }
+                    else if (cotasAlturaCortes.Count > 0)
+                    {
+                        var maiorCorte = cotasAlturaCortes.Max();
+                        baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "alt1_corte:{0:0.00}", maiorCorte));
+                        possiveis.Add(string.Format(Br, "maior cota de altura nos cortes ({0:0.00} m) frente ao estudo gravado ({1}; ALT-1)", maiorCorte, detLim));
+                    }
+                    else
+                    {
+                        faltam.Add($"conferir altura da edificação com o limite do estudo gravado ({detLim}; ALT-1)");
+                    }
+                }
+            }
+
+            var naoLidosOrd = naoLidos.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            if (naoLidosOrd.Count > 0)
+            {
+                faltam.Add($"grupos não lidos ({string.Join(", ", naoLidosOrd.Take(4))})");
+                baseAssinatura.AddRange(naoLidosOrd.Select(x => "nl:" + x));
+            }
+
+            baseAssinatura.Add($"sacada:{temSacada}");
+            baseAssinatura.AddRange(encontrados.Select(x => "enc:" + x));
+            baseAssinatura.AddRange(possiveis.Select(x => "poss:" + x));
+            baseAssinatura.AddRange(faltam.Select(x => "falta:" + x));
+
+            var txtEnc = encontrados.Count > 0 ? string.Join("; ", encontrados) : "nenhum item localizado";
+            var blocoPoss = possiveis.Count > 0 ? $" Possível: {string.Join("; ", possiveis)}." : "";
+            var blocoFalta = faltam.Count > 0 ? $" Falta: {string.Join("; ", faltam)}." : "";
+            var msg = $"Encontrado: {txtEnc}.{blocoPoss}{blocoFalta}";
+            var resumo = naoLidosOrd.Count > 0 && encontrados.Count == 0 && possiveis.Count == 0
+                ? "não lido"
+                : (encontrados.Count > 0 ? string.Join(", ", encontrados.Take(3)) : (possiveis.Count > 0 ? "itens possíveis" : "conferir alturas e proteções"));
+
+            var regraCartao = new RegraProjetoLegal
+            {
+                Id = regra.Id,
+                Titulo = "Alturas e proteções",
+                Prioridade = regra.Prioridade,
+                Tipos = regra.Tipos,
+                Modo = "P",
+                Artigo = regra.Artigo
+            };
+            return CriarAchado(regraCartao, SituacaoAchado.ConferirAMao, msg, resumo, locais, baseAssinatura: baseAssinatura);
+        }
+
+        // C. Vagas (VAG-1, VAG-3; tipos M e N): sempre ConferirAMao (VAG-2 continua separado)
+        private static AchadoProjetoLegal AvaliarVag1(RegraProjetoLegal regra, List<FolhaLida> folhas, ConfigProjetoLegal config, ToleranciasProjetoLegal tol)
+        {
+            const string LembreteManobra = "Lembrar: sem manobra de veículos sobre o passeio (VAG-3).";
+            var cfgVag = config.Vagas ?? new LimitesVagasProjetoLegal();
+            var compMin = cfgVag.ComprimentoMinM > 0 ? cfgVag.ComprimentoMinM : 5.00;
+            var distMaxMm = (tol?.DistanciaCotaProximaM > 0 ? tol.DistanciaCotaProximaM : 5.0) * 1000.0;
+            var tolDist = tol?.DistanciaM ?? 0.01;
+            var termosVaga = cfgVag.TermosVaga?.Count > 0
+                ? cfgVag.TermosVaga
+                : new List<string> { "vaga", "estacionamento", "box", "garagem" };
+
+            var vistas = folhas.Where(f => !f.Placeholder && !EhCapa(f) && f.Vistas.FoiLido)
+                .SelectMany(f => f.Vistas.Itens
+                    .Where(v => v.Tipo == TipoVistaLegal.Situacao || v.Tipo == TipoVistaLegal.Localizacao || v.Tipo == TipoVistaLegal.Planta)
+                    .Select(v => (f.Numero, Vista: v)))
+                .ToList();
+
+            var naoLidos = new List<string>();
+            if (folhas.Where(f => !f.Placeholder && !EhCapa(f)).Any(f => !f.Vistas.FoiLido))
+                naoLidos.Add("vistas");
+            foreach (var (folha, vista) in vistas)
+            {
+                if (!vista.Textos.FoiLido) naoLidos.Add($"textos ({folha}/{vista.Nome})");
+                if (!vista.Anotacoes.FoiLido) naoLidos.Add($"anotações ({folha}/{vista.Nome})");
+                if (!vista.Ambientes.FoiLido) naoLidos.Add($"ambientes ({folha}/{vista.Nome})");
+                if (!vista.Cotas.FoiLido) naoLidos.Add($"cotas ({folha}/{vista.Nome})");
+                if (!vista.VagasFamilia.FoiLido) naoLidos.Add($"famílias de vaga ({folha}/{vista.Nome})");
+            }
+
+            if (vistas.Count == 0 && naoLidos.Count == 0)
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, $"Nenhuma planta, situação ou localização encontrada para conferir vagas. {LembreteManobra}", "sem vistas");
+
+            var locais = new List<LocalAchado>();
+            var baseAssinatura = new List<string>();
+            var qtdTextosVaga = 0;
+            var qtdAmbVaga = 0;
+            var familiasVaga = new List<(string Folha, VistaLida Vista, VagaFamiliaLida Vaga)>();
+            var cotas5mProximas = new List<(string Folha, VistaLida Vista, CotaLida Cota)>();
+            var semPosicao = false;
+
+            foreach (var (folha, vista) in vistas)
+            {
+                var posicoesVaga = new List<PontoMm>();
+                if (vista.Textos.FoiLido)
+                    foreach (var t in vista.Textos.Itens.Where(t => ContemTermoPalavraInteira(t.Texto, termosVaga, config)))
+                    {
+                        qtdTextosVaga++;
+                        posicoesVaga.Add(t.PosicaoMm);
+                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 40)));
+                        baseAssinatura.Add($"txt:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                    }
+                if (vista.Anotacoes.FoiLido)
+                    foreach (var t in vista.Anotacoes.Itens.Where(t => ContemTermoPalavraInteira(t.Texto, termosVaga, config)))
+                    {
+                        qtdTextosVaga++;
+                        posicoesVaga.Add(t.PosicaoMm);
+                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 40)));
+                        baseAssinatura.Add($"anot:{folha}|{vista.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                    }
+                if (vista.Ambientes.FoiLido)
+                    foreach (var a in vista.Ambientes.Itens.Where(a => ContemTermoPalavraInteira(a.Nome, termosVaga, config)))
+                    {
+                        qtdAmbVaga++;
+                        posicoesVaga.Add(a.PosicaoMm);
+                        locais.Add(Loc(folha, vista.Nome, a.ElementoId, a.PosicaoMm, vista.VistaId, a.Nome));
+                        baseAssinatura.Add($"amb:{folha}|{vista.VistaId}|{a.ElementoId}|{a.Nome}");
+                    }
+                if (vista.VagasFamilia.FoiLido)
+                    foreach (var vf in vista.VagasFamilia.Itens)
+                    {
+                        familiasVaga.Add((folha, vista, vf));
+                        posicoesVaga.Add(vf.PosicaoMm);
+                    }
+
+                if (posicoesVaga.Count > 0 && vista.Cotas.FoiLido)
+                {
+                    var (proximas, sPos) = EncontrarCotasProximas(
+                        posicoesVaga,
+                        vista.Cotas.Itens,
+                        c => ExtrairTodosValoresCotas(new[] { c }).Any(v => v >= compMin - tolDist - 1e-9),
+                        distMaxMm);
+                    foreach (var c in proximas)
+                    {
+                        cotas5mProximas.Add((folha, vista, c));
+                        var maiorVal = ExtrairTodosValoresCotas(new[] { c }).Where(v => v >= compMin - tolDist - 1e-9).DefaultIfEmpty(compMin).Min();
+                        locais.Add(Loc(folha, vista.Nome, c.ElementoId, c.PosicaoMm, vista.VistaId, string.Format(Br, "cota vaga {0:0.00} m", maiorVal)));
+                        baseAssinatura.Add(string.Format(CultureInfo.InvariantCulture, "cota:{0}|{1}|{2}|{3:0.00}", folha, vista.VistaId, c.ElementoId, maiorVal));
+                    }
+                    if (sPos) semPosicao = true;
+                }
+            }
+
+            var familiasDedup = DeduplicarMelhorPorElementoId(
+                familiasVaga,
+                x => x.Vaga.ElementoId,
+                x => x.Vista,
+                x => x.Vaga.MesmoNivelVista);
+            foreach (var f in familiasDedup)
+            {
+                locais.Add(Loc(f.Folha, f.Vista.Nome, f.Vaga.ElementoId, f.Vaga.PosicaoMm, f.Vista.VistaId, string.IsNullOrWhiteSpace(f.Vaga.Nome) ? "Família de vaga" : f.Vaga.Nome));
+                baseAssinatura.Add($"fam:{f.Folha}|{f.Vista.VistaId}|{f.Vaga.ElementoId}|{f.Vaga.Nome}");
+            }
+
+            var encontrados = new List<string>();
+            var faltam = new List<string>();
+            var temAlgumaVaga = qtdTextosVaga > 0 || qtdAmbVaga > 0 || familiasDedup.Count > 0;
+
+            if (familiasDedup.Count > 0) encontrados.Add($"{familiasDedup.Count} família(s) de vaga");
+            if (qtdAmbVaga > 0) encontrados.Add($"{qtdAmbVaga} ambiente(s) de estacionamento/garagem");
+            if (qtdTextosVaga > 0) encontrados.Add($"{qtdTextosVaga} texto(s) de vaga");
+
+            var compMinTxt = string.Format(Br, "{0:0.00} m", compMin);
+            if (cotas5mProximas.Count > 0)
+                encontrados.Add($"cota(s) de {compMinTxt} ou mais próxima(s) ({cotas5mProximas.Count})");
+            else if (temAlgumaVaga)
+                faltam.Add(semPosicao
+                    ? $"não foi possível relacionar cota de {compMinTxt} ou mais por falta de posição (VAG-1)"
+                    : $"cota de comprimento mínimo de {compMinTxt} próxima às vagas (CO 159; VAG-1)");
+            else
+                faltam.Add($"indicação de vagas (textos, ambientes ou famílias) e cota de {compMinTxt} ou mais (CO 159; VAG-1)");
+
+            var naoLidosOrd = naoLidos.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            if (naoLidosOrd.Count > 0)
+            {
+                faltam.Add($"grupos não lidos ({string.Join(", ", naoLidosOrd.Take(4))})");
+                baseAssinatura.AddRange(naoLidosOrd.Select(x => "nl:" + x));
+            }
+
+            baseAssinatura.AddRange(encontrados.Select(x => "enc:" + x));
+            baseAssinatura.AddRange(faltam.Select(x => "falta:" + x));
+
+            var txtEnc = encontrados.Count > 0 ? string.Join("; ", encontrados) : "nenhum item localizado";
+            var blocoFalta = faltam.Count > 0 ? $" Falta: {string.Join("; ", faltam)}." : " Conferir à mão.";
+            var msg = $"Encontrado: {txtEnc}.{blocoFalta} {LembreteManobra}";
+            var resumo = naoLidosOrd.Count > 0 && !temAlgumaVaga
+                ? "não lido"
+                : (encontrados.Count > 0 ? string.Join(", ", encontrados.Take(3)) : "sem indicação");
+
+            var regraCartao = new RegraProjetoLegal
+            {
+                Id = regra.Id,
+                Titulo = "Vagas",
+                Prioridade = regra.Prioridade,
+                Tipos = regra.Tipos,
+                Modo = "P",
+                Artigo = regra.Artigo
+            };
+            return CriarAchado(regraCartao, SituacaoAchado.ConferirAMao, msg, resumo, locais, baseAssinatura: baseAssinatura);
+        }
+
+        private static List<(string Chave, LocalAchado Local)> DetectarIndicacoesReforma(List<FolhaLida> folhas, DadosProjetoLegal dados, ConfigProjetoLegal config)
+        {
+            var cfgQ = config?.QuadroUnidades ?? new ConfigQuadroUnidadesProjetoLegal();
+            var termosRef = cfgQ.TermosReforma?.Count > 0
+                ? cfgQ.TermosReforma
+                : new List<string> { "reforma", "a regularizar", "a demolir" };
+
+            var achados = new List<(string Chave, LocalAchado Local)>();
+            var vistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void Tentar(string origem, string texto, LocalAchado loc)
+            {
+                if (string.IsNullOrWhiteSpace(texto)) return;
+                if (!ContemTermoPalavraInteira(texto, termosRef, config)) return;
+                var chave = $"{origem}|{InventarioFolhas.ResumirTexto(texto, 0)}";
+                if (vistos.Add(chave))
+                    achados.Add((chave, loc));
+            }
+
+            if (dados != null)
+            {
+                Tentar("status", dados.StatusProjeto, null);
+                foreach (var p in dados.ParametrosProjeto ?? Enumerable.Empty<ParametroInventario>())
+                    Tentar($"proj:{p.Nome}", p.Valor, null);
+                if (dados.Quadro?.Linhas != null)
+                    foreach (var l in dados.Quadro.Linhas)
+                        Tentar($"q:{l.Chave}", $"{l.Nome} {l.Valor}", null);
+                if (dados.Quadro?.TextosQuadroAntigo != null)
+                    foreach (var t in dados.Quadro.TextosQuadroAntigo)
+                        Tentar("qant", t, null);
+            }
+
+            foreach (var f in (folhas ?? Enumerable.Empty<FolhaLida>()).Where(x => !x.Placeholder))
+            {
+                Tentar($"folha:{f.Numero}", f.Nome, Loc(f.Numero));
+                foreach (var p in f.ParametrosFolha)
+                    Tentar($"pf:{f.Numero}:{p.Nome}", p.Valor, Loc(f.Numero));
+                if (f.Selos.FoiLido)
+                    foreach (var s in f.Selos.Itens)
+                    {
+                        foreach (var p in s.Parametros) Tentar($"sp:{f.Numero}:{s.ElementoId}:{p.Nome}", p.Valor, Loc(f.Numero, "", s.ElementoId));
+                        foreach (var t in s.TextosFixos) Tentar($"st:{f.Numero}:{s.ElementoId}", t, Loc(f.Numero, "", s.ElementoId));
+                    }
+                if (f.TextosNaFolha.FoiLido)
+                    foreach (var t in f.TextosNaFolha.Itens)
+                        Tentar($"tf:{f.Numero}:{t.ElementoId}", t.Texto, Loc(f.Numero, "", t.ElementoId, t.PosicaoMm, descricao: InventarioFolhas.ResumirTexto(t.Texto, 40)));
+                if (f.Vistas.FoiLido)
+                    foreach (var v in f.Vistas.Itens)
+                    {
+                        if (v.Textos.FoiLido)
+                            foreach (var t in v.Textos.Itens)
+                                Tentar($"tv:{f.Numero}:{v.VistaId}:{t.ElementoId}", t.Texto, Loc(f.Numero, v.Nome, t.ElementoId, t.PosicaoMm, v.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 40)));
+                        if (v.Anotacoes.FoiLido)
+                            foreach (var t in v.Anotacoes.Itens)
+                                Tentar($"av:{f.Numero}:{v.VistaId}:{t.ElementoId}", t.Texto, Loc(f.Numero, v.Nome, t.ElementoId, t.PosicaoMm, v.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 40)));
+                    }
+            }
+
+            return achados;
+        }
+
+        // D. Quadro: unidades e vagas (QUA-2 M, QUA-3 N, QUA-4 só se reforma/a regularizar/a demolir): só no quadro do plugin; sempre ConferirAMao
+        private static List<AchadoProjetoLegal> AvaliarQuaUnidadesEVagas(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados, ConfigProjetoLegal config)
+        {
+            var ehMulti = dados.TipoProjeto == TipoProjetoLegal.Multifamiliar;
+            var ehCom = dados.TipoProjeto == TipoProjetoLegal.Comercial;
+            var reformaAchados = DetectarIndicacoesReforma(folhas, dados, config);
+            var temReforma = reformaAchados.Count > 0;
+
+            if (!ehMulti && !ehCom && !temReforma)
+                return new List<AchadoProjetoLegal>();
+
+            var regraCartao = new RegraProjetoLegal
+            {
+                Id = regra.Id,
+                Titulo = "Quadro: unidades e vagas",
+                Prioridade = regra.Prioridade,
+                Tipos = regra.Tipos,
+                Modo = "P",
+                Artigo = regra.Artigo
+            };
+
+            var locais = reformaAchados.Select(r => r.Local).Where(l => l != null).ToList();
+            var baseAssinatura = new List<string> { $"tipo:{dados.TipoProjeto}", $"reforma:{temReforma}" };
+            foreach (var r in reformaAchados) baseAssinatura.Add("ref:" + r.Chave);
+
+            var exigencias = new List<string>();
+            if (ehMulti) exigencias.Add("unidades privativas, unidades PcD e vagas (CO 34; QUA-2)");
+            if (ehCom) exigencias.Add("número de unidades comerciais, área privativa de cada uma e vagas (QUA-3)");
+            if (temReforma) exigencias.Add("existente com Habite-se, a regularizar, a demolir, a construir e total coerentes (QUA-4)");
+
+            if (dados.Quadro == null || !dados.Quadro.FoiLido || !dados.Quadro.Presente)
+                return Lista(CriarAchado(regraCartao, SituacaoAchado.ConferirAMao,
+                    $"Quadro de áreas do plugin não encontrado ou não lido. Conferir no quadro: {string.Join("; ", exigencias)}.",
+                    "sem quadro", locais, baseAssinatura: baseAssinatura));
+
+            if (dados.Quadro.QuadroForaDasFolhas)
+                return Lista(CriarAchado(regraCartao, SituacaoAchado.ConferirAMao,
+                    $"Quadro de áreas desenhado pelo plugin está fora das folhas PL-. Conferir no quadro: {string.Join("; ", exigencias)}.",
+                    "quadro fora das folhas PL-", locais, baseAssinatura: baseAssinatura));
+
+            var cfgQ = config.QuadroUnidades ?? new ConfigQuadroUnidadesProjetoLegal();
+            var linhas = dados.Quadro.Linhas ?? new List<LinhaQuadroLida>();
+            var textosLinhas = linhas.Select(l => $"{l.Chave} {l.Nome} {l.Valor}").ToList();
+            foreach (var l in linhas)
+                baseAssinatura.Add($"linha:{l.Chave}|{l.Nome}|{l.Valor}");
+
+            bool QuadroContem(List<string> termos, params string[] padrao)
+            {
+                var listaTermos = termos?.Count > 0 ? termos : padrao.ToList();
+                return textosLinhas.Any(t => ContemTermoPalavraInteira(t, listaTermos, config));
+            }
+
+            var encontrados = new List<string>();
+            var faltam = new List<string>();
+
+            if (ehMulti)
+            {
+                if (QuadroContem(cfgQ.TermosUnidadesPrivativas, "unidade privativa", "unidades privativas", "apartamento", "economia", "uh"))
+                    encontrados.Add("unidades privativas no quadro (QUA-2)");
+                else
+                    faltam.Add("unidades privativas no quadro (CO 34; QUA-2)");
+
+                if (QuadroContem(cfgQ.TermosUnidadesPcd, "unidade pcd", "unidades pcd", "apartamento pcd", "uh pcd"))
+                    encontrados.Add("unidades PcD no quadro (QUA-2)");
+                else
+                    faltam.Add("unidades PcD no quadro (CO 34; QUA-2)");
+
+                if (QuadroContem(cfgQ.TermosVagasQuadro, "vaga", "estacionamento", "box"))
+                    encontrados.Add("vagas no quadro (QUA-2)");
+                else
+                    faltam.Add("vagas no quadro (CO 34; QUA-2)");
+            }
+
+            if (ehCom)
+            {
+                if (QuadroContem(cfgQ.TermosUnidadesComerciais, "unidade comercial", "unidades comerciais", "sala comercial", "loja", "area privativa"))
+                    encontrados.Add("unidades comerciais/área privativa no quadro (QUA-3)");
+                else
+                    faltam.Add("número de unidades comerciais e área privativa de cada uma no quadro (QUA-3)");
+
+                if (QuadroContem(cfgQ.TermosVagasQuadro, "vaga", "estacionamento", "box"))
+                    encontrados.Add("vagas no quadro (QUA-3)");
+                else
+                    faltam.Add("vagas no quadro (QUA-3)");
+            }
+
+            if (temReforma)
+            {
+                encontrados.Add("indicação de reforma/regularização/demolição no projeto (QUA-4)");
+                var itensRef = new (string Rotulo, List<string> Termos, string[] Padrao)[]
+                {
+                    ("existente com Habite-se", cfgQ.TermosHabitese, new[] { "existente", "habite-se", "habite se" }),
+                    ("a regularizar", cfgQ.TermosRegularizar, new[] { "a regularizar", "regularizar" }),
+                    ("a demolir", cfgQ.TermosDemolir, new[] { "a demolir", "demolir" }),
+                    ("a construir", cfgQ.TermosConstruir, new[] { "a construir", "construir", "ampliacao" })
+                };
+                var refAchados = new List<string>();
+                var refFaltam = new List<string>();
+                foreach (var it in itensRef)
+                {
+                    if (QuadroContem(it.Termos, it.Padrao)) refAchados.Add(it.Rotulo);
+                    else refFaltam.Add(it.Rotulo);
+                }
+                if (refAchados.Count > 0) encontrados.Add($"no quadro: {string.Join(", ", refAchados)} (QUA-4)");
+                if (refFaltam.Count > 0) faltam.Add($"conferir no quadro de reforma: {string.Join(", ", refFaltam)} e total coerente (QUA-4)");
+            }
+
+            baseAssinatura.AddRange(encontrados.Select(x => "enc:" + x));
+            baseAssinatura.AddRange(faltam.Select(x => "falta:" + x));
+
+            var txtEnc = encontrados.Count > 0 ? string.Join("; ", encontrados) : "nenhum item localizado no quadro";
+            var blocoFalta = faltam.Count > 0 ? $" Falta: {string.Join("; ", faltam)}." : " Conferir à mão os totais no quadro.";
+            var msg = $"Encontrado: {txtEnc}.{blocoFalta}";
+            var resumo = encontrados.Count > 0 ? string.Join(", ", encontrados.Take(3)) : "conferir quadro";
+
+            return Lista(CriarAchado(regraCartao, SituacaoAchado.ConferirAMao, msg, resumo, locais, baseAssinatura: baseAssinatura));
+        }
+
+        // E. Acessibilidade (ACE-1, ACE-2, ACE-3, ACE-4 e SAN-1 em Comercial): sempre ConferirAMao
+        private static AchadoProjetoLegal AvaliarAcessibilidade(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados, ConfigProjetoLegal config)
+        {
+            var vistas = folhas.Where(f => !f.Placeholder && !EhCapa(f) && f.Vistas.FoiLido)
+                .SelectMany(f => f.Vistas.Itens
+                    .Where(v => v.Tipo == TipoVistaLegal.Planta || v.Tipo == TipoVistaLegal.Situacao || v.Tipo == TipoVistaLegal.Localizacao)
+                    .Select(v => (f.Numero, Vista: v)))
+                .ToList();
+
+            var naoLidos = new List<string>();
+            if (folhas.Where(f => !f.Placeholder && !EhCapa(f)).Any(f => !f.Vistas.FoiLido))
+                naoLidos.Add("vistas");
+
+            var locais = new List<LocalAchado>();
+            var baseAssinatura = new List<string> { $"tipo:{dados.TipoProjeto}" };
+            var termosAcesso = new List<string> { "acesso acessivel", "rota acessivel", "rampa acessivel", "rampa de acesso", "acessibilidade" };
+            var termosWcPcd = new List<string> { "wc pcd", "bwc pcd", "sanitario pcd", "banheiro pcd" };
+            var termosCirc = new List<string> { "corredor", "circulacao", "hall", "elevador" };
+            var termosUnidPcd = new List<string> { "unidade pcd", "apartamento pcd", "apto pcd", "uh pcd" };
+            var termosSanitario = new List<string> { "sanitario", "banheiro", "bwc", "lavabo", "wc" };
+
+            var temAcesso = false;
+            var temWcPcd = false;
+            var temCirc = false;
+            var temUnidPcd = false;
+            var sanitariosComercialIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var (folha, vista) in vistas)
+            {
+                if (vista.Tipo == TipoVistaLegal.Planta)
+                {
+                    if (!vista.Ambientes.FoiLido) naoLidos.Add($"ambientes ({folha}/{vista.Nome})");
+                    if (!vista.Textos.FoiLido) naoLidos.Add($"textos ({folha}/{vista.Nome})");
+                    if (!vista.Anotacoes.FoiLido) naoLidos.Add($"anotações ({folha}/{vista.Nome})");
+                }
+
+                void VerificarItem(string origem, string texto, string elemId, PontoMm pos, string desc, bool ehAmbiente)
+                {
+                    if (string.IsNullOrWhiteSpace(texto)) return;
+                    var achou = false;
+                    if (ContemTermoPalavraInteira(texto, termosAcesso, config)) { temAcesso = true; achou = true; }
+                    if (vista.Tipo == TipoVistaLegal.Planta && ContemTermoPalavraInteira(texto, termosWcPcd, config)) { temWcPcd = true; achou = true; }
+                    if (vista.Tipo == TipoVistaLegal.Planta && ContemTermoPalavraInteira(texto, termosCirc, config)) { temCirc = true; achou = true; }
+                    if (vista.Tipo == TipoVistaLegal.Planta && dados.TipoProjeto == TipoProjetoLegal.Multifamiliar && ContemTermoPalavraInteira(texto, termosUnidPcd, config))
+                    {
+                        temUnidPcd = true;
+                        achou = true;
+                    }
+                    if (vista.Tipo == TipoVistaLegal.Planta && dados.TipoProjeto == TipoProjetoLegal.Comercial && ContemTermoPalavraInteira(texto, termosSanitario, config))
+                    {
+                        var chaveSan = !string.IsNullOrWhiteSpace(elemId) ? elemId : $"{folha}|{vista.VistaId}|{origem}|{texto}";
+                        if (ehAmbiente || sanitariosComercialIds.Count == 0 || !string.IsNullOrWhiteSpace(elemId))
+                            sanitariosComercialIds.Add(chaveSan);
+                        achou = true;
+                    }
+                    if (achou)
+                    {
+                        locais.Add(Loc(folha, vista.Nome, elemId, pos, vista.VistaId, desc));
+                        baseAssinatura.Add($"{origem}:{folha}|{vista.VistaId}|{elemId}|{InventarioFolhas.ResumirTexto(texto, 0)}");
+                    }
+                }
+
+                if (vista.Ambientes.FoiLido)
+                    foreach (var a in vista.Ambientes.Itens)
+                        VerificarItem("amb", a.Nome, a.ElementoId, a.PosicaoMm, a.Nome, ehAmbiente: true);
+                if (vista.Textos.FoiLido)
+                    foreach (var t in vista.Textos.Itens)
+                        VerificarItem("txt", t.Texto, t.ElementoId, t.PosicaoMm, InventarioFolhas.ResumirTexto(t.Texto, 30), ehAmbiente: false);
+                if (vista.Anotacoes.FoiLido)
+                    foreach (var t in vista.Anotacoes.Itens)
+                        VerificarItem("anot", t.Texto, t.ElementoId, t.PosicaoMm, InventarioFolhas.ResumirTexto(t.Texto, 30), ehAmbiente: false);
+            }
+
+            var encontrados = new List<string>();
+            var faltam = new List<string>();
+
+            if (temAcesso) encontrados.Add("acesso/rota acessível (ACE-1)");
+            else faltam.Add("acesso acessível até as áreas comuns ou de atendimento (NBR 9050; ACE-1)");
+
+            if (temWcPcd) encontrados.Add("WC/sanitário PcD (ACE-2)");
+            else faltam.Add("WC PcD com giro de 1,50 m sem louças dentro (ACE-2)");
+
+            if (temCirc) encontrados.Add("corredor/circulação/elevador (ACE-3)");
+            else faltam.Add("corredor de uso comum com mínimo de 1,20 m e 1,50 m em frente ao elevador (ACE-3)");
+
+            if (dados.TipoProjeto == TipoProjetoLegal.Multifamiliar)
+            {
+                if (temUnidPcd) encontrados.Add("unidade(s) PcD (ACE-4)");
+                else faltam.Add("unidades PcD identificadas e com mobiliário (ACE-4)");
+            }
+
+            if (dados.TipoProjeto == TipoProjetoLegal.Comercial)
+            {
+                if (sanitariosComercialIds.Count > 0)
+                    encontrados.Add($"{sanitariosComercialIds.Count} sanitário(s) localizado(s) — conferir número mínimo pelo uso e área (CO 223; SAN-1)");
+                else
+                    faltam.Add("número de sanitários conforme o uso e área (CO 223; SAN-1)");
+            }
+
+            var naoLidosOrd = naoLidos.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            if (naoLidosOrd.Count > 0)
+            {
+                faltam.Add($"grupos não lidos ({string.Join(", ", naoLidosOrd.Take(4))})");
+                baseAssinatura.AddRange(naoLidosOrd.Select(x => "nl:" + x));
+            }
+
+            var lembretes = new List<string>
+            {
+                "acesso acessível até áreas comuns/atendimento (ACE-1)",
                 "WC PcD com giro de 1,50 m sem louças dentro (ACE-2)",
                 "corredor de uso comum com mínimo de 1,20 m e 1,50 m em frente ao elevador (ACE-3)"
             };
             if (dados.TipoProjeto == TipoProjetoLegal.Multifamiliar)
                 lembretes.Add("unidades PcD identificadas e com mobiliário (ACE-4)");
+            if (dados.TipoProjeto == TipoProjetoLegal.Comercial)
+                lembretes.Add("número de sanitários conforme CO 223 (SAN-1)");
+
+            baseAssinatura.AddRange(encontrados.Select(x => "enc:" + x));
+            baseAssinatura.AddRange(faltam.Select(x => "falta:" + x));
+
+            var txtEnc = encontrados.Count > 0 ? string.Join("; ", encontrados) : "nenhum item localizado";
+            var blocoFalta = faltam.Count > 0 ? $" Falta: {string.Join("; ", faltam)}." : "";
+            var msg = $"Encontrado: {txtEnc}.{blocoFalta} Conferir à mão: {string.Join("; ", lembretes)}.";
 
             var regraCartao = new RegraProjetoLegal
             {
@@ -3852,15 +4798,257 @@ namespace Prancheta.Regras
                 Titulo = "Acessibilidade",
                 Prioridade = regra.Prioridade,
                 Tipos = regra.Tipos,
-                Modo = regra.Modo,
-                Artigo = "NBR 9050; parecer",
+                Modo = "P",
+                Artigo = "NBR 9050; CO 223; parecer",
                 ConferidoNaLei = false
             };
 
             return CriarAchado(regraCartao, SituacaoAchado.ConferirAMao,
-                "Conferir à mão: " + string.Join("; ", lembretes) + ".",
-                $"{locais.Count} referência(s) encontrada(s)",
+                msg,
+                naoLidosOrd.Count > 0 && locais.Count == 0 ? "não lido" : $"{locais.Count} referência(s) encontrada(s)",
                 locais, baseAssinatura: baseAssinatura);
+        }
+
+        // F. Lembretes finais (FOT-1 e ESQ-2): sempre ConferirAMao (sem calcular nem citar fração em ESQ-2)
+        private static AchadoProjetoLegal AvaliarLembretesFinais(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados, ConfigProjetoLegal config)
+        {
+            var cfgLf = config.LembretesFinais ?? new ConfigLembretesFinaisProjetoLegal();
+            var termosFoto = cfgLf.TermosLevantamentoFotografico?.Count > 0
+                ? cfgLf.TermosLevantamentoFotografico
+                : new List<string> { "levantamento fotografico", "registro fotografico", "fotos do entorno", "fotos do imovel", "fotografia", "foto" };
+
+            var ativas = folhas.Where(f => !f.Placeholder).ToList();
+            var naoLidos = new List<string>();
+            var locais = new List<LocalAchado>();
+            var baseAssinatura = new List<string> { $"tipo:{dados.TipoProjeto}" };
+            var qtdImagens = 0;
+            var qtdTextosFoto = 0;
+
+            foreach (var f in ativas)
+            {
+                if (!f.VinculosNaFolha.FoiLido) naoLidos.Add($"vínculos/imagens ({f.Numero})");
+                else
+                {
+                    foreach (var img in f.VinculosNaFolha.Itens.Where(v => string.Equals(v.Tipo, "Imagem", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        qtdImagens++;
+                        locais.Add(Loc(f.Numero, "", img.ElementoId, img.PosicaoMm, descricao: $"Imagem: {img.Nome}"));
+                        baseAssinatura.Add($"img_f:{f.Numero}|{img.ElementoId}|{img.Nome}");
+                    }
+                }
+
+                if (!f.TextosNaFolha.FoiLido) naoLidos.Add($"textos ({f.Numero})");
+                else
+                {
+                    foreach (var t in f.TextosNaFolha.Itens.Where(t => ContemTermoPalavraInteira(t.Texto, termosFoto, config)))
+                    {
+                        qtdTextosFoto++;
+                        locais.Add(Loc(f.Numero, "", t.ElementoId, t.PosicaoMm, descricao: InventarioFolhas.ResumirTexto(t.Texto, 40)));
+                        baseAssinatura.Add($"txt_f:{f.Numero}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                    }
+                }
+
+                if (!f.Vistas.FoiLido) naoLidos.Add($"vistas ({f.Numero})");
+                else
+                {
+                    foreach (var v in f.Vistas.Itens)
+                    {
+                        if (v.Vinculos.FoiLido)
+                        {
+                            foreach (var img in v.Vinculos.Itens.Where(vl => string.Equals(vl.Tipo, "Imagem", StringComparison.OrdinalIgnoreCase)))
+                            {
+                                qtdImagens++;
+                                locais.Add(Loc(f.Numero, v.Nome, img.ElementoId, img.PosicaoMm, v.VistaId, $"Imagem: {img.Nome}"));
+                                baseAssinatura.Add($"img_v:{f.Numero}|{v.VistaId}|{img.ElementoId}|{img.Nome}");
+                            }
+                        }
+                        if (v.Textos.FoiLido)
+                        {
+                            foreach (var t in v.Textos.Itens.Where(t => ContemTermoPalavraInteira(t.Texto, termosFoto, config)))
+                            {
+                                qtdTextosFoto++;
+                                locais.Add(Loc(f.Numero, v.Nome, t.ElementoId, t.PosicaoMm, v.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 40)));
+                                baseAssinatura.Add($"txt_v:{f.Numero}|{v.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                            }
+                        }
+                        if (v.Anotacoes.FoiLido)
+                        {
+                            foreach (var t in v.Anotacoes.Itens.Where(t => ContemTermoPalavraInteira(t.Texto, termosFoto, config)))
+                            {
+                                qtdTextosFoto++;
+                                locais.Add(Loc(f.Numero, v.Nome, t.ElementoId, t.PosicaoMm, v.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 40)));
+                                baseAssinatura.Add($"anot_v:{f.Numero}|{v.VistaId}|{t.ElementoId}|{InventarioFolhas.ResumirTexto(t.Texto, 0)}");
+                            }
+                        }
+                    }
+                }
+            }
+
+            var encontrados = new List<string>();
+            var faltam = new List<string>();
+            if (qtdImagens > 0) encontrados.Add($"{qtdImagens} imagem(ns) nas folhas PL- (FOT-1)");
+            if (qtdTextosFoto > 0) encontrados.Add($"{qtdTextosFoto} texto(s) de levantamento fotográfico (FOT-1)");
+            if (qtdImagens == 0 && qtdTextosFoto == 0)
+                faltam.Add("levantamento fotográfico do imóvel e do entorno na folha ou como anexo (FOT-1)");
+
+            var naoLidosOrd = naoLidos.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            if (naoLidosOrd.Count > 0)
+            {
+                faltam.Add($"grupos não lidos ({string.Join(", ", naoLidosOrd.Take(4))})");
+                baseAssinatura.AddRange(naoLidosOrd.Select(x => "nl:" + x));
+            }
+
+            var recCasa = dados.TipoProjeto == TipoProjetoLegal.Casa ? " (recomendação para casa unifamiliar, CO 102)" : "";
+            var lembreteEsq2 = $"Conferir iluminação e ventilação mínimas por ambiente conforme o Código de Obras (ESQ-2){recCasa}.";
+
+            baseAssinatura.AddRange(encontrados.Select(x => "enc:" + x));
+            baseAssinatura.AddRange(faltam.Select(x => "falta:" + x));
+
+            var txtEnc = encontrados.Count > 0 ? string.Join("; ", encontrados) : "nenhum item fotográfico localizado";
+            var blocoFalta = faltam.Count > 0 ? $" Falta: {string.Join("; ", faltam)}." : "";
+            var msg = $"Encontrado: {txtEnc}.{blocoFalta} {lembreteEsq2}";
+            var resumo = naoLidosOrd.Count > 0 && encontrados.Count == 0
+                ? "não lido"
+                : (encontrados.Count > 0 ? string.Join(", ", encontrados) : "sem levantamento fotográfico");
+
+            var regraCartao = new RegraProjetoLegal
+            {
+                Id = regra.Id,
+                Titulo = "Lembretes finais",
+                Prioridade = regra.Prioridade,
+                Tipos = regra.Tipos,
+                Modo = "P",
+                Artigo = regra.Artigo
+            };
+            return CriarAchado(regraCartao, SituacaoAchado.ConferirAMao, msg, resumo, locais, baseAssinatura: baseAssinatura);
+        }
+
+        // G. FOL-3: comparar título/conteúdo do selo com os tipos de vista da folha (ignora capa; sem diferença = NaoSeAplica; campo não encontrado dito 1 vez)
+        private static AchadoProjetoLegal AvaliarFol3(RegraProjetoLegal regra, List<FolhaLida> folhas, ConfigProjetoLegal config)
+        {
+            var ativas = folhas.Where(f => !f.Placeholder && !EhCapa(f)).ToList();
+            if (ativas.Count == 0)
+                return CriarAchado(regra, SituacaoAchado.NaoSeAplica, "Nenhuma folha PL- (além da capa) para conferir conteúdo do selo.", "0 folhas");
+
+            var cfgCs = config.ConteudoSelo ?? new ConfigConteudoSeloProjetoLegal();
+            var nomesParam = cfgCs.NomesParametroConteudo?.Count > 0
+                ? cfgCs.NomesParametroConteudo
+                : new List<string> { "conteudo", "titulo", "assunto", "nome da folha", "sheet name", "descricao", "desenho" };
+            var termosPorTipo = new (TipoVistaLegal Tipo, string Rotulo, List<string> Termos)[]
+            {
+                (TipoVistaLegal.Situacao, "situação", cfgCs.TermosSituacao?.Count > 0 ? cfgCs.TermosSituacao : new List<string> { "situacao" }),
+                (TipoVistaLegal.Localizacao, "localização", cfgCs.TermosLocalizacao?.Count > 0 ? cfgCs.TermosLocalizacao : new List<string> { "localizacao", "implantacao" }),
+                (TipoVistaLegal.Planta, "planta", cfgCs.TermosPlanta?.Count > 0 ? cfgCs.TermosPlanta : new List<string> { "planta", "terreo", "pavimento", "pav." }),
+                (TipoVistaLegal.Cobertura, "cobertura", cfgCs.TermosCobertura?.Count > 0 ? cfgCs.TermosCobertura : new List<string> { "cobertura", "telhado" }),
+                (TipoVistaLegal.Corte, "corte", cfgCs.TermosCorte?.Count > 0 ? cfgCs.TermosCorte : new List<string> { "corte", "secao" }),
+                (TipoVistaLegal.Fachada, "fachada", cfgCs.TermosFachada?.Count > 0 ? cfgCs.TermosFachada : new List<string> { "fachada", "elevacao" })
+            };
+            var tiposConsiderados = new HashSet<TipoVistaLegal>(termosPorTipo.Select(x => x.Tipo));
+
+            static bool EhNomeFolhaGenerico(string s)
+            {
+                var n = NormalizarTexto(s).Trim();
+                return n.Length == 0 || n == "sem nome" || n == "unnamed" || n == "folha" || n == "sheet" || n == "prancha";
+            }
+
+            bool EhParametroConteudo(string nomeParam)
+            {
+                var n = NormalizarTexto(nomeParam);
+                if (n.Length == 0) return false;
+                if (n.Contains("numero") || n.Contains("escala") || n.Contains("status") || n.Contains("endereco")
+                    || n.Contains("proprietario") || n.Contains("data") || n.Contains("revisao") || n.Contains("projeto")
+                    || n.Contains("cliente") || n.Contains("autor") || n.Contains("responsavel"))
+                    return false;
+                return nomesParam.Any(p => n.Contains(NormalizarTexto(p)));
+            }
+
+            var diferencas = new List<string>();
+            var locaisDif = new List<LocalAchado>();
+            var naoLidas = new List<string>();
+            var algumCampoAusente = false;
+            var baseAssinatura = new List<string>();
+
+            foreach (var f in ativas)
+            {
+                if (!f.Vistas.FoiLido || !f.Selos.FoiLido)
+                {
+                    naoLidas.Add(f.Numero);
+                    baseAssinatura.Add($"nl:{f.Numero}");
+                    continue;
+                }
+
+                var tiposNaFolha = f.Vistas.Itens
+                    .Where(v => tiposConsiderados.Contains(v.Tipo))
+                    .Select(v => v.Tipo)
+                    .Distinct()
+                    .ToHashSet();
+
+                if (tiposNaFolha.Count == 0)
+                    continue;
+
+                var textosConteudo = new List<string>();
+                foreach (var s in f.Selos.Itens)
+                    foreach (var p in s.Parametros.Where(p => !p.Vazio && EhParametroConteudo(p.Nome)))
+                        textosConteudo.Add(p.Valor);
+                foreach (var p in f.ParametrosFolha.Where(p => !p.Vazio && EhParametroConteudo(p.Nome)))
+                    textosConteudo.Add(p.Valor);
+                if (!EhNomeFolhaGenerico(f.Nome))
+                    textosConteudo.Add(f.Nome);
+
+                if (textosConteudo.Count == 0)
+                {
+                    algumCampoAusente = true;
+                    baseAssinatura.Add($"sem_campo:{f.Numero}");
+                    continue;
+                }
+
+                var conteudoTexto = string.Join(" ", textosConteudo);
+                var conteudoParaPlanta = Regex.Replace(
+                    NormalizarTexto(conteudoTexto),
+                    @"(?<![\p{L}\p{N}])plantas?\s+(?:de\s+)?(?:situacao|localizacao|cobertura)(?![\p{L}\p{N}])",
+                    " ");
+
+                var tiposNoSelo = new HashSet<TipoVistaLegal>();
+                foreach (var (tipo, _, termos) in termosPorTipo)
+                {
+                    var textoBusca = tipo == TipoVistaLegal.Planta ? conteudoParaPlanta : conteudoTexto;
+                    if (ContemTermoPalavraInteira(textoBusca, termos, config))
+                        tiposNoSelo.Add(tipo);
+                }
+
+                var faltamNoSelo = termosPorTipo.Where(x => tiposNaFolha.Contains(x.Tipo) && !tiposNoSelo.Contains(x.Tipo)).Select(x => x.Rotulo).ToList();
+                var extrasNoSelo = termosPorTipo.Where(x => tiposNoSelo.Contains(x.Tipo) && !tiposNaFolha.Contains(x.Tipo)).Select(x => x.Rotulo).ToList();
+
+                baseAssinatura.Add($"folha:{f.Numero}|{InventarioFolhas.ResumirTexto(conteudoTexto, 0)}|{string.Join(",", tiposNaFolha.OrderBy(t => t))}");
+
+                if (faltamNoSelo.Count > 0 || extrasNoSelo.Count > 0)
+                {
+                    var partes = new List<string>();
+                    if (faltamNoSelo.Count > 0) partes.Add($"vista(s) sem menção no selo: {string.Join(", ", faltamNoSelo)}");
+                    if (extrasNoSelo.Count > 0) partes.Add($"citado no selo sem vista: {string.Join(", ", extrasNoSelo)}");
+                    diferencas.Add($"{f.Numero} ({string.Join("; ", partes)})");
+                    locaisDif.Add(Loc(f.Numero, descricao: InventarioFolhas.ResumirTexto(conteudoTexto, 40)));
+                }
+            }
+
+            if (diferencas.Count == 0 && naoLidas.Count == 0 && !algumCampoAusente)
+                return CriarAchado(regra, SituacaoAchado.NaoSeAplica,
+                    "Sem diferença entre o título/conteúdo do selo e os tipos de vista das folhas.",
+                    "sem diferença", baseAssinatura: baseAssinatura);
+
+            var blocos = new List<string>();
+            if (diferencas.Count > 0)
+                blocos.Add($"Diferenças entre conteúdo do selo e vistas: {string.Join("; ", diferencas)}.");
+            if (algumCampoAusente)
+                blocos.Add("Campo de título/conteúdo do selo não encontrado.");
+            if (naoLidas.Count > 0)
+                blocos.Add($"Vistas ou selo não puderam ser lidos em: {string.Join(", ", naoLidas.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))}.");
+
+            var resumo = diferencas.Count > 0
+                ? $"{diferencas.Count} folha(s) com diferença"
+                : (naoLidas.Count > 0 ? "não lido" : "campo de conteúdo não encontrado");
+
+            return CriarAchado(regra, SituacaoAchado.ConferirAMao, string.Join(" ", blocos), resumo, locaisDif, baseAssinatura: baseAssinatura);
         }
 
         // --- Helpers ---

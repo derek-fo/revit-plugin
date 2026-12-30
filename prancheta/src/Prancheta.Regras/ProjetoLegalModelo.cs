@@ -204,6 +204,24 @@ namespace Prancheta.Regras
         public PontoMm PosicaoMm { get; set; }
     }
 
+    public class ParedeExternaLida
+    {
+        public string ElementoId { get; set; } = "";
+        public string NomeTipo { get; set; } = "";
+        public double EspessuraM { get; set; }
+        public bool EhParedeCortina { get; set; }
+        public bool MesmoNivelVista { get; set; } = true;
+        public PontoMm PosicaoMm { get; set; }
+    }
+
+    public class VagaFamiliaLida
+    {
+        public string ElementoId { get; set; } = "";
+        public string Nome { get; set; } = "";
+        public bool MesmoNivelVista { get; set; } = true;
+        public PontoMm PosicaoMm { get; set; }
+    }
+
     public class MarcaVistaLida
     {
         public string ElementoId { get; set; } = "";
@@ -250,6 +268,8 @@ namespace Prancheta.Regras
         public GrupoLido<NivelAnotadoLido> Niveis { get; set; } = new GrupoLido<NivelAnotadoLido>();
         public GrupoLido<VinculoLido> Vinculos { get; set; } = new GrupoLido<VinculoLido>();
         public GrupoLido<MarcaVistaLida> MarcasVista { get; set; } = new GrupoLido<MarcaVistaLida>();
+        public GrupoLido<ParedeExternaLida> ParedesExternas { get; set; } = new GrupoLido<ParedeExternaLida>();
+        public GrupoLido<VagaFamiliaLida> VagasFamilia { get; set; } = new GrupoLido<VagaFamiliaLida>();
     }
 
     public class FolhaLida
@@ -337,6 +357,9 @@ namespace Prancheta.Regras
         public string DataEmissaoProjeto { get; set; } = "";
         public string StatusProjeto { get; set; } = "";
         public double? AlturaEstudoGravadoM { get; set; }
+        public double? AlturaMaximaEstudoGravadoM { get; set; }
+        public string AlturaContaEstudoGravado { get; set; } = "";
+        public double? BalancoMaximoEstudoGravadoM { get; set; }
         public OrigemDataSelo DataImpressaNoSelo { get; set; } = OrigemDataSelo.DoProjeto;
         public QuadroLido Quadro { get; set; }
     }
@@ -389,6 +412,69 @@ namespace Prancheta.Regras
         public List<string> TermosLogradouro { get; set; } = new List<string>();
     }
 
+    public class LimitesRecuosProjetoLegal
+    {
+        public double AlturaMaxConstrucaoFundosM { get; set; } = 4.00;
+        public bool ConferidoNaLei { get; set; }
+        public List<string> TermosRecuo { get; set; } = new List<string>();
+        public List<string> TermosBalanco { get; set; } = new List<string>();
+        public List<string> TermosPergolado { get; set; } = new List<string>();
+        public List<string> TermosSemCobertura { get; set; } = new List<string>();
+        public List<string> TermosConstrucaoFundos { get; set; } = new List<string>();
+    }
+
+    public class LimitesAlturasProtecoesProjetoLegal
+    {
+        public double PeDireitoMinM { get; set; } = 2.50;
+        public double GuardaCorpoMinM { get; set; } = 1.10;
+        public double ParedeExternaMinM { get; set; } = 0.22;
+        public bool ConferidoNaLei { get; set; }
+        public List<string> TermosPeDireito { get; set; } = new List<string>();
+        public List<string> TermosGuardaCorpo { get; set; } = new List<string>();
+        public List<string> TermosSacada { get; set; } = new List<string>();
+        public List<string> TermosDivisoriaSacada { get; set; } = new List<string>();
+        public List<string> TermosMuroNomeTipo { get; set; } = new List<string>();
+    }
+
+    public class LimitesVagasProjetoLegal
+    {
+        public double ComprimentoMinM { get; set; } = 5.00;
+        public bool ConferidoNaLei { get; set; }
+        public List<string> TermosVaga { get; set; } = new List<string>();
+    }
+
+    public class ConfigQuadroUnidadesProjetoLegal
+    {
+        public bool ConferidoNaLei { get; set; }
+        public List<string> TermosReforma { get; set; } = new List<string>();
+        public List<string> TermosUnidadesPrivativas { get; set; } = new List<string>();
+        public List<string> TermosUnidadesPcd { get; set; } = new List<string>();
+        public List<string> TermosUnidadesComerciais { get; set; } = new List<string>();
+        public List<string> TermosVagasQuadro { get; set; } = new List<string>();
+        public List<string> TermosHabitese { get; set; } = new List<string>();
+        public List<string> TermosRegularizar { get; set; } = new List<string>();
+        public List<string> TermosDemolir { get; set; } = new List<string>();
+        public List<string> TermosConstruir { get; set; } = new List<string>();
+    }
+
+    public class ConfigLembretesFinaisProjetoLegal
+    {
+        public bool ConferidoNaLei { get; set; }
+        public List<string> TermosLevantamentoFotografico { get; set; } = new List<string>();
+    }
+
+    public class ConfigConteudoSeloProjetoLegal
+    {
+        public bool ConferidoNaLei { get; set; }
+        public List<string> NomesParametroConteudo { get; set; } = new List<string>();
+        public List<string> TermosSituacao { get; set; } = new List<string>();
+        public List<string> TermosLocalizacao { get; set; } = new List<string>();
+        public List<string> TermosPlanta { get; set; } = new List<string>();
+        public List<string> TermosCobertura { get; set; } = new List<string>();
+        public List<string> TermosCorte { get; set; } = new List<string>();
+        public List<string> TermosFachada { get; set; } = new List<string>();
+    }
+
     public class RegraProjetoLegal
     {
         public string Id { get; set; } = "";
@@ -410,6 +496,12 @@ namespace Prancheta.Regras
         public LimitesPasseioProjetoLegal Passeio { get; set; } = new LimitesPasseioProjetoLegal();
         public LimitesFechamentosProjetoLegal Fechamentos { get; set; } = new LimitesFechamentosProjetoLegal();
         public ConfigSituacaoProjetoLegal Situacao { get; set; } = new ConfigSituacaoProjetoLegal();
+        public LimitesRecuosProjetoLegal Recuos { get; set; } = new LimitesRecuosProjetoLegal();
+        public LimitesAlturasProtecoesProjetoLegal AlturasProtecoes { get; set; } = new LimitesAlturasProtecoesProjetoLegal();
+        public LimitesVagasProjetoLegal Vagas { get; set; } = new LimitesVagasProjetoLegal();
+        public ConfigQuadroUnidadesProjetoLegal QuadroUnidades { get; set; } = new ConfigQuadroUnidadesProjetoLegal();
+        public ConfigLembretesFinaisProjetoLegal LembretesFinais { get; set; } = new ConfigLembretesFinaisProjetoLegal();
+        public ConfigConteudoSeloProjetoLegal ConteudoSelo { get; set; } = new ConfigConteudoSeloProjetoLegal();
         public List<string> RevestimentosPermeaveis { get; set; } = new List<string>();
         public Dictionary<string, List<string>> Sinonimos { get; set; } = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         public List<string> TermosModeloPadrao { get; set; } = new List<string>();

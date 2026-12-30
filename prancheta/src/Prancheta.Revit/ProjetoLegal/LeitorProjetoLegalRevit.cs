@@ -15,7 +15,7 @@ namespace Prancheta.Revit
     {
         private static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
 
-        public static (List<FolhaLida> Folhas, List<ParametroInventario> ParamsProjeto, bool ParamsProjetoNaoLidos, QuadroLido Quadro, bool ModificadoDuranteLeitura, string DataEmissaoProjeto, string StatusProjeto, double? AlturaEstudoGravadoM, long TempoLeituraMs) Ler(
+        public static (List<FolhaLida> Folhas, List<ParametroInventario> ParamsProjeto, bool ParamsProjetoNaoLidos, QuadroLido Quadro, bool ModificadoDuranteLeitura, string DataEmissaoProjeto, string StatusProjeto, double? AlturaEstudoGravadoM, double? AlturaMaximaEstudoGravadoM, string AlturaContaEstudoGravado, double? BalancoMaximoEstudoGravadoM, long TempoLeituraMs) Ler(
             Document doc,
             ConfigProjetoLegal config)
         {
@@ -38,10 +38,20 @@ namespace Prancheta.Revit
                 ? LerParametroTexto(doc.ProjectInformation, BuiltInParameter.PROJECT_STATUS)
                 : "";
             double? alturaEstudoGravadoM = null;
+            double? alturaMaximaEstudoGravadoM = null;
+            string alturaContaEstudoGravado = "";
+            double? balancoMaximoEstudoGravadoM = null;
             try
             {
-                var reg = EstudoGravado.Ler(doc)?.Limites?.Altura?.Regime;
-                if (reg.HasValue && reg.Value > 0) alturaEstudoGravadoM = reg.Value;
+                var lim = EstudoGravado.Ler(doc)?.Limites;
+                if (lim?.Altura != null)
+                {
+                    if (lim.Altura.Regime > 0) alturaEstudoGravadoM = lim.Altura.Regime;
+                    if (lim.Altura.Maxima > 0) alturaMaximaEstudoGravadoM = lim.Altura.Maxima;
+                    alturaContaEstudoGravado = lim.Altura.Conta ?? "";
+                }
+                if (lim?.Balanco != null && lim.Balanco.Valor > 0)
+                    balancoMaximoEstudoGravadoM = lim.Balanco.Valor;
             }
             catch { }
 
@@ -62,7 +72,7 @@ namespace Prancheta.Revit
             var modificadoDepois = doc.IsModified;
             crono.Stop();
 
-            return (folhasLidas, paramsProjeto, paramsProjFalhou, quadro, !modificadoAntes && modificadoDepois, dataEmissaoProjeto, statusProjeto, alturaEstudoGravadoM, crono.ElapsedMilliseconds);
+            return (folhasLidas, paramsProjeto, paramsProjFalhou, quadro, !modificadoAntes && modificadoDepois, dataEmissaoProjeto, statusProjeto, alturaEstudoGravadoM, alturaMaximaEstudoGravadoM, alturaContaEstudoGravado, balancoMaximoEstudoGravadoM, crono.ElapsedMilliseconds);
         }
 
         private static FolhaLida LerFolha(
@@ -232,6 +242,12 @@ namespace Prancheta.Revit
             if (tipoVista == TipoVistaLegal.Situacao || tipoVista == TipoVistaLegal.Localizacao || tipoVista == TipoVistaLegal.Planta)
             {
                 vista.Vinculos = LerGrupo(() => LerVinculos(doc, view.Id));
+                vista.VagasFamilia = LerGrupo(() => LerVagasFamilia(doc, view, nivelId));
+            }
+
+            if (tipoVista == TipoVistaLegal.Planta)
+            {
+                vista.ParedesExternas = LerGrupo(() => LerParedesExternas(doc, view, nivelId));
             }
 
             return vista;
@@ -910,6 +926,64 @@ namespace Prancheta.Revit
                     NaoEncontrado = estado == EstadoVinculo.NaoEncontrado || estado == EstadoVinculo.Descarregado,
                     Estado = estado,
                     DetalheEstado = detalhe
+                });
+            }
+            return lista;
+        }
+
+        private static List<ParedeExternaLida> LerParedesExternas(Document doc, View vista, ElementId nivelId)
+        {
+            var paredes = new FilteredElementCollector(doc, vista.Id)
+                .OfClass(typeof(Wall))
+                .Cast<Wall>()
+                .Where(w => nivelId == null || w.LevelId == ElementId.InvalidElementId || w.LevelId == nivelId)
+                .ToList();
+
+            var lista = new List<ParedeExternaLida>();
+            foreach (var w in paredes)
+            {
+                var wt = w.WallType;
+                if (wt == null || wt.Kind == WallKind.Curtain) continue;
+                if (wt.Function != WallFunction.Exterior) continue;
+
+                var largPes = w.Width > 0 ? w.Width : wt.Width;
+                if (largPes <= 0) continue;
+
+                lista.Add(new ParedeExternaLida
+                {
+                    ElementoId = w.Id.ToString(),
+                    NomeTipo = wt.Name ?? "",
+                    EspessuraM = Math.Round(Metros(largPes), 4),
+                    EhParedeCortina = false,
+                    MesmoNivelVista = nivelId == null || w.LevelId == nivelId,
+                    PosicaoMm = PontoElementoMm(w, vista)
+                });
+            }
+            return lista;
+        }
+
+        private static List<VagaFamiliaLida> LerVagasFamilia(Document doc, View vista, ElementId nivelId)
+        {
+            var elems = new FilteredElementCollector(doc, vista.Id)
+                .OfCategory(BuiltInCategory.OST_Parking)
+                .WhereElementIsNotElementType()
+                .ToElements()
+                .Where(e => !(e is FamilyInstance fi && fi.SuperComponent != null))
+                .Where(e => nivelId == null || e.LevelId == ElementId.InvalidElementId || e.LevelId == nivelId)
+                .ToList();
+
+            var lista = new List<VagaFamiliaLida>();
+            foreach (var el in elems)
+            {
+                var nome = el is FamilyInstance fi && fi.Symbol != null
+                    ? $"{fi.Symbol.FamilyName} - {fi.Symbol.Name}".Trim(' ', '-')
+                    : (el.Name ?? "");
+                lista.Add(new VagaFamiliaLida
+                {
+                    ElementoId = el.Id.ToString(),
+                    Nome = nome,
+                    MesmoNivelVista = nivelId == null || el.LevelId == nivelId,
+                    PosicaoMm = PontoElementoMm(el, vista)
                 });
             }
             return lista;

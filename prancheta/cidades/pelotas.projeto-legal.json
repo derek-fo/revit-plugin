@@ -102,6 +102,181 @@
       "logradouro"
     ]
   },
+  "recuos": {
+    "alturaMaxConstrucaoFundosM": 4.0,
+    "conferidoNaLei": false,
+    "termosRecuo": [
+      "recuo",
+      "afastamento",
+      "recuo frontal",
+      "recuo de frente",
+      "recuo lateral",
+      "recuo de fundos",
+      "recuo de ajardinamento"
+    ],
+    "termosBalanco": [
+      "balanco",
+      "sacada em balanco",
+      "marquise",
+      "projecao em balanco"
+    ],
+    "termosPergolado": [
+      "pergolado",
+      "pergola"
+    ],
+    "termosSemCobertura": [
+      "sem cobertura"
+    ],
+    "termosConstrucaoFundos": [
+      "edicula",
+      "quiosque",
+      "construcao nos fundos",
+      "construcao no recuo"
+    ]
+  },
+  "alturasProtecoes": {
+    "peDireitoMinM": 2.5,
+    "guardaCorpoMinM": 1.1,
+    "paredeExternaMinM": 0.22,
+    "conferidoNaLei": false,
+    "termosPeDireito": [
+      "pe-direito",
+      "pe direito",
+      "p.d."
+    ],
+    "termosGuardaCorpo": [
+      "guarda-corpo",
+      "guarda corpo"
+    ],
+    "termosSacada": [
+      "sacada",
+      "varanda",
+      "balcao"
+    ],
+    "termosDivisoriaSacada": [
+      "divisoria de sacada",
+      "divisoria da sacada",
+      "divisoria lateral",
+      "parede divisoria",
+      "divisoria"
+    ],
+    "termosMuroNomeTipo": [
+      "muro",
+      "mureta",
+      "fechamento",
+      "divisa",
+      "gradil"
+    ]
+  },
+  "vagas": {
+    "comprimentoMinM": 5.0,
+    "conferidoNaLei": false,
+    "termosVaga": [
+      "vaga",
+      "estacionamento",
+      "box",
+      "garagem"
+    ]
+  },
+  "quadroUnidades": {
+    "conferidoNaLei": false,
+    "termosReforma": [
+      "reforma",
+      "a regularizar",
+      "a demolir"
+    ],
+    "termosUnidadesPrivativas": [
+      "unidade privativa",
+      "unidades privativas",
+      "apartamento",
+      "economia",
+      "uh"
+    ],
+    "termosUnidadesPcd": [
+      "unidade pcd",
+      "unidades pcd",
+      "apartamento pcd",
+      "uh pcd"
+    ],
+    "termosUnidadesComerciais": [
+      "unidade comercial",
+      "unidades comerciais",
+      "sala comercial",
+      "loja",
+      "area privativa"
+    ],
+    "termosVagasQuadro": [
+      "vaga",
+      "estacionamento",
+      "box"
+    ],
+    "termosHabitese": [
+      "existente",
+      "habite-se",
+      "habite se"
+    ],
+    "termosRegularizar": [
+      "a regularizar",
+      "regularizar"
+    ],
+    "termosDemolir": [
+      "a demolir",
+      "demolir"
+    ],
+    "termosConstruir": [
+      "a construir",
+      "construir",
+      "ampliacao"
+    ]
+  },
+  "lembretesFinais": {
+    "conferidoNaLei": false,
+    "termosLevantamentoFotografico": [
+      "levantamento fotografico",
+      "registro fotografico",
+      "fotos do entorno",
+      "fotos do imovel",
+      "fotografia",
+      "foto"
+    ]
+  },
+  "conteudoSelo": {
+    "conferidoNaLei": false,
+    "nomesParametroConteudo": [
+      "conteudo",
+      "titulo",
+      "assunto",
+      "nome da folha",
+      "sheet name",
+      "descricao",
+      "desenho"
+    ],
+    "termosSituacao": [
+      "situacao"
+    ],
+    "termosLocalizacao": [
+      "localizacao",
+      "implantacao"
+    ],
+    "termosPlanta": [
+      "planta",
+      "terreo",
+      "pavimento",
+      "pav."
+    ],
+    "termosCobertura": [
+      "cobertura",
+      "telhado"
+    ],
+    "termosCorte": [
+      "corte",
+      "secao"
+    ],
+    "termosFachada": [
+      "fachada",
+      "elevacao"
+    ]
+  },
   "revestimentosPermeaveis": [
     "grama",
     "gramado",
@@ -464,15 +639,70 @@
       "mensagem": "Vegetação com arborização indicada."
     },
     {
-      "id": "REC-4",
-      "titulo": "Recuo de fundos conforme altura do estudo",
+      "id": "REC-1",
+      "titulo": "Recuos e divisas",
       "prioridade": "Media",
       "tipos": ["T"],
       "modo": "P",
-      "artigo": "PD 123, V; 124, §1º, a",
+      "artigo": "PD 123, V; 124, §1º, a; CO 132; CC 1301; parecer",
       "conferidoNaLei": false,
-      "termosBusca": ["recuo", "fundos"],
-      "mensagem": "Conferir recuo de fundos conforme o regime de altura do lote."
+      "termosBusca": ["recuo", "balanco", "pergolado"],
+      "mensagem": "Recuos, balanço, pergolado, construção no recuo de fundos e distância de janela para a divisa."
+    },
+    {
+      "id": "PED-1",
+      "titulo": "Alturas e proteções",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "P",
+      "artigo": "CO 102, 127 par. único, 133; NBR 14718; PD; parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["pe-direito", "guarda-corpo", "sacada", "divisoria"],
+      "mensagem": "Pé-direito, guarda-corpo, divisória de sacada, paredes externas e limite de altura da Viabilidade."
+    },
+    {
+      "id": "VAG-1",
+      "titulo": "Vagas",
+      "prioridade": "Media",
+      "tipos": ["M", "N"],
+      "modo": "P",
+      "artigo": "CO 159; parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["vaga", "estacionamento", "box", "garagem"],
+      "mensagem": "Vagas indicadas e cotadas (comprimento mínimo de 5,00 m) e sem manobra sobre o passeio."
+    },
+    {
+      "id": "QUA-2",
+      "titulo": "Quadro: unidades e vagas",
+      "prioridade": "Media",
+      "tipos": ["T"],
+      "modo": "P",
+      "artigo": "CO 34; parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["unidade", "vaga", "reforma"],
+      "mensagem": "Unidades privativas/comerciais, unidades PcD, vagas e dados de reforma no quadro de áreas."
+    },
+    {
+      "id": "FOT-1",
+      "titulo": "Lembretes finais",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "P",
+      "artigo": "CO 102; parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["levantamento fotografico", "foto"],
+      "mensagem": "Levantamento fotográfico do imóvel e do entorno e iluminação/ventilação mínimas por ambiente."
+    },
+    {
+      "id": "FOL-3",
+      "titulo": "Conteúdo do selo igual às vistas da folha",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "P",
+      "artigo": "coerência",
+      "conferidoNaLei": false,
+      "termosBusca": [],
+      "mensagem": "Título/conteúdo do selo compatível com os tipos de vista colocados na folha."
     },
     {
       "id": "ACE-2",
@@ -480,10 +710,10 @@
       "prioridade": "Normal",
       "tipos": ["M", "N"],
       "modo": "P",
-      "artigo": "NBR 9050",
+      "artigo": "NBR 9050; CO 223; parecer",
       "conferidoNaLei": false,
-      "termosBusca": ["wc pcd", "bwc pcd", "sanitario pcd", "banheiro pcd", "giro"],
-      "mensagem": "Sanitário PcD com giro de 1,50 m livre de louças."
+      "termosBusca": ["wc pcd", "bwc pcd", "sanitario pcd", "banheiro pcd", "giro", "acesso acessivel"],
+      "mensagem": "Acesso acessível, sanitário PcD com giro de 1,50 m, corredores, unidades PcD e número de sanitários."
     },
     {
       "id": "ACE-3",

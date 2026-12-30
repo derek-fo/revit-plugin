@@ -501,7 +501,7 @@ namespace Prancheta.Revit
                 var pelotas = cidades.FirstOrDefault(c => c.Id == "pelotas") ?? cidades.FirstOrDefault();
                 var config = ConfigProjetoLegal.LerPasta(pastaCidades, "pelotas");
 
-                var (folhas, paramsProj, paramsProjNaoLidos, quadro, modificado, dataEmissaoProj, statusProj, alturaEstudo, tempoMs) = LeitorProjetoLegalRevit.Ler(doc, config);
+                var (folhas, paramsProj, paramsProjNaoLidos, quadro, modificado, dataEmissaoProj, statusProj, alturaEstudo, alturaMaxEstudo, alturaContaEstudo, balancoMaxEstudo, tempoMs) = LeitorProjetoLegalRevit.Ler(doc, config);
                 var leituraConf = ProjetoLegalGravado.LerConferenciasComStatus(doc);
                 var dadosMotor = ProjetoLegalGravado.ConverterParaMotor(form, DateTime.Today);
                 dadosMotor.ParametrosProjeto = paramsProj;
@@ -510,6 +510,9 @@ namespace Prancheta.Revit
                 dadosMotor.DataEmissaoProjeto = dataEmissaoProj;
                 dadosMotor.StatusProjeto = statusProj;
                 dadosMotor.AlturaEstudoGravadoM = alturaEstudo;
+                dadosMotor.AlturaMaximaEstudoGravadoM = alturaMaxEstudo;
+                dadosMotor.AlturaContaEstudoGravado = alturaContaEstudo;
+                dadosMotor.BalancoMaximoEstudoGravadoM = balancoMaxEstudo;
 
                 var resultado = AnaliseProjetoLegal.Executar(folhas, dadosMotor, pelotas, config);
                 if (!leituraConf.FalhouLeitura)
