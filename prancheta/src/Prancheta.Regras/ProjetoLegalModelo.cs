@@ -54,6 +54,22 @@ namespace Prancheta.Regras
         Normal
     }
 
+    public enum TipoConferenciaManual
+    {
+        JaConferido,
+        NaoSeAplica
+    }
+
+    /// <summary>Registro persistido por Extensible Storage: guarda apenas hash/regra e motivo digitado (sem dados pessoais nem mensagem).</summary>
+    public class RegistroConferenciaManual
+    {
+        public string RegraId { get; set; } = "";
+        public string Assinatura { get; set; } = "";
+        public TipoConferenciaManual Tipo { get; set; } = TipoConferenciaManual.JaConferido;
+        public string Motivo { get; set; } = "";
+        public string Data { get; set; } = "";
+    }
+
     /// <summary>Grupo neutro de elementos lidos: informa se foi lido, está vazio ou falhou.</summary>
     public class GrupoLido<T>
     {
@@ -274,6 +290,8 @@ namespace Prancheta.Regras
         public string Endereco { get; set; } = "";
         public string NumeroEndereco { get; set; } = "";
         public string MedidasTerreno { get; set; } = "";
+        public string LarguraPasseio { get; set; } = "";
+        public string DistanciaEsquina { get; set; } = "";
         public OrigemDataSelo DataImpressaNoSelo { get; set; } = OrigemDataSelo.DoProjeto;
 
         public bool TemAlteracaoEmRelacaoA(DadosFormularioProjetoLegal referencia)
@@ -286,7 +304,9 @@ namespace Prancheta.Regras
                 || !string.Equals(Norm(DocumentosProprietarios), Norm(referencia.DocumentosProprietarios), StringComparison.Ordinal)
                 || !string.Equals(Norm(Endereco), Norm(referencia.Endereco), StringComparison.Ordinal)
                 || !string.Equals(Norm(NumeroEndereco), Norm(referencia.NumeroEndereco), StringComparison.Ordinal)
-                || !string.Equals(Norm(MedidasTerreno), Norm(referencia.MedidasTerreno), StringComparison.Ordinal);
+                || !string.Equals(Norm(MedidasTerreno), Norm(referencia.MedidasTerreno), StringComparison.Ordinal)
+                || !string.Equals(Norm(LarguraPasseio), Norm(referencia.LarguraPasseio), StringComparison.Ordinal)
+                || !string.Equals(Norm(DistanciaEsquina), Norm(referencia.DistanciaEsquina), StringComparison.Ordinal);
         }
     }
 
@@ -299,6 +319,8 @@ namespace Prancheta.Regras
         public string Endereco { get; set; } = "";
         public string NumeroEndereco { get; set; } = "";
         public List<double> MedidasTerreno { get; set; } = new List<double>();
+        public double? LarguraPasseioM { get; set; }
+        public double? DistanciaEsquinaM { get; set; }
         public List<ParametroInventario> ParametrosProjeto { get; set; } = new List<ParametroInventario>();
         public bool ParametrosProjetoNaoLidos { get; set; }
         public string DataEmissaoProjeto { get; set; } = "";
@@ -325,6 +347,37 @@ namespace Prancheta.Regras
         public bool ConferidoNaLei { get; set; }
     }
 
+    public class LimitesPasseioProjetoLegal
+    {
+        public double InclinacaoMinPct { get; set; } = 1.0;
+        public double InclinacaoMaxPct { get; set; } = 2.0;
+        public double RampaTransversalMaxM { get; set; } = 1.00;
+        public double RampaTestadaMaxPct { get; set; } = 50.0;
+        public double DistanciaPisoTatilM { get; set; } = 0.60;
+        public bool ConferidoNaLei { get; set; }
+        public List<string> TermosTipoPiso { get; set; } = new List<string>();
+        public List<string> TermosRampaVeiculos { get; set; } = new List<string>();
+        public List<string> TermosPisoTatil { get; set; } = new List<string>();
+    }
+
+    public class LimitesFechamentosProjetoLegal
+    {
+        public double VaziosMinPct { get; set; } = 70.0;
+        public double RecuoPortaoBasculanteM { get; set; } = 0.80;
+        public bool ConferidoNaLei { get; set; }
+        public List<string> TermosMuroOuGradil { get; set; } = new List<string>();
+        public List<string> TermosPortao { get; set; } = new List<string>();
+        public List<string> TermosSemFechamento { get; set; } = new List<string>();
+    }
+
+    public class ConfigSituacaoProjetoLegal
+    {
+        public int LogradourosMinimos { get; set; } = 3;
+        public bool ConferidoNaLei { get; set; }
+        public List<string> TermosNorte { get; set; } = new List<string>();
+        public List<string> TermosLogradouro { get; set; } = new List<string>();
+    }
+
     public class RegraProjetoLegal
     {
         public string Id { get; set; } = "";
@@ -343,6 +396,10 @@ namespace Prancheta.Regras
         public string CidadeId { get; set; } = "";
         public ToleranciasProjetoLegal Tolerancias { get; set; } = new ToleranciasProjetoLegal();
         public LimitesEscadaProjetoLegal Escada { get; set; } = new LimitesEscadaProjetoLegal();
+        public LimitesPasseioProjetoLegal Passeio { get; set; } = new LimitesPasseioProjetoLegal();
+        public LimitesFechamentosProjetoLegal Fechamentos { get; set; } = new LimitesFechamentosProjetoLegal();
+        public ConfigSituacaoProjetoLegal Situacao { get; set; } = new ConfigSituacaoProjetoLegal();
+        public List<string> RevestimentosPermeaveis { get; set; } = new List<string>();
         public Dictionary<string, List<string>> Sinonimos { get; set; } = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         public List<string> TermosModeloPadrao { get; set; } = new List<string>();
         public List<RegraProjetoLegal> Regras { get; set; } = new List<RegraProjetoLegal>();
@@ -403,6 +460,10 @@ namespace Prancheta.Regras
         public string Mensagem { get; set; } = "";
         public string Encontrado { get; set; } = "";
         public string Artigo { get; set; } = "";
+        public string Assinatura { get; set; } = "";
+        public RegistroConferenciaManual ConferenciaManual { get; set; }
+        public bool MudouDesdeConferencia { get; set; }
+        public bool EstaConferidoManualmente => ConferenciaManual != null;
     }
 
     public class ResultadoProjetoLegal
@@ -410,9 +471,10 @@ namespace Prancheta.Regras
         public string TipoAnalisadoNome { get; set; } = "";
         public int RegrasNaoAplicaveisAoTipo { get; set; }
         public List<AchadoProjetoLegal> Achados { get; set; } = new List<AchadoProjetoLegal>();
-        public int TotalOk => Achados.Count(a => a.Situacao == SituacaoAchado.Ok);
-        public int TotalCorrigir => Achados.Count(a => a.Situacao == SituacaoAchado.Corrigir);
-        public int TotalConferir => Achados.Count(a => a.Situacao == SituacaoAchado.ConferirAMao);
-        public int TotalNaoSeAplica => Achados.Count(a => a.Situacao == SituacaoAchado.NaoSeAplica);
+        public int TotalOk => Achados.Count(a => !a.EstaConferidoManualmente && a.Situacao == SituacaoAchado.Ok);
+        public int TotalCorrigir => Achados.Count(a => !a.EstaConferidoManualmente && a.Situacao == SituacaoAchado.Corrigir);
+        public int TotalConferir => Achados.Count(a => !a.EstaConferidoManualmente && a.Situacao == SituacaoAchado.ConferirAMao);
+        public int TotalNaoSeAplica => Achados.Count(a => !a.EstaConferidoManualmente && a.Situacao == SituacaoAchado.NaoSeAplica);
+        public int TotalConferidosManual => Achados.Count(a => a.EstaConferidoManualmente);
     }
 }

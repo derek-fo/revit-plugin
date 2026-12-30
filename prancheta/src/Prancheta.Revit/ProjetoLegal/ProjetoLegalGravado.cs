@@ -17,7 +17,9 @@ namespace Prancheta.Revit
     internal static class ProjetoLegalGravado
     {
         private static readonly Guid SchemaId = new Guid("8B4C6D21-9E3A-4F7B-8C12-5D9E1A3B4C20");
+        private static readonly Guid SchemaConferenciaId = new Guid("9C5D7E32-1F4B-4A8C-9D23-6E0F2B4C5D31");
         private const string CampoJson = "DadosJson";
+        private const string CampoConferenciasJson = "ConferenciasJson";
         private static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
 
         public static DadosProjetoLegalSalvos Ler(Document doc)
@@ -42,10 +44,72 @@ namespace Prancheta.Revit
         public static void Gravar(Document doc, DadosProjetoLegalSalvos dados)
         {
             if (doc?.ProjectInformation == null || dados == null) return;
+            VerificarPermissaoGravacao(doc);
             var schema = ObterOuCriarSchema();
             var ent = new Entity(schema);
             ent.Set(CampoJson, JsonSerializer.Serialize(dados));
             doc.ProjectInformation.SetEntity(ent);
+        }
+
+        /// <summary>Lê os registros de conferência manual salvos no projeto (somente leitura, sem transação).</summary>
+        public static List<RegistroConferenciaManual> LerConferencias(Document doc)
+        {
+            if (doc?.ProjectInformation == null) return new List<RegistroConferenciaManual>();
+            var schema = Schema.Lookup(SchemaConferenciaId);
+            if (schema == null) return new List<RegistroConferenciaManual>();
+            var ent = doc.ProjectInformation.GetEntity(schema);
+            if (!ent.IsValid()) return new List<RegistroConferenciaManual>();
+            var json = ent.Get<string>(CampoConferenciasJson);
+            if (string.IsNullOrWhiteSpace(json)) return new List<RegistroConferenciaManual>();
+            try
+            {
+                return JsonSerializer.Deserialize<List<RegistroConferenciaManual>>(json) ?? new List<RegistroConferenciaManual>();
+            }
+            catch
+            {
+                return new List<RegistroConferenciaManual>();
+            }
+        }
+
+        /// <summary>Grava os registros de conferência manual (somente hash/regra, tipo, motivo e data). Deve ser chamado dentro de uma transação.</summary>
+        public static void GravarConferencias(Document doc, List<RegistroConferenciaManual> registros)
+        {
+            if (doc?.ProjectInformation == null) return;
+            VerificarPermissaoGravacao(doc);
+            var schema = ObterOuCriarSchemaConferencia();
+            var ent = new Entity(schema);
+            var limpos = (registros ?? new List<RegistroConferenciaManual>())
+                .Where(r => r != null && !string.IsNullOrWhiteSpace(r.Assinatura))
+                .Select(r => new RegistroConferenciaManual
+                {
+                    RegraId = r.RegraId ?? "",
+                    Assinatura = r.Assinatura ?? "",
+                    Tipo = r.Tipo,
+                    Motivo = r.Motivo ?? "",
+                    Data = r.Data ?? ""
+                })
+                .ToList();
+            ent.Set(CampoConferenciasJson, JsonSerializer.Serialize(limpos));
+            doc.ProjectInformation.SetEntity(ent);
+        }
+
+        public static void VerificarPermissaoGravacao(Document doc)
+        {
+            if (doc == null)
+                throw new InvalidOperationException("Nenhum projeto aberto no Revit.");
+            if (doc.IsReadOnly)
+                throw new InvalidOperationException("Este projeto está aberto somente para leitura. Não foi possível gravar.");
+            if (doc.ProjectInformation == null)
+                throw new InvalidOperationException("Informações do projeto indisponíveis para gravação.");
+            if (doc.IsWorkshared)
+            {
+                var status = WorksharingUtils.GetCheckoutStatus(doc, doc.ProjectInformation.Id, out var dono);
+                if (status == CheckoutStatus.OwnedByOtherUser)
+                {
+                    var quem = string.IsNullOrWhiteSpace(dono) ? "outra pessoa" : dono;
+                    throw new InvalidOperationException($"As informações do projeto estão em uso por {quem}. Peça para sincronizar antes de gravar.");
+                }
+            }
         }
 
         public static DadosProjetoLegalSalvos SugerirIniciais(Document doc)
@@ -108,6 +172,9 @@ namespace Prancheta.Revit
                 if (n.HasValue && n.Value > 0) medidas.Add(n.Value);
             }
 
+            var largPasseio = AnaliseProjetoLegal.ExtrairPrimeiroNumeroBr(s.LarguraPasseio);
+            var distEsquina = AnaliseProjetoLegal.ExtrairPrimeiroNumeroBr(s.DistanciaEsquina);
+
             return new DadosProjetoLegal
             {
                 TipoProjeto = s.TipoProjeto ?? TipoProjetoLegal.Casa,
@@ -117,7 +184,9 @@ namespace Prancheta.Revit
                 DocumentosProprietarios = (s.DocumentosProprietarios ?? "").Split(new[] { ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),
                 Endereco = (s.Endereco ?? "").Trim(),
                 NumeroEndereco = (s.NumeroEndereco ?? "").Trim(),
-                MedidasTerreno = medidas
+                MedidasTerreno = medidas,
+                LarguraPasseioM = largPasseio.HasValue && largPasseio.Value > 0 ? largPasseio : null,
+                DistanciaEsquinaM = distEsquina.HasValue && distEsquina.Value > 0 ? distEsquina : null
             };
         }
 
@@ -153,6 +222,18 @@ namespace Prancheta.Revit
             builder.SetReadAccessLevel(AccessLevel.Public);
             builder.SetWriteAccessLevel(AccessLevel.Public);
             builder.AddSimpleField(CampoJson, typeof(string));
+            return builder.Finish();
+        }
+
+        private static Schema ObterOuCriarSchemaConferencia()
+        {
+            var schema = Schema.Lookup(SchemaConferenciaId);
+            if (schema != null) return schema;
+            var builder = new SchemaBuilder(SchemaConferenciaId);
+            builder.SetSchemaName("PranchetaProjetoLegalConferencia");
+            builder.SetReadAccessLevel(AccessLevel.Public);
+            builder.SetWriteAccessLevel(AccessLevel.Public);
+            builder.AddSimpleField(CampoConferenciasJson, typeof(string));
             return builder.Finish();
         }
     }

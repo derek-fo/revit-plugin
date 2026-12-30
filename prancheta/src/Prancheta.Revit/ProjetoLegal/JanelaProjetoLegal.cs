@@ -57,6 +57,8 @@ namespace Prancheta.Revit
         private readonly TextBox _txtEndereco;
         private readonly TextBox _txtNumero;
         private readonly TextBox _txtMedidas;
+        private readonly TextBox _txtLarguraPasseio;
+        private readonly TextBox _txtDistanciaEsquina;
         private readonly ComboBox _comboDataSelo;
         private readonly TextBlock _txtNaoSalvos;
         private DadosFormularioProjetoLegal _dadosBase;
@@ -70,10 +72,13 @@ namespace Prancheta.Revit
         private readonly ComboBox _filtroFolha;
         private readonly ComboBox _filtroSituacao;
         private readonly StackPanel _listaPendentes;
+        private readonly Expander _expanderConferidosManual;
+        private readonly StackPanel _listaConferidosManual;
         private readonly Expander _expanderResolvidos;
         private readonly StackPanel _listaResolvidos;
 
         private ResultadoProjetoLegal _resultado = new ResultadoProjetoLegal();
+        private List<RegistroConferenciaManual> _conferenciasManuais = new List<RegistroConferenciaManual>();
 
         public JanelaProjetoLegal(Document docOrigem, string tituloOrigem, TarefaRevit tarefa, ExternalEvent evento, DadosProjetoLegalSalvos iniciais)
         {
@@ -136,6 +141,7 @@ namespace Prancheta.Revit
             gridDados.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             gridDados.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             gridDados.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            gridDados.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             _comboTipo = CriarCombo(
                 new[] { "Escolha o tipo", "Casa", "Multifamiliar", "Comercial" },
@@ -145,6 +151,8 @@ namespace Prancheta.Revit
             _txtEndereco = CriarCaixa(iniciais?.Endereco);
             _txtNumero = CriarCaixa(iniciais?.NumeroEndereco);
             _txtMedidas = CriarCaixa(iniciais?.MedidasTerreno);
+            _txtLarguraPasseio = CriarCaixa(iniciais?.LarguraPasseio);
+            _txtDistanciaEsquina = CriarCaixa(iniciais?.DistanciaEsquina);
             _comboDataSelo = CriarCombo(new[] { "Do projeto", "Da folha", "Não sei" }, (int)(iniciais?.DataImpressaNoSelo ?? OrigemDataSelo.DoProjeto));
 
             AdicionarCampo(gridDados, 0, 0, 1, "Tipo de projeto", _comboTipo);
@@ -154,6 +162,8 @@ namespace Prancheta.Revit
             AdicionarCampo(gridDados, 1, 3, 1, "Número", _txtNumero);
             AdicionarCampo(gridDados, 1, 4, 2, "Medidas do terreno (m, ex.: 15,00; 30,00)", _txtMedidas);
             AdicionarCampo(gridDados, 2, 0, 2, "Data impressa no selo", _comboDataSelo);
+            AdicionarCampo(gridDados, 2, 2, 2, "Largura do passeio (m)", _txtLarguraPasseio);
+            AdicionarCampo(gridDados, 2, 4, 2, "Distância até a esquina (m)", _txtDistanciaEsquina);
 
             var barraBotoes = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 8, 0, 0) };
             _txtNaoSalvos = new TextBlock
@@ -174,9 +184,9 @@ namespace Prancheta.Revit
             btnAnalisar.Click += (s, e) => ExecutarAnalise();
             barraBotoes.Children.Add(btnSalvar);
             barraBotoes.Children.Add(btnAnalisar);
-            Grid.SetRow(barraBotoes, 2);
-            Grid.SetColumn(barraBotoes, 2);
-            Grid.SetColumnSpan(barraBotoes, 4);
+            Grid.SetRow(barraBotoes, 3);
+            Grid.SetColumn(barraBotoes, 0);
+            Grid.SetColumnSpan(barraBotoes, 6);
             gridDados.Children.Add(barraBotoes);
 
             _dadosBase = LerFormulario();
@@ -187,6 +197,8 @@ namespace Prancheta.Revit
             _txtEndereco.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
             _txtNumero.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
             _txtMedidas.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
+            _txtLarguraPasseio.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
+            _txtDistanciaEsquina.TextChanged += (s, e) => AtualizarIndicadorNaoSalvos();
 
             cardDados.Child = gridDados;
             Grid.SetRow(cardDados, 1);
@@ -216,7 +228,7 @@ namespace Prancheta.Revit
             Grid.SetColumn(_filtroFolha, 1);
             barraResumo.Children.Add(_filtroFolha);
 
-            _filtroSituacao = CriarCombo(new[] { "Pendentes (Corrigir e Conferir)", "Todas", "Corrigir", "Conferir à mão", "OK", "Não se aplica" }, 0);
+            _filtroSituacao = CriarCombo(new[] { "Pendentes (Corrigir e Conferir)", "Todas", "Corrigir", "Conferir à mão", "Conferidos por você", "OK", "Não se aplica" }, 0);
             _filtroSituacao.Width = 220;
             _filtroSituacao.SelectionChanged += (s, e) => AtualizarLista();
             Grid.SetColumn(_filtroSituacao, 2);
@@ -237,6 +249,17 @@ namespace Prancheta.Revit
             var containerListas = new StackPanel();
             _listaPendentes = new StackPanel();
             containerListas.Children.Add(_listaPendentes);
+
+            _listaConferidosManual = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+            _expanderConferidosManual = new Expander
+            {
+                Header = "Conferidos por você (0)",
+                Foreground = TextoSuave,
+                IsExpanded = false,
+                Margin = new Thickness(0, 10, 0, 0),
+                Content = _listaConferidosManual
+            };
+            containerListas.Children.Add(_expanderConferidosManual);
 
             _listaResolvidos = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
             _expanderResolvidos = new Expander
@@ -378,6 +401,8 @@ namespace Prancheta.Revit
             Endereco = _txtEndereco.Text ?? "",
             NumeroEndereco = _txtNumero.Text ?? "",
             MedidasTerreno = _txtMedidas.Text ?? "",
+            LarguraPasseio = _txtLarguraPasseio.Text ?? "",
+            DistanciaEsquina = _txtDistanciaEsquina.Text ?? "",
             DataImpressaNoSelo = (OrigemDataSelo)Math.Max(0, _comboDataSelo.SelectedIndex)
         };
 
@@ -475,6 +500,7 @@ namespace Prancheta.Revit
                 var config = ConfigProjetoLegal.LerPasta(pastaCidades, "pelotas");
 
                 var (folhas, paramsProj, paramsProjNaoLidos, quadro, modificado, dataEmissaoProj, statusProj, alturaEstudo, tempoMs) = LeitorProjetoLegalRevit.Ler(doc, config);
+                var conferencias = ProjetoLegalGravado.LerConferencias(doc);
                 var dadosMotor = ProjetoLegalGravado.ConverterParaMotor(form, DateTime.Today);
                 dadosMotor.ParametrosProjeto = paramsProj;
                 dadosMotor.ParametrosProjetoNaoLidos = paramsProjNaoLidos;
@@ -484,7 +510,8 @@ namespace Prancheta.Revit
                 dadosMotor.AlturaEstudoGravadoM = alturaEstudo;
 
                 var resultado = AnaliseProjetoLegal.Executar(folhas, dadosMotor, pelotas, config);
-                return (Folhas: folhas, Resultado: resultado, Modificado: modificado, TempoMs: tempoMs);
+                AnaliseProjetoLegal.AplicarConferenciasManuais(resultado, conferencias);
+                return (Folhas: folhas, Resultado: resultado, Conferencias: conferencias, Modificado: modificado, TempoMs: tempoMs);
             }, (resObj, erro) =>
             {
                 Dispatcher.Invoke(() =>
@@ -495,8 +522,9 @@ namespace Prancheta.Revit
                         return;
                     }
                     LimparAvisoTopo();
-                    var (folhas, resultado, modificado, tempoMs) = ((List<FolhaLida>, ResultadoProjetoLegal, bool, long))resObj;
+                    var (folhas, resultado, conferencias, modificado, tempoMs) = ((List<FolhaLida>, ResultadoProjetoLegal, List<RegistroConferenciaManual>, bool, long))resObj;
                     _resultado = resultado;
+                    _conferenciasManuais = conferencias ?? new List<RegistroConferenciaManual>();
                     PreencherFiltroFolhas(folhas);
                     AtualizarLista();
                     if (modificado)
@@ -809,7 +837,7 @@ namespace Prancheta.Revit
             var infoTipo = !string.IsNullOrWhiteSpace(_resultado.TipoAnalisadoNome)
                 ? $"{_resultado.TipoAnalisadoNome}   |   "
                 : "";
-            _resumoTotais.Text = $"{infoTipo}Corrigir: {_resultado.TotalCorrigir}   |   Conferir à mão: {_resultado.TotalConferir}   |   OK: {_resultado.TotalOk}   |   Não se aplica: {_resultado.TotalNaoSeAplica}";
+            _resumoTotais.Text = $"{infoTipo}Corrigir: {_resultado.TotalCorrigir}   |   Conferir à mão: {_resultado.TotalConferir}   |   Conferidos por você: {_resultado.TotalConferidosManual}   |   OK: {_resultado.TotalOk}   |   Não se aplica: {_resultado.TotalNaoSeAplica}";
 
             var folhaFiltro = _filtroFolha.SelectedItem as string;
             var filtrarFolha = !string.IsNullOrWhiteSpace(folhaFiltro) && folhaFiltro != "Todas as folhas";
@@ -821,23 +849,35 @@ namespace Prancheta.Revit
                     return false;
                 return sitIdx switch
                 {
-                    2 => a.Situacao == SituacaoAchado.Corrigir,
-                    3 => a.Situacao == SituacaoAchado.ConferirAMao,
-                    4 => a.Situacao == SituacaoAchado.Ok,
-                    5 => a.Situacao == SituacaoAchado.NaoSeAplica,
+                    2 => !a.EstaConferidoManualmente && a.Situacao == SituacaoAchado.Corrigir,
+                    3 => !a.EstaConferidoManualmente && a.Situacao == SituacaoAchado.ConferirAMao,
+                    4 => a.EstaConferidoManualmente,
+                    5 => !a.EstaConferidoManualmente && a.Situacao == SituacaoAchado.Ok,
+                    6 => !a.EstaConferidoManualmente && a.Situacao == SituacaoAchado.NaoSeAplica,
                     _ => true
                 };
             }).ToList();
 
             _listaPendentes.Children.Clear();
+            _listaConferidosManual.Children.Clear();
             _listaResolvidos.Children.Clear();
 
-            var pendentes = filtrados.Where(a => a.Situacao == SituacaoAchado.Corrigir || a.Situacao == SituacaoAchado.ConferirAMao).ToList();
-            var resolvidos = filtrados.Where(a => a.Situacao == SituacaoAchado.Ok || a.Situacao == SituacaoAchado.NaoSeAplica).ToList();
+            var pendentes = filtrados.Where(a => !a.EstaConferidoManualmente && (a.Situacao == SituacaoAchado.Corrigir || a.Situacao == SituacaoAchado.ConferirAMao)).ToList();
+            var conferidosManual = filtrados.Where(a => a.EstaConferidoManualmente).ToList();
+            var resolvidos = filtrados.Where(a => !a.EstaConferidoManualmente && (a.Situacao == SituacaoAchado.Ok || a.Situacao == SituacaoAchado.NaoSeAplica)).ToList();
 
-            if (sitIdx == 4 || sitIdx == 5)
+            if (sitIdx == 4)
+            {
+                foreach (var a in conferidosManual) _listaPendentes.Children.Add(CriarCardAchado(a));
+                if (conferidosManual.Count == 0)
+                    _listaPendentes.Children.Add(new TextBlock { Text = "Nenhum item conferido por você para o filtro selecionado.", Foreground = TextoSuave, Margin = new Thickness(4) });
+                _expanderConferidosManual.Visibility = Visibility.Collapsed;
+                _expanderResolvidos.Visibility = Visibility.Collapsed;
+            }
+            else if (sitIdx == 5 || sitIdx == 6)
             {
                 foreach (var a in resolvidos) _listaPendentes.Children.Add(CriarCardAchado(a));
+                _expanderConferidosManual.Visibility = Visibility.Collapsed;
                 _expanderResolvidos.Visibility = Visibility.Collapsed;
             }
             else
@@ -846,28 +886,189 @@ namespace Prancheta.Revit
                 if (sitIdx == 0 && pendentes.Count == 0)
                     _listaPendentes.Children.Add(new TextBlock { Text = "Nenhum item pendente para o filtro selecionado.", Foreground = TextoSuave, Margin = new Thickness(4) });
 
+                foreach (var a in conferidosManual) _listaConferidosManual.Children.Add(CriarCardAchado(a));
+                _expanderConferidosManual.Header = $"Conferidos por você ({conferidosManual.Count})";
+                _expanderConferidosManual.Visibility = conferidosManual.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
                 foreach (var a in resolvidos) _listaResolvidos.Children.Add(CriarCardAchado(a));
                 _expanderResolvidos.Header = $"OK e Não se aplica ({resolvidos.Count})";
                 _expanderResolvidos.Visibility = resolvidos.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             }
         }
 
+        private void AbrirDialogoConferencia(AchadoProjetoLegal achado, TipoConferenciaManual tipo, string textoInicial = "", string avisoErro = "")
+        {
+            var obrigatorio = tipo == TipoConferenciaManual.NaoSeAplica;
+            var tituloAcao = obrigatorio ? "Não se aplica" : "Já conferi";
+            var confirmou = false;
+            var textoDigitado = textoInicial ?? "";
+
+            var dlg = new Window
+            {
+                Owner = this,
+                Title = $"{tituloAcao} — {achado.RegraId}",
+                Width = 460,
+                SizeToContent = SizeToContent.Height,
+                ResizeMode = ResizeMode.NoResize,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Background = Fundo,
+                Foreground = Texto
+            };
+
+            var sp = new StackPanel { Margin = new Thickness(16) };
+            sp.Children.Add(new TextBlock
+            {
+                Text = obrigatorio
+                    ? "Informe o motivo pelo qual este item não se aplica (obrigatório):"
+                    : "Observação opcional sobre a conferência realizada:",
+                Foreground = Texto,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12.5,
+                Margin = new Thickness(0, 0, 0, 8)
+            });
+
+            var txtMotivo = CriarCaixa(textoInicial);
+            txtMotivo.AcceptsReturn = true;
+            txtMotivo.TextWrapping = TextWrapping.Wrap;
+            txtMotivo.Height = 76;
+            txtMotivo.VerticalContentAlignment = VerticalAlignment.Top;
+            sp.Children.Add(txtMotivo);
+
+            var lblErro = new TextBlock
+            {
+                Text = avisoErro ?? "",
+                Foreground = Laranja,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 11.5,
+                Margin = new Thickness(0, 6, 0, 0),
+                Visibility = string.IsNullOrWhiteSpace(avisoErro) ? Visibility.Collapsed : Visibility.Visible
+            };
+            sp.Children.Add(lblErro);
+
+            var botoes = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+            var btnCancelar = CriarBotao("Cancelar", secundario: true);
+            btnCancelar.Margin = new Thickness(0, 0, 8, 0);
+            btnCancelar.Click += (s, e) => dlg.Close();
+
+            var btnConfirmar = CriarBotao(tituloAcao, secundario: false);
+            btnConfirmar.Click += (s, e) =>
+            {
+                textoDigitado = (txtMotivo.Text ?? "").Trim();
+                if (obrigatorio && string.IsNullOrWhiteSpace(textoDigitado))
+                {
+                    lblErro.Text = "Informe o motivo antes de confirmar.";
+                    lblErro.Visibility = Visibility.Visible;
+                    txtMotivo.Focus();
+                    return;
+                }
+                confirmou = true;
+                dlg.Close();
+            };
+
+            botoes.Children.Add(btnCancelar);
+            botoes.Children.Add(btnConfirmar);
+            sp.Children.Add(botoes);
+            dlg.Content = sp;
+            dlg.Loaded += (s, e) => { txtMotivo.Focus(); txtMotivo.CaretIndex = txtMotivo.Text.Length; };
+            dlg.ShowDialog();
+
+            if (!confirmou) return;
+
+            List<RegistroConferenciaManual> novaLista;
+            try
+            {
+                novaLista = AnaliseProjetoLegal.MarcarConferenciaManual(_conferenciasManuais, achado, tipo, textoDigitado, DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
+            }
+            catch (Exception ex)
+            {
+                AbrirDialogoConferencia(achado, tipo, textoDigitado, ex.Message);
+                return;
+            }
+
+            _statusBarra.Text = $"Gravando conferência de {achado.RegraId}…";
+            var enviado = EnviarParaRevit(app =>
+            {
+                var doc = GarantirDocumentoOrigem(app);
+                ProjetoLegalGravado.VerificarPermissaoGravacao(doc);
+                using var t = new Transaction(doc, $"Projeto Legal — {tituloAcao}");
+                t.Start();
+                ProjetoLegalGravado.GravarConferencias(doc, novaLista);
+                t.Commit();
+                return novaLista;
+            }, (resObj, erro) =>
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    if (!string.IsNullOrWhiteSpace(erro))
+                    {
+                        // Reabre o diálogo com o texto digitado intacto para o usuário não perder o que escreveu.
+                        MostrarAvisoTopo(erro);
+                        AbrirDialogoConferencia(achado, tipo, textoDigitado, erro);
+                        return;
+                    }
+                    _conferenciasManuais = (List<RegistroConferenciaManual>)resObj;
+                    AnaliseProjetoLegal.AplicarConferenciasManuais(_resultado, _conferenciasManuais);
+                    LimparAvisoTopo();
+                    AtualizarLista();
+                    _statusBarra.Text = $"{achado.RegraId}: marcado como \"{tituloAcao}\" no projeto.";
+                });
+            });
+
+            if (!enviado)
+                AbrirDialogoConferencia(achado, tipo, textoDigitado, "O Revit está ocupado. Tente de novo.");
+        }
+
+        private void DesfazerConferencia(AchadoProjetoLegal achado)
+        {
+            if (achado?.ConferenciaManual == null) return;
+            var novaLista = AnaliseProjetoLegal.DesfazerConferenciaManual(_conferenciasManuais, achado.ConferenciaManual.Assinatura);
+            EnviarParaRevit(app =>
+            {
+                var doc = GarantirDocumentoOrigem(app);
+                ProjetoLegalGravado.VerificarPermissaoGravacao(doc);
+                using var t = new Transaction(doc, "Projeto Legal — Desfazer conferência");
+                t.Start();
+                ProjetoLegalGravado.GravarConferencias(doc, novaLista);
+                t.Commit();
+                return novaLista;
+            }, (resObj, erro) =>
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    if (!string.IsNullOrWhiteSpace(erro))
+                    {
+                        MostrarAvisoTopo(erro);
+                        return;
+                    }
+                    _conferenciasManuais = (List<RegistroConferenciaManual>)resObj;
+                    AnaliseProjetoLegal.AplicarConferenciasManuais(_resultado, _conferenciasManuais);
+                    LimparAvisoTopo();
+                    AtualizarLista();
+                    _statusBarra.Text = $"{achado.RegraId}: conferência manual desfeita.";
+                });
+            });
+        }
+
         private Border CriarCardAchado(AchadoProjetoLegal a)
         {
-            var corSituacao = a.Situacao switch
-            {
-                SituacaoAchado.Corrigir => Vermelho,
-                SituacaoAchado.ConferirAMao => Laranja,
-                SituacaoAchado.Ok => Verde,
-                _ => TextoSuave
-            };
-            var rotuloSit = a.Situacao switch
-            {
-                SituacaoAchado.Corrigir => "CORRIGIR",
-                SituacaoAchado.ConferirAMao => "CONFERIR À MÃO",
-                SituacaoAchado.Ok => "OK",
-                _ => "NÃO SE APLICA"
-            };
+            var corSituacao = a.EstaConferidoManualmente
+                ? Azul
+                : a.Situacao switch
+                {
+                    SituacaoAchado.Corrigir => Vermelho,
+                    SituacaoAchado.ConferirAMao => Laranja,
+                    SituacaoAchado.Ok => Verde,
+                    _ => TextoSuave
+                };
+            var rotuloSit = a.EstaConferidoManualmente
+                ? (a.ConferenciaManual.Tipo == TipoConferenciaManual.NaoSeAplica ? "NÃO SE APLICA (MANUAL)" : "JÁ CONFERI")
+                : a.Situacao switch
+                {
+                    SituacaoAchado.Corrigir => "CORRIGIR",
+                    SituacaoAchado.ConferirAMao => "CONFERIR À MÃO",
+                    SituacaoAchado.Ok => "OK",
+                    _ => "NÃO SE APLICA"
+                };
 
             var card = new Border
             {
@@ -903,6 +1104,33 @@ namespace Prancheta.Revit
             };
             topo.Children.Add(titulo);
             sp.Children.Add(topo);
+
+            if (a.MudouDesdeConferencia)
+            {
+                sp.Children.Add(new TextBlock
+                {
+                    Text = "Aviso: mudou desde a última conferência.",
+                    Foreground = Laranja,
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 11.5,
+                    Margin = new Thickness(0, 3, 0, 0)
+                });
+            }
+
+            if (a.EstaConferidoManualmente)
+            {
+                var infoConf = $"Conferido em {a.ConferenciaManual.Data}";
+                if (!string.IsNullOrWhiteSpace(a.ConferenciaManual.Motivo))
+                    infoConf += $" — Motivo: {a.ConferenciaManual.Motivo}";
+                sp.Children.Add(new TextBlock
+                {
+                    Text = infoConf,
+                    Foreground = Cor(0x9C, 0xD2, 0xF5),
+                    TextWrapping = TextWrapping.Wrap,
+                    FontSize = 11.5,
+                    Margin = new Thickness(0, 3, 0, 0)
+                });
+            }
 
             sp.Children.Add(new TextBlock
             {
@@ -1060,9 +1288,45 @@ namespace Prancheta.Revit
                 }
             }
 
+            if (a.EstaConferidoManualmente)
+            {
+                var barraConf = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+                var btnDesfazer = CriarBotaoCard("Desfazer");
+                btnDesfazer.Click += (s, e) => { e.Handled = true; DesfazerConferencia(a); };
+                barraConf.Children.Add(btnDesfazer);
+                sp.Children.Add(barraConf);
+            }
+            else if (a.Situacao == SituacaoAchado.ConferirAMao || a.Situacao == SituacaoAchado.Corrigir)
+            {
+                var barraAcoes = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+                if (a.Situacao == SituacaoAchado.ConferirAMao)
+                {
+                    var btnConf = CriarBotaoCard("Já conferi");
+                    btnConf.Margin = new Thickness(0, 0, 8, 0);
+                    btnConf.Click += (s, e) => { e.Handled = true; AbrirDialogoConferencia(a, TipoConferenciaManual.JaConferido); };
+                    barraAcoes.Children.Add(btnConf);
+                }
+                var btnNsa = CriarBotaoCard("Não se aplica");
+                btnNsa.Click += (s, e) => { e.Handled = true; AbrirDialogoConferencia(a, TipoConferenciaManual.NaoSeAplica); };
+                barraAcoes.Children.Add(btnNsa);
+                sp.Children.Add(barraAcoes);
+            }
+
             card.Child = sp;
             return card;
         }
+
+        private static Button CriarBotaoCard(string texto) => new Button
+        {
+            Content = texto,
+            Padding = new Thickness(10, 3, 10, 3),
+            Background = Painel,
+            Foreground = Texto,
+            BorderBrush = Borda,
+            BorderThickness = new Thickness(1),
+            FontSize = 11,
+            Cursor = Cursors.Hand
+        };
 
         private static void AdicionarCampo(Grid g, int row, int col, int colSpan, string rotulo, UIElement controle)
         {

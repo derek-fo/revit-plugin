@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -18,13 +19,16 @@ namespace Prancheta.Regras
         private static readonly Regex RegexDataUs = new Regex(@"^\s*(\d{1,2})/(\d{1,2})/(\d{2,4})\s*$", RegexOptions.Compiled);
         private static readonly Regex RegexNivelTexto = new Regex(@"(?i)(?:\b(?:n[ií]vel\b\s*(?:[:=]\s*)?|n\s*=\s*)(?:±|[+-])?\s*\d+[,.]\d{2}|(?<![A-Za-z0-9,±+-])(?:±|[+-])\d+[,.]\d{2})(?!\s*(?:%|m²|m2))", RegexOptions.Compiled);
         private static readonly Regex RegexPontoDuplo = new Regex(@"(?<!\.)\.\.(?!\.)", RegexOptions.Compiled);
+        private static readonly Regex RegexDataAtualAssinatura = new Regex(@"data atual\s*\(\d{2}/\d{2}/\d{4}\)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RegexInclinacaoPct = new Regex(@"(?<![A-Za-z0-9])(\d{1,2}(?:[,.]\d{1,2})?)\s*%", RegexOptions.Compiled);
+        private static readonly Regex RegexAlturaTexto = new Regex(@"(?i)(?:\b(?:h|alt(?:ura)?\.?)\s*[:=]?\s*(\d{1,2}(?:[,.]\d{1,2})?)\s*(?:m|cm)?\b|\b(\d{1,2}[,.]\d{1,2})\s*m\b)", RegexOptions.Compiled);
         private static readonly HashSet<string> RegrasQuadroAntigo = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "PER-2", "QUA-1", "QUA-5", "ALT-2" };
 
         private static readonly string[] RegrasAtivas =
         {
-            "FOL-1", "FOL-2", "FOL-4", "FOL-5", "FOL-7", "FOL-8", "FOL-9", "FOL-10", "FOL-11", "FOL-12", "FOL-13",
-            "SEL-1", "SEL-2", "SIT-5", "QUA-1", "QUA-5", "PER-2", "ESQ-1", "ESQ-3", "ESC-1", "ALT-2",
-            "NIV-1", "ESC-2", "PAS-5", "VAG-2", "PER-3", "REC-4", "ACE-2"
+            "FOL-1", "FOL-2", "FOL-4", "FOL-5", "FOL-6", "FOL-7", "FOL-8", "FOL-9", "FOL-10", "FOL-11", "FOL-12", "FOL-13",
+            "SEL-1", "SEL-2", "SIT-5", "SIT-2", "PAS-1", "FEC-1", "PER-1", "QUA-1", "QUA-5", "PER-2", "ESQ-1", "ESQ-3", "ESC-1", "ALT-2",
+            "NIV-1", "ESC-2", "VAG-2", "PER-3", "REC-4", "ACE-2"
         };
 
         public static int ContarPavimentosPlantas(IEnumerable<FolhaLida> folhas)
@@ -104,6 +108,9 @@ namespace Prancheta.Regras
                 resultado.Achados.AddRange(AvaliarRegra(id, regra, ordenadas, dados, cidade, config));
             }
 
+            foreach (var a in resultado.Achados)
+                a.Assinatura = CalcularAssinatura(a);
+
             resultado.Achados = resultado.Achados
                 .OrderBy(a => a.Situacao == SituacaoAchado.Corrigir ? 0 : (a.Situacao == SituacaoAchado.ConferirAMao ? 1 : (a.Situacao == SituacaoAchado.Ok ? 2 : 3)))
                 .ThenBy(a => a.Prioridade)
@@ -111,6 +118,149 @@ namespace Prancheta.Regras
                 .ToList();
 
             return resultado;
+        }
+
+        /// <summary>
+        /// Calcula hash SHA-256 estável do achado (regra, situação, encontrado e elementos),
+        /// independente da data de hoje e da ordem de leitura.
+        /// </summary>
+        public static string CalcularAssinatura(AchadoProjetoLegal a)
+        {
+            if (a == null) return "";
+            var regra = (a.RegraId ?? "").Trim().ToUpperInvariant();
+            var sit = a.Situacao.ToString();
+
+            var encBruto = RegexDataAtualAssinatura.Replace(a.Encontrado ?? "", "data atual");
+            var encPartes = encBruto
+                .Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(p => Regex.Replace(p.Trim(), @"\s+", " "))
+                .Where(p => p.Length > 0)
+                .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var encCanon = string.Join(";", encPartes);
+
+            var elemChaves = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(a.ElementoId))
+                elemChaves.Add("id:" + a.ElementoId.Trim());
+            foreach (var f in a.Folhas ?? Enumerable.Empty<string>())
+            {
+                if (!string.IsNullOrWhiteSpace(f)) elemChaves.Add("f:" + f.Trim());
+            }
+            foreach (var l in a.Locais ?? Enumerable.Empty<LocalAchado>())
+            {
+                if (l == null) continue;
+                var baseLoc = $"{(l.Folha ?? "").Trim()}|{(l.Vista ?? "").Trim()}|{(l.VistaId ?? "").Trim()}|{(l.ElementoId ?? "").Trim()}";
+                if (baseLoc != "|||") elemChaves.Add("l:" + baseLoc);
+                foreach (var eid in l.ElementoIds ?? Enumerable.Empty<string>())
+                {
+                    if (!string.IsNullOrWhiteSpace(eid)) elemChaves.Add("id:" + eid.Trim());
+                }
+            }
+            var elemCanon = string.Join(";", elemChaves.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+
+            var payload = $"{regra}\n{sit}\n{encCanon}\n{elemCanon}";
+            using var sha = SHA256.Create();
+            var bytes = sha.ComputeHash(Encoding.UTF8.GetBytes(payload));
+            var sb = new StringBuilder(bytes.Length * 2);
+            foreach (var b in bytes) sb.Append(b.ToString("x2"));
+            return sb.ToString();
+        }
+
+        /// <summary>Aplica registros de conferência manual ao resultado; se a assinatura mudou, marca MudouDesdeConferencia.</summary>
+        public static void AplicarConferenciasManuais(ResultadoProjetoLegal resultado, IEnumerable<RegistroConferenciaManual> registros)
+        {
+            if (resultado?.Achados == null) return;
+            var listaReg = (registros ?? Enumerable.Empty<RegistroConferenciaManual>())
+                .Where(r => r != null && !string.IsNullOrWhiteSpace(r.Assinatura))
+                .ToList();
+
+            foreach (var a in resultado.Achados)
+            {
+                a.ConferenciaManual = null;
+                a.MudouDesdeConferencia = false;
+                if (string.IsNullOrWhiteSpace(a.Assinatura))
+                    a.Assinatura = CalcularAssinatura(a);
+            }
+
+            if (listaReg.Count == 0) return;
+
+            var usados = new HashSet<int>();
+            var pendentes = resultado.Achados
+                .Where(a => a.Situacao == SituacaoAchado.Corrigir || a.Situacao == SituacaoAchado.ConferirAMao)
+                .ToList();
+
+            // 1. Casamento exato por assinatura (e tipo compatível com a situação atual)
+            foreach (var a in pendentes)
+            {
+                for (var i = 0; i < listaReg.Count; i++)
+                {
+                    if (usados.Contains(i)) continue;
+                    var r = listaReg[i];
+                    if (!string.Equals(r.Assinatura, a.Assinatura, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (a.Situacao == SituacaoAchado.Corrigir && r.Tipo == TipoConferenciaManual.JaConferido) continue;
+                    a.ConferenciaManual = r;
+                    usados.Add(i);
+                    break;
+                }
+            }
+
+            // 2. Achado pendente sem casamento exato, mas com registro anterior da mesma regra -> mudou desde a última conferência
+            foreach (var a in pendentes.Where(x => !x.EstaConferidoManualmente))
+            {
+                var teveAnterior = listaReg.Where((r, idx) => !usados.Contains(idx))
+                    .Any(r => string.Equals(r.RegraId, a.RegraId, StringComparison.OrdinalIgnoreCase));
+                if (teveAnterior)
+                    a.MudouDesdeConferencia = true;
+            }
+        }
+
+        public static List<RegistroConferenciaManual> MarcarConferenciaManual(
+            IEnumerable<RegistroConferenciaManual> atuais,
+            AchadoProjetoLegal achado,
+            TipoConferenciaManual tipo,
+            string motivo,
+            string dataTexto)
+        {
+            if (achado == null) throw new ArgumentNullException(nameof(achado));
+            if (achado.Situacao != SituacaoAchado.Corrigir && achado.Situacao != SituacaoAchado.ConferirAMao)
+                throw new InvalidOperationException("Somente achados pendentes podem ser conferidos manualmente.");
+            if (achado.Situacao == SituacaoAchado.Corrigir && tipo == TipoConferenciaManual.JaConferido)
+                throw new InvalidOperationException("Achados em Corrigir só aceitam \"Não se aplica\".");
+
+            var mot = (motivo ?? "").Trim();
+            if (tipo == TipoConferenciaManual.NaoSeAplica && string.IsNullOrWhiteSpace(mot))
+                throw new ArgumentException("Informe o motivo para marcar como \"Não se aplica\".");
+
+            var assinatura = string.IsNullOrWhiteSpace(achado.Assinatura) ? CalcularAssinatura(achado) : achado.Assinatura;
+            var novaLista = (atuais ?? Enumerable.Empty<RegistroConferenciaManual>())
+                .Where(r => r != null && !string.Equals(r.Assinatura, assinatura, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            // Se estava marcado como "mudou", remove o registro obsoleto da mesma regra para evitar aviso preso
+            if (achado.MudouDesdeConferencia)
+            {
+                var idxObsoleto = novaLista.FindIndex(r => string.Equals(r.RegraId, achado.RegraId, StringComparison.OrdinalIgnoreCase));
+                if (idxObsoleto >= 0) novaLista.RemoveAt(idxObsoleto);
+            }
+
+            novaLista.Add(new RegistroConferenciaManual
+            {
+                RegraId = achado.RegraId ?? "",
+                Assinatura = assinatura,
+                Tipo = tipo,
+                Motivo = mot,
+                Data = string.IsNullOrWhiteSpace(dataTexto) ? DateTime.Now.ToString("dd/MM/yyyy HH:mm", Br) : dataTexto.Trim()
+            });
+            return novaLista;
+        }
+
+        public static List<RegistroConferenciaManual> DesfazerConferenciaManual(
+            IEnumerable<RegistroConferenciaManual> atuais,
+            string assinatura)
+        {
+            return (atuais ?? Enumerable.Empty<RegistroConferenciaManual>())
+                .Where(r => r != null && !string.Equals(r.Assinatura, assinatura, StringComparison.OrdinalIgnoreCase))
+                .ToList();
         }
 
         private static List<AchadoProjetoLegal> AvaliarRegra(
@@ -127,6 +277,7 @@ namespace Prancheta.Regras
                 "FOL-2" => AvaliarFol2(regra, folhas, dados, config),
                 "FOL-4" => AvaliarFol4(regra, folhas),
                 "FOL-5" => Lista(AvaliarFol5(regra, folhas)),
+                "FOL-6" => Lista(AvaliarFol6(regra, folhas)),
                 "FOL-7" => Lista(AvaliarFol7(regra, folhas)),
                 "FOL-8" => AvaliarFol8(regra, folhas),
                 "FOL-9" => Lista(AvaliarFol9(regra, folhas)),
@@ -137,6 +288,10 @@ namespace Prancheta.Regras
                 "SEL-1" => AvaliarSel1(regra, folhas, dados),
                 "SEL-2" => AvaliarSel2(regra, folhas, dados),
                 "SIT-5" => AvaliarSit5(regra, folhas, dados, config.Tolerancias),
+                "SIT-2" => Lista(AvaliarSit2(regra, folhas, dados, config, config.Tolerancias)),
+                "PAS-1" => Lista(AvaliarPas1(regra, folhas, dados, config, config.Tolerancias)),
+                "FEC-1" => Lista(AvaliarFec1(regra, folhas, config)),
+                "PER-1" => Lista(AvaliarPer1(regra, folhas, config)),
                 "QUA-1" => Lista(AvaliarQua1(regra, dados, config.Tolerancias)),
                 "QUA-5" => Lista(AvaliarQua5(regra, dados, config.Tolerancias)),
                 "PER-2" => Lista(AvaliarPer2(regra, folhas, dados, cidade, config)),
@@ -146,7 +301,6 @@ namespace Prancheta.Regras
                 "ALT-2" => Lista(AvaliarAlt2(regra, folhas, dados, config.Tolerancias)),
                 "NIV-1" => AvaliarNiv1(regra, folhas, dados, config, config.Tolerancias),
                 "ESC-2" => Lista(AvaliarEsc2(regra, folhas, config, config.Tolerancias)),
-                "PAS-5" => Lista(AvaliarPas5(regra, folhas, config, config.Tolerancias)),
                 "VAG-2" => Lista(AvaliarVag2(regra, folhas, config, config.Tolerancias)),
                 "PER-3" => Lista(AvaliarPer3(regra, folhas, config)),
                 "REC-4" => Lista(AvaliarRec4(regra, dados)),
@@ -2272,8 +2426,8 @@ namespace Prancheta.Regras
                 semPosicao ? "sem posição da cota" : "sem cota próxima", locais);
         }
 
-        // PAS-5: Piso tátil direcional indicado e cota de 0,60 m do alinhamento (sempre ConferirAMao)
-        private static AchadoProjetoLegal AvaliarPas5(RegraProjetoLegal regra, List<FolhaLida> folhas, ConfigProjetoLegal config, ToleranciasProjetoLegal tol)
+        // PAS-1 a PAS-5 (cartão único "Passeio", absorve PAS-5): sempre ConferirAMao
+        private static AchadoProjetoLegal AvaliarPas1(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados, ConfigProjetoLegal config, ToleranciasProjetoLegal tol)
         {
             const string LembreteLindeiros = "Lembrando que, se os lindeiros já tiverem piso tátil, deve seguir o deles.";
             var vistas = folhas.Where(f => !f.Placeholder && !EhCapa(f) && f.Vistas.FoiLido)
@@ -2281,58 +2435,552 @@ namespace Prancheta.Regras
                 .ToList();
 
             if (vistas.Count == 0 || vistas.Any(v => !v.Vista.Textos.FoiLido || !v.Vista.Anotacoes.FoiLido || !v.Vista.Cotas.FoiLido))
-                return CriarAchado(regra, SituacaoAchado.ConferirAMao, $"Textos, anotações ou cotas não lidos para conferir piso tátil. {LembreteLindeiros}", "não lido");
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, $"Textos, anotações ou cotas não lidos para conferir passeio. {LembreteLindeiros}", "não lido");
 
+            var cfgPas = config.Passeio ?? new LimitesPasseioProjetoLegal();
             var distMaxMm = (tol?.DistanciaCotaProximaM > 0 ? tol.DistanciaCotaProximaM : 5.0) * 1000.0;
             var tolDist = tol?.DistanciaM ?? 0.01;
-            var termos = regra.TermosBusca?.Count > 0 ? regra.TermosBusca : new List<string> { "piso tatil", "tatil direcional", "piso direcional" };
-            var locaisInd = new List<LocalAchado>();
-            var temCota060Proxima = false;
-            var semPosicao = false;
+
+            var termosPiso = cfgPas.TermosTipoPiso?.Count > 0
+                ? cfgPas.TermosTipoPiso
+                : new List<string> { "paver", "basalto", "concreto", "lajota", "pedra", "bloco intertravado", "piso drenante", "cimentado" };
+            var termosRampa = cfgPas.TermosRampaVeiculos?.Count > 0
+                ? cfgPas.TermosRampaVeiculos
+                : new List<string> { "rampa de veiculos", "rampa veicular", "rebaixo de meio-fio", "rebaixo de guia", "acesso de veiculos" };
+            var termosTatil = cfgPas.TermosPisoTatil?.Count > 0
+                ? cfgPas.TermosPisoTatil
+                : new List<string> { "piso tatil", "tatil direcional", "piso direcional", "sinalizacao tatil" };
+            var termosPasseio = new List<string> { "passeio", "calcada" };
+
+            var locais = new List<LocalAchado>();
+            var tiposPisoAchados = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var inclinacoesAchadas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var temRampa = false;
+            var temPisoTatil = false;
+            var temCotaTatilProxima = false;
+            var tatilSemPosicao = false;
+            var temCotaLarguraIgual = false;
+            var temTextoPasseio = false;
 
             foreach (var (folha, vista) in vistas)
             {
-                var posicoes = new List<PontoMm>();
-                foreach (var t in vista.Textos.Itens.Concat(vista.Anotacoes.Itens).Where(t => ContemComSinonimos(t.Texto, termos, config)))
+                var posTatil = new List<PontoMm>();
+                foreach (var t in vista.Textos.Itens.Concat(vista.Anotacoes.Itens))
                 {
-                    posicoes.Add(t.PosicaoMm);
-                    locaisInd.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId));
+                    if (string.IsNullOrWhiteSpace(t.Texto)) continue;
+                    var citouPasseio = ContemComSinonimos(t.Texto, termosPasseio, config);
+                    if (citouPasseio) temTextoPasseio = true;
+
+                    var achouAlgo = false;
+                    foreach (var tp in termosPiso)
+                    {
+                        if (ContemComSinonimos(t.Texto, new[] { tp }, config))
+                        {
+                            tiposPisoAchados.Add(tp);
+                            achouAlgo = true;
+                        }
+                    }
+
+                    if (ContemComSinonimos(t.Texto, termosRampa, config))
+                    {
+                        temRampa = true;
+                        achouAlgo = true;
+                    }
+
+                    if (ContemComSinonimos(t.Texto, termosTatil, config))
+                    {
+                        temPisoTatil = true;
+                        posTatil.Add(t.PosicaoMm);
+                        achouAlgo = true;
+                    }
+
+                    var norm = NormalizarTexto(t.Texto);
+                    if (citouPasseio || norm.Contains("inclin") || norm.Contains("decliv") || norm.Contains("i=") || norm.Contains("i ="))
+                    {
+                        foreach (Match m in RegexInclinacaoPct.Matches(t.Texto))
+                        {
+                            inclinacoesAchadas.Add(m.Groups[1].Value.Replace('.', ',') + " %");
+                            achouAlgo = true;
+                        }
+                    }
+
+                    if (achouAlgo)
+                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 40)));
                 }
+
                 if (vista.Ambientes.FoiLido)
                 {
-                    foreach (var a in vista.Ambientes.Itens.Where(a => ContemComSinonimos(a.Nome, termos, config)))
+                    foreach (var a in vista.Ambientes.Itens.Where(a => ContemComSinonimos(a.Nome, termosTatil, config)))
                     {
-                        posicoes.Add(a.PosicaoMm);
-                        locaisInd.Add(Loc(folha, vista.Nome, a.ElementoId, a.PosicaoMm, vista.VistaId));
+                        temPisoTatil = true;
+                        posTatil.Add(a.PosicaoMm);
+                        locais.Add(Loc(folha, vista.Nome, a.ElementoId, a.PosicaoMm, vista.VistaId, a.Nome));
                     }
                 }
 
-                if (posicoes.Count > 0)
+                if (posTatil.Count > 0)
                 {
                     var (perto, sPos) = VerificarCotaProxima(
-                        posicoes,
+                        posTatil,
                         vista.Cotas.Itens,
-                        c => ExtrairTodosValoresCotas(new[] { c }).Any(v => Math.Abs(v - 0.60) <= tolDist + 1e-9),
+                        c => ExtrairTodosValoresCotas(new[] { c }).Any(v => Math.Abs(v - cfgPas.DistanciaPisoTatilM) <= tolDist + 1e-9),
                         distMaxMm);
-                    if (perto) temCota060Proxima = true;
-                    if (sPos) semPosicao = true;
+                    if (perto) temCotaTatilProxima = true;
+                    if (sPos) tatilSemPosicao = true;
+                }
+
+                if (dados.LarguraPasseioM.HasValue && dados.LarguraPasseioM.Value > 0)
+                {
+                    foreach (var c in vista.Cotas.Itens)
+                    {
+                        if (ExtrairTodosValoresCotas(new[] { c }).Any(v => Math.Abs(v - dados.LarguraPasseioM.Value) <= tolDist + 1e-9))
+                        {
+                            temCotaLarguraIgual = true;
+                            locais.Add(Loc(folha, vista.Nome, c.ElementoId, c.PosicaoMm, vista.VistaId, string.Format(Br, "{0:0.00} m", dados.LarguraPasseioM.Value)));
+                        }
+                    }
                 }
             }
 
-            if (locaisInd.Count > 0 && temCota060Proxima)
+            var encontrados = new List<string>();
+            var faltam = new List<string>();
+
+            if (tiposPisoAchados.Count > 0)
+                encontrados.Add($"tipo de piso ({string.Join(", ", tiposPisoAchados.Take(4))})");
+            else
+                faltam.Add("tipo de piso do passeio");
+
+            if (dados.LarguraPasseioM.HasValue && dados.LarguraPasseioM.Value > 0)
+            {
+                var largTxt = string.Format(Br, "{0:0.00} m", dados.LarguraPasseioM.Value);
+                if (temCotaLarguraIgual)
+                    encontrados.Add($"cota de largura igual à informada ({largTxt})");
+                else
+                    faltam.Add($"cota de largura igual à informada ({largTxt})");
+            }
+            else
+            {
+                faltam.Add("largura do passeio não informada na janela");
+            }
+
+            var faixaIncl = string.Format(Br, "{0:0.##} % a {1:0.##} %", cfgPas.InclinacaoMinPct, cfgPas.InclinacaoMaxPct);
+            if (inclinacoesAchadas.Count > 0)
+                encontrados.Add($"inclinação transversal ({string.Join(", ", inclinacoesAchadas)}; faixa exigida {faixaIncl})");
+            else
+                faltam.Add($"inclinação transversal ({faixaIncl})");
+
+            if (temRampa)
+                encontrados.Add(string.Format(Br, "rampa de veículos (até {0:0.00} m na transversal e {1:0} % da testada)", cfgPas.RampaTransversalMaxM, cfgPas.RampaTestadaMaxPct));
+            else
+                faltam.Add("rampa de veículos");
+
+            var distTatilTxt = string.Format(Br, "{0:0.00} m", cfgPas.DistanciaPisoTatilM);
+            if (temPisoTatil && temCotaTatilProxima)
+                encontrados.Add($"piso tátil direcional e cota de {distTatilTxt} próxima");
+            else if (temPisoTatil)
+            {
+                encontrados.Add("piso tátil direcional");
+                faltam.Add(tatilSemPosicao
+                    ? $"não foi possível relacionar a cota de {distTatilTxt} por falta de posição"
+                    : $"cota de {distTatilTxt} do piso tátil");
+            }
+            else
+            {
+                faltam.Add($"piso tátil direcional e cota de {distTatilTxt}");
+            }
+
+            if (encontrados.Count == 0 && temTextoPasseio)
+                encontrados.Add("menção a passeio/calçada");
+
+            var txtEnc = encontrados.Count > 0 ? string.Join("; ", encontrados) : "nenhum item localizado";
+            var msg = faltam.Count > 0
+                ? $"Encontrado: {txtEnc}. Falta: {string.Join("; ", faltam)}. {LembreteLindeiros}"
+                : $"Encontrado: {txtEnc}. Conferir à mão. {LembreteLindeiros}";
+            var resumoEnc = encontrados.Count > 0 ? string.Join(", ", encontrados.Take(3)) : "sem indicação";
+
+            return CriarAchado(regra, SituacaoAchado.ConferirAMao, msg, resumoEnc, locais);
+        }
+
+        // FEC-1 a FEC-3 (cartão único "Muros e fechamentos"): sempre ConferirAMao
+        private static AchadoProjetoLegal AvaliarFec1(RegraProjetoLegal regra, List<FolhaLida> folhas, ConfigProjetoLegal config)
+        {
+            var cfgFec = config.Fechamentos ?? new LimitesFechamentosProjetoLegal();
+            var lembrete = string.Format(Br,
+                "Lembrar: altura indicada em todas as faces; fechamento frontal vazado com no mínimo {0:0} % de vazios; portão basculante com recuo mínimo de {1:0.00} m do alinhamento.",
+                cfgFec.VaziosMinPct, cfgFec.RecuoPortaoBasculanteM);
+
+            var vistas = folhas.Where(f => !f.Placeholder && !EhCapa(f) && f.Vistas.FoiLido)
+                .SelectMany(f => f.Vistas.Itens.Where(v => v.Tipo == TipoVistaLegal.Situacao || v.Tipo == TipoVistaLegal.Localizacao || v.Tipo == TipoVistaLegal.Planta).Select(v => (f.Numero, Vista: v)))
+                .ToList();
+
+            if (vistas.Count == 0 || vistas.Any(v => !v.Vista.Textos.FoiLido || !v.Vista.Anotacoes.FoiLido))
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, $"Textos ou anotações não lidos para conferir muros e fechamentos. {lembrete}", "não lido");
+
+            var termosMuro = cfgFec.TermosMuroOuGradil?.Count > 0
+                ? cfgFec.TermosMuroOuGradil
+                : new List<string> { "muro", "gradil", "grade", "cerca", "fechamento" };
+            var termosPortao = cfgFec.TermosPortao?.Count > 0
+                ? cfgFec.TermosPortao
+                : new List<string> { "portao", "basculante", "deslizante" };
+            var termosSemFec = cfgFec.TermosSemFechamento?.Count > 0
+                ? cfgFec.TermosSemFechamento
+                : new List<string> { "sem fechamento", "sem muro" };
+
+            var locais = new List<LocalAchado>();
+            var alturas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var temMuroOuGradil = false;
+            var temPortao = false;
+            var temSemFechamento = false;
+
+            foreach (var (folha, vista) in vistas)
+            {
+                foreach (var t in vista.Textos.Itens.Concat(vista.Anotacoes.Itens))
+                {
+                    if (string.IsNullOrWhiteSpace(t.Texto)) continue;
+                    var ehSemFec = ContemComSinonimos(t.Texto, termosSemFec, config);
+                    var ehMuro = !ehSemFec && ContemComSinonimos(t.Texto, termosMuro, config);
+                    var ehPortao = ContemComSinonimos(t.Texto, termosPortao, config);
+                    if (!ehSemFec && !ehMuro && !ehPortao) continue;
+
+                    if (ehSemFec) temSemFechamento = true;
+                    if (ehMuro) temMuroOuGradil = true;
+                    if (ehPortao) temPortao = true;
+
+                    foreach (Match m in RegexAlturaTexto.Matches(t.Texto))
+                    {
+                        var valStr = !string.IsNullOrEmpty(m.Groups[1].Value) ? m.Groups[1].Value : m.Groups[2].Value;
+                        var val = ExtrairPrimeiroNumeroBr(valStr);
+                        if (val.HasValue && val.Value > 0 && val.Value <= 10.0)
+                            alturas.Add(string.Format(Br, "{0:0.00} m", val.Value));
+                    }
+
+                    locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 40)));
+                }
+            }
+
+            var encontrados = new List<string>();
+            var faltam = new List<string>();
+
+            if (temMuroOuGradil) encontrados.Add("muro/gradil/fechamento");
+            if (temSemFechamento) encontrados.Add("indicação de \"sem fechamento\"");
+            if (temPortao) encontrados.Add("portão");
+            if (alturas.Count > 0) encontrados.Add($"altura(s) escrita(s): {string.Join(", ", alturas.OrderBy(x => x))}");
+
+            if (!temMuroOuGradil && !temSemFechamento) faltam.Add("textos de muro, gradil ou \"sem fechamento\"");
+            if (temMuroOuGradil && alturas.Count == 0) faltam.Add("alturas escritas nos textos de muros/fechamentos");
+            if (!temPortao) faltam.Add("tipo de portão de veículos");
+
+            var txtEnc = encontrados.Count > 0 ? string.Join("; ", encontrados) : "nenhum item localizado";
+            var msg = faltam.Count > 0
+                ? $"Encontrado: {txtEnc}. Falta: {string.Join("; ", faltam)}. {lembrete}"
+                : $"Encontrado: {txtEnc}. Conferir à mão. {lembrete}";
+            var resumoEnc = encontrados.Count > 0 ? string.Join(", ", encontrados.Take(3)) : "sem indicação";
+
+            return CriarAchado(regra, SituacaoAchado.ConferirAMao, msg, resumoEnc, locais);
+        }
+
+        // SIT-2 a SIT-4 (cartão único "Situação"): norte, logradouros, distância até a esquina (cota única ou soma de trechos) e limites
+        private static AchadoProjetoLegal AvaliarSit2(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados, ConfigProjetoLegal config, ToleranciasProjetoLegal tol)
+        {
+            var cfgSit = config.Situacao ?? new ConfigSituacaoProjetoLegal();
+            var vistasSit = folhas.Where(f => !f.Placeholder && !EhCapa(f) && f.Vistas.FoiLido)
+                .SelectMany(f => f.Vistas.Itens.Where(v => v.Tipo == TipoVistaLegal.Situacao || v.Tipo == TipoVistaLegal.Localizacao).Select(v => (f.Numero, Vista: v)))
+                .ToList();
+
+            if (vistasSit.Count == 0)
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma planta de situação ou localização encontrada para conferir norte, logradouros e distância até a esquina.", "sem situação/localização");
+
+            if (vistasSit.Any(v => !v.Vista.Textos.FoiLido || !v.Vista.Anotacoes.FoiLido || !v.Vista.Cotas.FoiLido))
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Textos, anotações ou cotas não lidos na situação/localização.", "não lido");
+
+            var termosNorte = cfgSit.TermosNorte?.Count > 0
+                ? cfgSit.TermosNorte
+                : new List<string> { "norte", "simbolo de norte", "seta de norte", "rosa dos ventos", "north" };
+            var termosLog = cfgSit.TermosLogradouro?.Count > 0
+                ? cfgSit.TermosLogradouro
+                : new List<string> { "rua ", "r. ", "avenida ", "av. ", "travessa ", "tv. ", "estrada ", "rodovia ", "praca ", "alameda " };
+            var minLogs = cfgSit.LogradourosMinimos > 0 ? cfgSit.LogradourosMinimos : 3;
+            var tolDist = tol?.DistanciaM ?? 0.01;
+
+            var locais = new List<LocalAchado>();
+            var temNorte = false;
+            var logradouros = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var temCotaEsquinaUnica = false;
+            string somaEsquinaTexto = null;
+
+            foreach (var (folha, vista) in vistasSit)
+            {
+                foreach (var t in vista.Textos.Itens)
+                {
+                    if (string.IsNullOrWhiteSpace(t.Texto)) continue;
+                    var achou = false;
+                    if (ContemComSinonimos(t.Texto, termosNorte, config))
+                    {
+                        temNorte = true;
+                        achou = true;
+                    }
+                    if (ContemComSinonimos(t.Texto, termosLog, config))
+                    {
+                        logradouros.Add(InventarioFolhas.ResumirTexto(t.Texto, 50));
+                        achou = true;
+                    }
+                    if (achou)
+                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 40)));
+                }
+
+                foreach (var a in vista.Anotacoes.Itens)
+                {
+                    if (string.IsNullOrWhiteSpace(a.Texto)) continue;
+                    var normA = NormalizarTexto(a.Texto).Trim();
+                    var achou = false;
+                    if (normA == "n" || ContemComSinonimos(a.Texto, termosNorte, config))
+                    {
+                        temNorte = true;
+                        achou = true;
+                    }
+                    if (ContemComSinonimos(a.Texto, termosLog, config))
+                    {
+                        logradouros.Add(InventarioFolhas.ResumirTexto(a.Texto, 50));
+                        achou = true;
+                    }
+                    if (achou)
+                        locais.Add(Loc(folha, vista.Nome, a.ElementoId, a.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(a.Texto, 40)));
+                }
+
+                if (dados.DistanciaEsquinaM.HasValue && dados.DistanciaEsquinaM.Value > 0)
+                {
+                    var alvo = dados.DistanciaEsquinaM.Value;
+                    foreach (var c in vista.Cotas.Itens)
+                    {
+                        var individuais = c.ValoresSegmentosM != null && c.ValoresSegmentosM.Count > 0
+                            ? c.ValoresSegmentosM
+                            : (c.ValorM.HasValue ? new List<double> { c.ValorM.Value } : new List<double>());
+
+                        if (individuais.Any(v => Math.Abs(v - alvo) <= tolDist + 1e-9))
+                        {
+                            temCotaEsquinaUnica = true;
+                            locais.Add(Loc(folha, vista.Nome, c.ElementoId, c.PosicaoMm, vista.VistaId, string.Format(Br, "esquina {0:0.00} m", alvo)));
+                            continue;
+                        }
+
+                        if (!temCotaEsquinaUnica && c.ValoresSegmentosM != null && c.ValoresSegmentosM.Count >= 2)
+                        {
+                            var trecho = EncontrarSomaTrechosCadeia(c.ValoresSegmentosM, alvo, tolDist);
+                            if (trecho != null)
+                            {
+                                somaEsquinaTexto = string.Join(" + ", trecho.Select(v => v.ToString("0.00", Br))) + string.Format(Br, " = {0:0.00} m", trecho.Sum());
+                                locais.Add(Loc(folha, vista.Nome, c.ElementoId, c.PosicaoMm, vista.VistaId, somaEsquinaTexto));
+                            }
+                        }
+                    }
+                }
+            }
+
+            var encontrados = new List<string>();
+            var faltam = new List<string>();
+
+            if (temNorte) encontrados.Add("norte indicado");
+            else faltam.Add("indicação do norte");
+
+            if (logradouros.Count > 0)
+                encontrados.Add($"{logradouros.Count} logradouro(s) ({string.Join(", ", logradouros.Take(3))})");
+            if (logradouros.Count < minLogs)
+                faltam.Add($"nomes de {minLogs} logradouros (encontrado(s) {logradouros.Count})");
+
+            if (dados.DistanciaEsquinaM.HasValue && dados.DistanciaEsquinaM.Value > 0)
+            {
+                var distTxt = string.Format(Br, "{0:0.00} m", dados.DistanciaEsquinaM.Value);
+                if (temCotaEsquinaUnica)
+                {
+                    encontrados.Add($"distância até a esquina igual à informada ({distTxt})");
+                }
+                else if (!string.IsNullOrEmpty(somaEsquinaTexto))
+                {
+                    encontrados.Add($"soma dos trechos até a esquina ({somaEsquinaTexto})");
+                    faltam.Add($"escrever o total da distância até a esquina ({distTxt})");
+                }
+                else
+                {
+                    faltam.Add($"cota de distância até a esquina igual à informada ({distTxt})");
+                }
+            }
+            else
+            {
+                faltam.Add("distância até a esquina não informada na janela");
+            }
+
+            var txtEnc = encontrados.Count > 0 ? string.Join("; ", encontrados) : "nenhum item localizado";
+            const string LembreteLimites = "Confirme também se os limites do lote nas plantas baixas batem com a situação.";
+            var msg = faltam.Count > 0
+                ? $"Encontrado: {txtEnc}. Falta: {string.Join("; ", faltam)}. {LembreteLimites}"
+                : $"Encontrado: {txtEnc}. Conferir à mão. {LembreteLimites}";
+            var resumoEnc = encontrados.Count > 0 ? string.Join(", ", encontrados.Take(3)) : "sem indicação";
+
+            return CriarAchado(regra, SituacaoAchado.ConferirAMao, msg, resumoEnc, locais);
+        }
+
+        private static List<double> EncontrarSomaTrechosCadeia(List<double> segs, double alvo, double tolDist)
+        {
+            for (var i = 0; i < segs.Count; i++)
+            {
+                var soma = segs[i];
+                for (var j = i + 1; j < segs.Count; j++)
+                {
+                    soma += segs[j];
+                    var qtd = j - i + 1;
+                    var tol = Math.Max(tolDist, qtd * 0.005 + 0.005);
+                    if (Math.Abs(soma - alvo) <= tol + 1e-9)
+                        return segs.GetRange(i, qtd);
+                }
+            }
+            return null;
+        }
+
+        // PER-1: Áreas permeáveis nas plantas com m² e tipo de revestimento (sempre ConferirAMao)
+        private static AchadoProjetoLegal AvaliarPer1(RegraProjetoLegal regra, List<FolhaLida> folhas, ConfigProjetoLegal config)
+        {
+            var plantas = folhas.Where(f => !f.Placeholder && !EhCapa(f) && f.Vistas.FoiLido)
+                .SelectMany(f => f.Vistas.Itens.Where(v => v.Tipo == TipoVistaLegal.Planta).Select(v => (f.Numero, Vista: v)))
+                .ToList();
+
+            if (plantas.Count == 0 || plantas.Any(p => !p.Vista.Ambientes.FoiLido || !p.Vista.Textos.FoiLido || !p.Vista.Anotacoes.FoiLido || !p.Vista.PermeavelPisosERegioes.FoiLido))
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Plantas, ambientes, textos, anotações ou pisos/regiões permeáveis não lidos.", "não lido");
+
+            var revestimentos = config.RevestimentosPermeaveis?.Count > 0
+                ? config.RevestimentosPermeaveis
+                : new List<string> { "grama", "gramado", "jardim", "vegetacao", "piso drenante", "pisograma", "brita", "pedrisco", "terra", "solo natural", "canteiro" };
+
+            var ambPerm = DeduplicarMelhorPorElementoId(
+                plantas.SelectMany(p => p.Vista.Ambientes.Itens.Where(a => a.EhPermeavel && !a.NaoComputavel).Select(a => (p.Numero, p.Vista, Amb: a))),
+                x => x.Amb.ElementoId,
+                x => x.Vista,
+                x => x.Amb.MesmoNivelVista);
+
+            var pisosPerm = DeduplicarMelhorPorElementoId(
+                plantas.SelectMany(p => p.Vista.PermeavelPisosERegioes.Itens.Select(pr => (p.Numero, p.Vista, Pr: pr))),
+                x => x.Pr.ElementoId,
+                x => x.Vista,
+                x => x.Pr.MesmoNivelVista);
+
+            var locais = new List<LocalAchado>();
+            var completas = 0;
+            var semArea = new List<string>();
+            var semRevest = new List<string>();
+
+            static bool TemRevestimentoEspecifico(string texto, List<string> listaRev)
+            {
+                var norm = NormalizarTexto(texto);
+                if (norm.Length == 0) return false;
+                return listaRev.Any(r =>
+                {
+                    var rn = NormalizarTexto(r);
+                    return rn.Length > 0 && norm.Contains(rn);
+                });
+            }
+
+            foreach (var item in ambPerm)
+            {
+                var temArea = item.Amb.AreaM2 > 0.001;
+                var temRev = TemRevestimentoEspecifico(item.Amb.Nome, revestimentos);
+                var desc = temArea
+                    ? string.Format(Br, "{0} ({1:0.00} m²)", item.Amb.Nome, item.Amb.AreaM2)
+                    : item.Amb.Nome;
+                locais.Add(Loc(item.Numero, item.Vista.Nome, item.Amb.ElementoId, item.Amb.PosicaoMm, item.Vista.VistaId, desc));
+
+                if (temArea && temRev) completas++;
+                else
+                {
+                    if (!temArea) semArea.Add($"{item.Numero}/{item.Vista.Nome}: {item.Amb.Nome}");
+                    if (!temRev) semRevest.Add($"{item.Numero}/{item.Vista.Nome}: {item.Amb.Nome}");
+                }
+            }
+
+            if (ambPerm.Count == 0 && pisosPerm.Count > 0)
+            {
+                foreach (var item in pisosPerm)
+                {
+                    var textosVista = item.Vista.Textos.Itens.Concat(item.Vista.Anotacoes.Itens).Select(t => t.Texto).ToList();
+                    var temArea = item.Pr.AreaM2 > 0.001 && textosVista.Any(t => !string.IsNullOrWhiteSpace(t) && (t.Contains("m²") || t.Contains("m2")));
+                    var temRev = textosVista.Any(t => TemRevestimentoEspecifico(t, revestimentos));
+                    var desc = string.Format(Br, "piso/região ({0:0.00} m²)", item.Pr.AreaM2);
+                    locais.Add(Loc(item.Numero, item.Vista.Nome, item.Pr.ElementoId, null, item.Vista.VistaId, desc));
+
+                    if (temArea && temRev) completas++;
+                    else
+                    {
+                        if (!temArea) semArea.Add($"{item.Numero}/{item.Vista.Nome} ({desc})");
+                        if (!temRev) semRevest.Add($"{item.Numero}/{item.Vista.Nome} ({desc})");
+                    }
+                }
+            }
+
+            var totalAreas = ambPerm.Count > 0 ? ambPerm.Count : pisosPerm.Count;
+            if (totalAreas == 0)
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao,
-                    $"Encontrado: piso tátil direcional e cota de 0,60 m próxima. Conferir à mão. {LembreteLindeiros}",
-                    "indicado + 0,60 m", locaisInd);
+                    "Encontrado: nenhuma área permeável localizada nas plantas. Falta: indicar cada área permeável em planta com m² e tipo de revestimento.",
+                    "0 áreas permeáveis");
 
-            var encontrados = locaisInd.Count > 0 ? "indicação de piso tátil direcional" : "nenhum item localizado";
-            var faltando = new List<string>();
-            if (locaisInd.Count == 0) faltando.Add("indicação de piso tátil direcional");
-            if (!temCota060Proxima)
-                faltando.Add(semPosicao ? "não foi possível relacionar a cota de 0,60 m por falta de posição" : "cota de 0,60 m do alinhamento");
+            var encontrados = new List<string> { $"{totalAreas} área(s) permeável(is) ({completas} com m² e tipo de revestimento)" };
+            var faltam = new List<string>();
+            if (semArea.Count > 0) faltam.Add($"sem indicação de m² ({string.Join("; ", semArea.Take(5))})");
+            if (semRevest.Count > 0) faltam.Add($"sem tipo de revestimento ({string.Join("; ", semRevest.Take(5))})");
 
+            var msg = faltam.Count > 0
+                ? $"Encontrado: {string.Join("; ", encontrados)}. Falta: {string.Join("; ", faltam)}."
+                : $"Encontrado: {string.Join("; ", encontrados)}. Conferir à mão se todas estão identificadas nas plantas.";
+
+            return CriarAchado(regra, SituacaoAchado.ConferirAMao, msg, $"{completas}/{totalAreas} completas", locais);
+        }
+
+        // FOL-6: Conjunto mínimo de vistas (situação, localização, cobertura, plantas, cortes e fachadas); capa não conta
+        private static AchadoProjetoLegal AvaliarFol6(RegraProjetoLegal regra, List<FolhaLida> folhas)
+        {
+            var ativas = folhas.Where(f => !f.Placeholder && !EhCapa(f)).ToList();
+            if (ativas.Count == 0)
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma folha PL- (além da capa) encontrada para conferir conjunto mínimo de vistas.", "0 folhas");
+
+            var naoLidas = ativas.Where(f => !f.Vistas.FoiLido).Select(f => Loc(f.Numero)).ToList();
+            if (naoLidas.Count > 0)
+                return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Vistas não puderam ser lidas em todas as folhas para conferir conjunto mínimo.", "não lido", naoLidas);
+
+            var todasVistas = ativas.SelectMany(f => f.Vistas.Itens.Select(v => (Folha: f.Numero, Vista: v))).ToList();
+            var grupos = new (TipoVistaLegal Tipo, string Rotulo)[]
+            {
+                (TipoVistaLegal.Situacao, "situação"),
+                (TipoVistaLegal.Localizacao, "localização"),
+                (TipoVistaLegal.Cobertura, "cobertura"),
+                (TipoVistaLegal.Planta, "plantas"),
+                (TipoVistaLegal.Corte, "cortes"),
+                (TipoVistaLegal.Fachada, "fachadas")
+            };
+
+            var encontrados = new List<string>();
+            var faltam = new List<string>();
+            var locais = new List<LocalAchado>();
+
+            foreach (var (tipo, rotulo) in grupos)
+            {
+                var achadas = todasVistas.Where(x => x.Vista.Tipo == tipo).ToList();
+                if (achadas.Count > 0)
+                {
+                    encontrados.Add(rotulo);
+                    locais.AddRange(achadas.Select(x => Loc(x.Folha, x.Vista.Nome, vistaId: x.Vista.VistaId)));
+                }
+                else
+                {
+                    faltam.Add(rotulo);
+                }
+            }
+
+            if (faltam.Count == 0)
+                return CriarAchado(regra, SituacaoAchado.Ok,
+                    $"Conjunto mínimo presente: {string.Join(", ", encontrados)}.",
+                    $"{encontrados.Count}/6 grupos", locais);
+
+            var txtEnc = encontrados.Count > 0 ? string.Join(", ", encontrados) : "nenhum grupo localizado";
             return CriarAchado(regra, SituacaoAchado.ConferirAMao,
-                $"Encontrado: {encontrados}. Falta: {string.Join("; ", faltando)}. {LembreteLindeiros}",
-                string.Join(", ", faltando), locaisInd);
+                $"Encontrado: {txtEnc}. Falta: {string.Join(", ", faltam)}.",
+                $"Falta: {string.Join(", ", faltam)}", locais);
         }
 
         // VAG-2: Vaga PcD indicada, com faixa de transição e dimensões (sempre ConferirAMao)

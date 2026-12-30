@@ -1437,7 +1437,7 @@ Certo("esquema: nenhum retorna nulo sem aviso",
 
 Console.WriteLine("\nProjeto Legal Passo 1A: motor de regras");
 var cfgPl = ConfigProjetoLegal.LerPasta(Path.Combine(AppContext.BaseDirectory, "cidades"), "pelotas");
-Certo("configuração pelotas.projeto-legal.json carrega as 30 regras (20 do 1A + 10 do 1B/FOL-13)", cfgPl.Regras.Count == 30);
+Certo("configuração pelotas.projeto-legal.json carrega as 34 regras (20 do 1A + 14 do 1B/FOL-13)", cfgPl.Regras.Count == 34);
 Igual("número brasileiro 1.234,56 m²", 1234.56, AnaliseProjetoLegal.ExtrairPrimeiroNumeroBr("1.234,56 m²") ?? 0, 0.001);
 
 FolhaLida CriarFolhaOk(string num, string escala, VistaLida[] vistas, string rev = "01", string data = "10/12/2026") => new FolhaLida
@@ -1547,7 +1547,7 @@ Certo("SEL-1 e SEL-2 OK trazem observação 'confirme se aparece no selo'",
 
 // Sem dados: nenhuma regra pode dar OK
 var resSemDados = AnaliseProjetoLegal.Executar(new List<FolhaLida>(), new DadosProjetoLegal { DataHoje = new DateTime(2026, 12, 29) }, pelotas, cfgPl);
-Certo("Passo 1A: sem dados nenhuma regra dá OK", resSemDados.TotalOk == 0 && resSemDados.TotalConferir == 25);
+Certo("Passo 1A: sem dados nenhuma regra dá OK", resSemDados.TotalOk == 0 && resSemDados.TotalConferir == 29);
 
 // Quadro antigo (textos soltos): um cartão único ConferirAMao citando PER-2, QUA-1, QUA-5 e ALT-2, contando como 1, nunca OK
 var dadosQuadroAntigo = new DadosProjetoLegal
@@ -2799,8 +2799,8 @@ var fPas5SemPos = new List<FolhaLida>
         })
     }
 };
-var achPas5SemPos = AnaliseProjetoLegal.Executar(fPas5SemPos, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PAS-5");
-Certo("PAS-5: sem posição diz que não foi possível relacionar a cota de 0,60 m",
+var achPas5SemPos = AnaliseProjetoLegal.Executar(fPas5SemPos, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PAS-1");
+Certo("PAS-1 (absorve PAS-5): sem posição diz que não foi possível relacionar a cota de 0,60 m",
     achPas5SemPos.Situacao == SituacaoAchado.ConferirAMao && achPas5SemPos.Mensagem.Contains("não foi possível relacionar"));
 
 // VAG-2: WC PcD e unidade PcD não contam como vaga; PcD dentro de garagem conta
@@ -2951,8 +2951,8 @@ var fPas5Ok = new List<FolhaLida>
         })
     }
 };
-var achPas5Ok = AnaliseProjetoLegal.Executar(fPas5Ok, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PAS-5");
-Certo("PAS-5: piso tátil e cota 0,60 m próxima dão ConferirAMao (nunca OK) com lembrete dos lindeiros",
+var achPas5Ok = AnaliseProjetoLegal.Executar(fPas5Ok, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PAS-1");
+Certo("PAS-1 (absorve PAS-5): piso tátil e cota 0,60 m próxima dão ConferirAMao (nunca OK) com lembrete dos lindeiros",
     achPas5Ok.Situacao == SituacaoAchado.ConferirAMao && achPas5Ok.Mensagem.Contains("Encontrado:") && achPas5Ok.Mensagem.Contains("lindeiros"));
 
 var fPas5Falta = new List<FolhaLida>
@@ -2967,8 +2967,8 @@ var fPas5Falta = new List<FolhaLida>
         })
     }
 };
-var achPas5Falta = AnaliseProjetoLegal.Executar(fPas5Falta, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PAS-5");
-Certo("PAS-5: sem cota 0,60 m dá ConferirAMao com lembrete",
+var achPas5Falta = AnaliseProjetoLegal.Executar(fPas5Falta, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PAS-1");
+Certo("PAS-1 (absorve PAS-5): sem cota 0,60 m dá ConferirAMao com lembrete",
     achPas5Falta.Situacao == SituacaoAchado.ConferirAMao && achPas5Falta.Mensagem.Contains("0,60") && achPas5Falta.Mensagem.Contains("lindeiros"));
 
 // 4. VAG-2 (M, N): 3 partes (Ok), faltando faixa de transição (ConferirAMao citando a parte), Casa (não se aplica)
@@ -3468,6 +3468,322 @@ Certo("SEL-1 (titular incerto): começa com maiúscula, sem repetição 'CPF/CNP
     achSelAmb.Mensagem.StartsWith("Encontrado CPF/CNPJ (terminado em 55)", StringComparison.Ordinal)
     && !achSelAmb.Mensagem.Contains("CPF/CNPJ (CPF/CNPJ")
     && !achSelAmb.Mensagem.Contains("111.222.333-55"));
+
+// --- Passo 1B (segunda parte): conferência manual + Passeio, Muros, Situação, PER-1 e FOL-6 ---
+// A. Conferência manual: marcar, desfazer, mudou desde a última conferência, mesma assinatura em outro dia e em outra ordem
+var resConfBase = AnaliseProjetoLegal.Executar(fNivExterna, dadosCom1B, pelotas, cfgPl);
+var achConfAlvo = resConfBase.Achados.First(a => a.RegraId == "NIV-1" && a.Mensagem.Contains("1 marca(s) externa(s)"));
+var totConfAntes = resConfBase.TotalConferir;
+var totOkAntes = resConfBase.TotalOk;
+
+var regsManuais = AnaliseProjetoLegal.MarcarConferenciaManual(null, achConfAlvo, TipoConferenciaManual.JaConferido, "Conferido no projeto fictício", "30/12/2026 10:00");
+AnaliseProjetoLegal.AplicarConferenciasManuais(resConfBase, regsManuais);
+Certo("Conferência manual: marcar Já conferi move para ConferidosManual sem contar como OK nem pendente",
+    achConfAlvo.EstaConferidoManualmente
+    && resConfBase.TotalConferidosManual == 1
+    && resConfBase.TotalConferir == totConfAntes - 1
+    && resConfBase.TotalOk == totOkAntes);
+
+// Não se aplica exige motivo obrigatório; Corrigir não aceita Já conferi
+var recusouSemMotivo = false;
+try { AnaliseProjetoLegal.MarcarConferenciaManual(regsManuais, achConfAlvo, TipoConferenciaManual.NaoSeAplica, "   ", "30/12/2026"); }
+catch (ArgumentException) { recusouSemMotivo = true; }
+Certo("Conferência manual: Não se aplica sem motivo é recusado", recusouSemMotivo);
+
+var achCorrigirTeste = resErros.Achados.First(a => a.Situacao == SituacaoAchado.Corrigir);
+var recusouJaConferiEmCorrigir = false;
+try { AnaliseProjetoLegal.MarcarConferenciaManual(null, achCorrigirTeste, TipoConferenciaManual.JaConferido, "ok", "30/12/2026"); }
+catch (InvalidOperationException) { recusouJaConferiEmCorrigir = true; }
+Certo("Conferência manual: Corrigir não aceita Já conferi (só Não se aplica)", recusouJaConferiEmCorrigir);
+
+// Desfazer volta o achado para pendente
+var regsDesfeitos = AnaliseProjetoLegal.DesfazerConferenciaManual(regsManuais, achConfAlvo.Assinatura);
+AnaliseProjetoLegal.AplicarConferenciasManuais(resConfBase, regsDesfeitos);
+Certo("Conferência manual: desfazer devolve o cartão para pendente",
+    !achConfAlvo.EstaConferidoManualmente
+    && !achConfAlvo.MudouDesdeConferencia
+    && resConfBase.TotalConferidosManual == 0
+    && resConfBase.TotalConferir == totConfAntes);
+
+// Achado que mudou: volta a pendente com MudouDesdeConferencia = true
+var fNivExtMudou = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vNE", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "sala1", Nome = "Sala", AreaM2 = 20 }),
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(
+                    new NivelAnotadoLido { ElementoId = "spInt", ValorM = 0.35, EhSpotElevation = true, DentroDeAmbiente = true, TipoEmMetros = true },
+                    new NivelAnotadoLido { ElementoId = "spExt", ValorM = -0.15, EhSpotElevation = true, DentroDeAmbiente = false, TipoEmMetros = true },
+                    new NivelAnotadoLido { ElementoId = "spExtNovo", ValorM = -0.30, EhSpotElevation = true, DentroDeAmbiente = false, TipoEmMetros = true })
+            },
+            new VistaLida
+            {
+                VistaId = "vCE", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte,
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "scInt", ValorM = 0.35, EhSpotElevation = true, TipoEmMetros = true })
+            })
+    }
+};
+var resMudou = AnaliseProjetoLegal.Executar(fNivExtMudou, dadosCom1B, pelotas, cfgPl);
+AnaliseProjetoLegal.AplicarConferenciasManuais(resMudou, regsManuais);
+var achExtMudou = resMudou.Achados.First(a => a.RegraId == "NIV-1" && a.Mensagem.Contains("2 marca(s) externa(s)"));
+Certo("Conferência manual: quando o achado muda, volta a pendente com MudouDesdeConferencia = true",
+    !achExtMudou.EstaConferidoManualmente && achExtMudou.MudouDesdeConferencia);
+
+// Mesma assinatura em outro dia (inclusive FOL-11 com data antiga citando DataHoje)
+var dDia1 = new DadosProjetoLegal { TipoProjeto = TipoProjetoLegal.Casa, DataHoje = new DateTime(2026, 12, 30), DataEmissaoProjeto = "01/01/2020" };
+var dDia2 = new DadosProjetoLegal { TipoProjeto = TipoProjetoLegal.Casa, DataHoje = new DateTime(2027, 1, 15), DataEmissaoProjeto = "01/01/2020" };
+var achDia1 = AnaliseProjetoLegal.Executar(fFol11Limpa, dDia1, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-11");
+var achDia2 = AnaliseProjetoLegal.Executar(fFol11Limpa, dDia2, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-11");
+Certo("Conferência manual: assinatura independe da data de hoje (mesmo em FOL-11 com data antiga)",
+    !string.IsNullOrWhiteSpace(achDia1.Assinatura) && achDia1.Assinatura == achDia2.Assinatura);
+
+// Mesma assinatura em outra ordem de leitura
+var achOrdA = new AchadoProjetoLegal
+{
+    RegraId = "ESQ-1", Situacao = SituacaoAchado.Corrigir, Encontrado = "PL-001: P01; PL-002: J01",
+    Folhas = new List<string> { "PL-001", "PL-002" },
+    Locais = new List<LocalAchado>
+    {
+        new LocalAchado { Folha = "PL-001", Vista = "Térreo", VistaId = "v1", ElementoId = "e1" },
+        new LocalAchado { Folha = "PL-002", Vista = "Superior", VistaId = "v2", ElementoId = "e2" }
+    }
+};
+var achOrdB = new AchadoProjetoLegal
+{
+    RegraId = "ESQ-1", Situacao = SituacaoAchado.Corrigir, Encontrado = "PL-002: J01; PL-001: P01",
+    Folhas = new List<string> { "PL-002", "PL-001" },
+    Locais = new List<LocalAchado>
+    {
+        new LocalAchado { Folha = "PL-002", Vista = "Superior", VistaId = "v2", ElementoId = "e2" },
+        new LocalAchado { Folha = "PL-001", Vista = "Térreo", VistaId = "v1", ElementoId = "e1" }
+    }
+};
+Certo("Conferência manual: assinatura independe da ordem de leitura das folhas e elementos",
+    AnaliseProjetoLegal.CalcularAssinatura(achOrdA) == AnaliseProjetoLegal.CalcularAssinatura(achOrdB));
+
+// C.1 Passeio (PAS-1 a PAS-5): achado completo (ConferirAMao), faltando itens e grupo não lido
+var dadosPasseio = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa, DataHoje = dadosOk.DataHoje, DataEmissaoProjeto = "15/12/2026",
+    LarguraPasseioM = 2.50, DistanciaEsquinaM = 35.00
+};
+var fPasseioCompleto = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vPasC", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+            Textos = GrupoLido<TextoLido>.ComItens(
+                new TextoLido { ElementoId = "tp1", Texto = "Passeio em paver com inclinação 1,5 %", PosicaoMm = new PontoMm { X = 100, Y = 100 } },
+                new TextoLido { ElementoId = "tp2", Texto = "Rampa de veículos", PosicaoMm = new PontoMm { X = 200, Y = 100 } },
+                new TextoLido { ElementoId = "tp3", Texto = "Piso tátil direcional", PosicaoMm = new PontoMm { X = 300, Y = 100 } }),
+            Cotas = GrupoLido<CotaLida>.ComItens(
+                new CotaLida { ElementoId = "cpLarg", ValorM = 2.50, PosicaoMm = new PontoMm { X = 150, Y = 100 } },
+                new CotaLida { ElementoId = "cpTat", ValorM = 0.60, PosicaoMm = new PontoMm { X = 320, Y = 100 } })
+        })
+    }
+};
+var achPasComp = AnaliseProjetoLegal.Executar(fPasseioCompleto, dadosPasseio, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PAS-1");
+Certo("PAS-1 (Passeio): completo dá ConferirAMao (nunca OK) citando piso, largura igual, inclinação 1% a 2%, rampa e piso tátil",
+    achPasComp.Situacao == SituacaoAchado.ConferirAMao
+    && achPasComp.Titulo == "Passeio"
+    && achPasComp.Mensagem.Contains("paver")
+    && achPasComp.Mensagem.Contains("2,50 m")
+    && achPasComp.Mensagem.Contains("1,5 %")
+    && achPasComp.Mensagem.Contains("1 % a 2 %")
+    && achPasComp.Mensagem.Contains("rampa de veículos")
+    && achPasComp.Mensagem.Contains("piso tátil direcional")
+    && !achPasComp.Mensagem.Contains("Falta:")
+    && achPasComp.Locais.Count >= 4);
+
+var fPasseioVazio = new List<FolhaLida>
+{
+    new FolhaLida { Numero = "PL-001", Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida { VistaId = "vPasV", Nome = "Situação", Tipo = TipoVistaLegal.Situacao }) }
+};
+var achPasVazio = AnaliseProjetoLegal.Executar(fPasseioVazio, dadosPasseio, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PAS-1");
+Certo("PAS-1 (Passeio): sem itens aponta Falta com largura informada, piso, inclinação, rampa e piso tátil",
+    achPasVazio.Situacao == SituacaoAchado.ConferirAMao && achPasVazio.Mensagem.Contains("Falta:") && achPasVazio.Mensagem.Contains("2,50 m"));
+
+var fGrupoNaoLido1B = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vNL1B", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+            Textos = GrupoLido<TextoLido>.NaoLido("erro"),
+            Ambientes = GrupoLido<AmbienteLido>.NaoLido("erro")
+        }, new VistaLida
+        {
+            VistaId = "vNL1BP", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Ambientes = GrupoLido<AmbienteLido>.NaoLido("erro")
+        })
+    }
+};
+var resNL1B = AnaliseProjetoLegal.Executar(fGrupoNaoLido1B, dadosPasseio, pelotas, cfgPl);
+Certo("PAS-1, FEC-1, SIT-2 e PER-1: grupo não lido gera ConferirAMao com 'não lido'",
+    new[] { "PAS-1", "FEC-1", "SIT-2", "PER-1" }.All(id =>
+    {
+        var a = resNL1B.Achados.Single(x => x.RegraId == id);
+        return a.Situacao == SituacaoAchado.ConferirAMao && a.Encontrado == "não lido";
+    }));
+
+// C.2 Muros e fechamentos (FEC-1 a FEC-3): achado com altura e portão, e faltando
+var fFecOk = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vFec", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Textos = GrupoLido<TextoLido>.ComItens(
+                new TextoLido { ElementoId = "tfM1", Texto = "Muro de alvenaria h=2,20 m" },
+                new TextoLido { ElementoId = "tfP1", Texto = "Portão basculante de veículos" })
+        })
+    }
+};
+var achFecOk = AnaliseProjetoLegal.Executar(fFecOk, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FEC-1");
+Certo("FEC-1 (Muros e fechamentos): identifica muro, altura escrita, portão e lembra 70 % e 0,80 m (ConferirAMao)",
+    achFecOk.Situacao == SituacaoAchado.ConferirAMao
+    && achFecOk.Titulo == "Muros e fechamentos"
+    && achFecOk.Mensagem.Contains("2,20 m")
+    && achFecOk.Mensagem.Contains("70 %")
+    && achFecOk.Mensagem.Contains("0,80 m")
+    && achFecOk.Locais.Count == 2);
+
+var achFecFalta = AnaliseProjetoLegal.Executar(fPasseioVazio, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FEC-1");
+Certo("FEC-1 (Muros e fechamentos): sem textos lista o que falta",
+    achFecFalta.Situacao == SituacaoAchado.ConferirAMao && achFecFalta.Mensagem.Contains("Falta:"));
+
+// C.3 Situação (SIT-2 a SIT-4): esquina por cota única e por soma de trechos da mesma cadeia
+var fSitUnica = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vSitU", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+            Anotacoes = GrupoLido<TextoLido>.ComItens(new TextoLido { ElementoId = "anN", Texto = "Norte" }),
+            Textos = GrupoLido<TextoLido>.ComItens(
+                new TextoLido { ElementoId = "tL1", Texto = "Rua Alfa" },
+                new TextoLido { ElementoId = "tL2", Texto = "Rua Beta" },
+                new TextoLido { ElementoId = "tL3", Texto = "Avenida Gama" }),
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cEsqU", ValorM = 35.00 })
+        })
+    }
+};
+var achSitUnica = AnaliseProjetoLegal.Executar(fSitUnica, dadosPasseio, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SIT-2");
+Certo("SIT-2 (Situação): norte, 3 logradouros e esquina por cota única dá ConferirAMao sem Falta",
+    achSitUnica.Situacao == SituacaoAchado.ConferirAMao
+    && achSitUnica.Titulo == "Situação"
+    && achSitUnica.Mensagem.Contains("norte indicado")
+    && achSitUnica.Mensagem.Contains("3 logradouro(s)")
+    && achSitUnica.Mensagem.Contains("35,00 m")
+    && !achSitUnica.Mensagem.Contains("Falta:"));
+
+var fSitSoma = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vSitS", Nome = "Situação", Tipo = TipoVistaLegal.Situacao,
+            Textos = GrupoLido<TextoLido>.ComItens(new TextoLido { ElementoId = "tL1", Texto = "Rua Alfa" }),
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida
+            {
+                ElementoId = "cCad",
+                ValoresSegmentosM = new List<double> { 10.00, 12.00, 23.00 },
+                ValorTotalM = 45.00,
+                TotalSegmentos = 3
+            })
+        })
+    }
+};
+var achSitSoma = AnaliseProjetoLegal.Executar(fSitSoma, dadosPasseio, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SIT-2");
+Certo("SIT-2 (Situação): esquina por soma de trechos da mesma cadeia acha 12+23=35 e pede para escrever o total",
+    achSitSoma.Situacao == SituacaoAchado.ConferirAMao
+    && achSitSoma.Mensagem.Contains("12,00 + 23,00 = 35,00 m")
+    && achSitSoma.Mensagem.Contains("escrever o total da distância até a esquina")
+    && achSitSoma.Mensagem.Contains("indicação do norte"));
+
+// C.4 PER-1: áreas permeáveis com m² e revestimento vs sem um dos dois
+var fPer1Misto = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vPer1", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Ambientes = GrupoLido<AmbienteLido>.ComItens(
+                new AmbienteLido { ElementoId = "apOk", Nome = "Jardim / Grama", AreaM2 = 40.0, EhPermeavel = true },
+                new AmbienteLido { ElementoId = "apSemRev", Nome = "Área permeável", AreaM2 = 15.0, EhPermeavel = true },
+                new AmbienteLido { ElementoId = "apSemM2", Nome = "Canteiro", AreaM2 = 0, EhPermeavel = true })
+        })
+    }
+};
+var achPer1 = AnaliseProjetoLegal.Executar(fPer1Misto, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "PER-1");
+Certo("PER-1: identifica completas e aponta áreas sem tipo de revestimento e sem m² (ConferirAMao)",
+    achPer1.Situacao == SituacaoAchado.ConferirAMao
+    && achPer1.Mensagem.Contains("3 área(s) permeável(is) (1 com m² e tipo de revestimento)")
+    && achPer1.Mensagem.Contains("sem tipo de revestimento")
+    && achPer1.Mensagem.Contains("sem indicação de m²")
+    && achPer1.Locais.Count == 3);
+
+// C.5 FOL-6: conjunto mínimo (OK com os 6, ConferirAMao faltando, capa não conta, não lido)
+var fFol6Ok = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida { VistaId = "v1", Nome = "Situação", Tipo = TipoVistaLegal.Situacao },
+            new VistaLida { VistaId = "v2", Nome = "Localização", Tipo = TipoVistaLegal.Localizacao },
+            new VistaLida { VistaId = "v3", Nome = "Cobertura", Tipo = TipoVistaLegal.Cobertura },
+            new VistaLida { VistaId = "v4", Nome = "Térreo", Tipo = TipoVistaLegal.Planta },
+            new VistaLida { VistaId = "v5", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte },
+            new VistaLida { VistaId = "v6", Nome = "Fachada Frontal", Tipo = TipoVistaLegal.Fachada })
+    }
+};
+Certo("FOL-6: todos os 6 grupos presentes dá Ok",
+    AnaliseProjetoLegal.Executar(fFol6Ok, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-6").Situacao == SituacaoAchado.Ok);
+
+var fFol6FaltaECapa = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-000", Nome = "Capa",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida { VistaId = "vCap", Nome = "Fachada Capa", Tipo = TipoVistaLegal.Fachada })
+    },
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida { VistaId = "vP", Nome = "Térreo", Tipo = TipoVistaLegal.Planta },
+            new VistaLida { VistaId = "vC", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte })
+    }
+};
+var achFol6Falta = AnaliseProjetoLegal.Executar(fFol6FaltaECapa, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-6");
+Certo("FOL-6: capa não conta e faltando grupos dá ConferirAMao listando o que falta",
+    achFol6Falta.Situacao == SituacaoAchado.ConferirAMao
+    && achFol6Falta.Mensagem.Contains("situação")
+    && achFol6Falta.Mensagem.Contains("fachadas"));
+
+var fFol6NL = new List<FolhaLida> { new FolhaLida { Numero = "PL-001", Vistas = GrupoLido<VistaLida>.NaoLido("erro") } };
+Certo("FOL-6: vistas não lidas dá ConferirAMao",
+    AnaliseProjetoLegal.Executar(fFol6NL, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-6").Situacao == SituacaoAchado.ConferirAMao);
 
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

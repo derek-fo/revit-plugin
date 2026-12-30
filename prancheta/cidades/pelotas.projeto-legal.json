@@ -13,10 +13,116 @@
     "pisoMinimoM": 0.25,
     "conferidoNaLei": false
   },
+  "passeio": {
+    "inclinacaoMinPct": 1.0,
+    "inclinacaoMaxPct": 2.0,
+    "rampaTransversalMaxM": 1.0,
+    "rampaTestadaMaxPct": 50.0,
+    "distanciaPisoTatilM": 0.6,
+    "conferidoNaLei": false,
+    "termosTipoPiso": [
+      "paver",
+      "basalto",
+      "concreto",
+      "lajota",
+      "pedra",
+      "bloco intertravado",
+      "piso drenante",
+      "cimentado",
+      "ladrilho",
+      "piso ceramico",
+      "piso antiderrapante",
+      "pedra portuguesa"
+    ],
+    "termosRampaVeiculos": [
+      "rampa de veiculos",
+      "rampa veicular",
+      "rebaixo de meio-fio",
+      "rebaixo de guia",
+      "rebaixamento de meio-fio",
+      "acesso de veiculos",
+      "acesso veicular",
+      "rampa de garagem"
+    ],
+    "termosPisoTatil": [
+      "piso tatil",
+      "tatil direcional",
+      "piso direcional",
+      "sinalizacao tatil"
+    ]
+  },
+  "fechamentos": {
+    "vaziosMinPct": 70.0,
+    "recuoPortaoBasculanteM": 0.8,
+    "conferidoNaLei": false,
+    "termosMuroOuGradil": [
+      "muro",
+      "gradil",
+      "grade",
+      "cerca",
+      "fechamento",
+      "vidro temperado"
+    ],
+    "termosPortao": [
+      "portao",
+      "basculante",
+      "deslizante",
+      "portao de correr",
+      "portao de abrir"
+    ],
+    "termosSemFechamento": [
+      "sem fechamento",
+      "sem muro",
+      "aberto sem fechamento"
+    ]
+  },
+  "situacao": {
+    "logradourosMinimos": 3,
+    "conferidoNaLei": false,
+    "termosNorte": [
+      "norte",
+      "simbolo de norte",
+      "seta de norte",
+      "rosa dos ventos",
+      "north"
+    ],
+    "termosLogradouro": [
+      "rua ",
+      "r. ",
+      "avenida ",
+      "av. ",
+      "travessa ",
+      "tv. ",
+      "estrada ",
+      "rodovia ",
+      "praca ",
+      "alameda ",
+      "largo ",
+      "passagem ",
+      "logradouro"
+    ]
+  },
+  "revestimentosPermeaveis": [
+    "grama",
+    "gramado",
+    "jardim",
+    "vegetacao",
+    "piso drenante",
+    "pisograma",
+    "concregrama",
+    "brita",
+    "pedrisco",
+    "terra",
+    "solo natural",
+    "canteiro",
+    "seixo"
+  ],
   "sinonimos": {
     "passeio": ["calcada"],
     "pcd": ["pne"],
-    "permeavel": ["vegetacao", "jardim", "grama", "area verde"]
+    "permeavel": ["vegetacao", "jardim", "grama", "area verde"],
+    "gradil": ["grade"],
+    "meio-fio": ["guia"]
   },
   "termosModeloPadrao": [
     "insira aqui",
@@ -281,15 +387,59 @@
       "mensagem": "Área de resgate indicada e cotada junto à escada."
     },
     {
-      "id": "PAS-5",
-      "titulo": "Piso tátil direcional no passeio",
-      "prioridade": "Media",
+      "id": "PAS-1",
+      "titulo": "Passeio",
+      "prioridade": "Alta",
+      "tipos": ["T"],
+      "modo": "P",
+      "artigo": "CO 84 a 100; 205 §3º; parecer",
+      "conferidoNaLei": false,
+      "termosBusca": ["passeio", "calcada", "piso tatil", "rampa de veiculos"],
+      "mensagem": "Passeio detalhado: tipo de piso, largura, inclinação transversal (1 % a 2 %), rampa de veículos e piso tátil direcional."
+    },
+    {
+      "id": "FEC-1",
+      "titulo": "Muros e fechamentos",
+      "prioridade": "Alta",
+      "tipos": ["T"],
+      "modo": "P",
+      "artigo": "CO 130 §5º, 146 e 147",
+      "conferidoNaLei": false,
+      "termosBusca": ["muro", "gradil", "portao", "sem fechamento"],
+      "mensagem": "Muros e fechamentos: altura em todas as faces, frontal vazado com no mínimo 70 % de vazios e portão basculante com recuo mínimo de 0,80 m."
+    },
+    {
+      "id": "SIT-2",
+      "titulo": "Situação",
+      "prioridade": "Alta",
       "tipos": ["T"],
       "modo": "P",
       "artigo": "parecer",
       "conferidoNaLei": false,
-      "termosBusca": ["piso tatil", "tatil direcional", "piso direcional", "sinalizacao tatil"],
-      "mensagem": "Piso tátil direcional indicado e cotado a 0,60 m do alinhamento (ou seguindo o dos lindeiros)."
+      "termosBusca": ["norte", "esquina", "rua", "avenida"],
+      "mensagem": "Situação: norte, nomes de logradouros, distância até a esquina e limites do lote."
+    },
+    {
+      "id": "PER-1",
+      "titulo": "Áreas permeáveis com m² e revestimento",
+      "prioridade": "Alta",
+      "tipos": ["T"],
+      "modo": "P",
+      "artigo": "CO 21",
+      "conferidoNaLei": false,
+      "termosBusca": ["permeavel", "grama", "jardim", "piso drenante"],
+      "mensagem": "Áreas permeáveis em planta com m² e tipo de revestimento indicados."
+    },
+    {
+      "id": "FOL-6",
+      "titulo": "Conjunto mínimo de vistas",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "P",
+      "artigo": "coerência",
+      "conferidoNaLei": false,
+      "termosBusca": [],
+      "mensagem": "Conjunto mínimo presente: situação, localização, cobertura, plantas, cortes e fachadas."
     },
     {
       "id": "VAG-2",
