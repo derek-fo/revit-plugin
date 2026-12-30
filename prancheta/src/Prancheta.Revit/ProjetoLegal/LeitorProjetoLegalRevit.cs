@@ -179,7 +179,9 @@ namespace Prancheta.Revit
             HashSet<string> tiposRegiaoPerm)
         {
             var titulo = LerParametroTexto(view, BuiltInParameter.VIEW_DESCRIPTION);
-            var tipoVista = AnaliseProjetoLegal.ClassificarVista(titulo, view.Name, view.ViewType.ToString());
+            var tipoVista = (view.ViewType == ViewType.Detail || view.ViewType == ViewType.DraftingView)
+                ? TipoVistaLegal.Detalhe
+                : AnaliseProjetoLegal.ClassificarVista(titulo, view.Name, view.ViewType.ToString());
             var ehPlanta = tipoVista == TipoVistaLegal.Planta || tipoVista == TipoVistaLegal.Situacao || tipoVista == TipoVistaLegal.Localizacao || tipoVista == TipoVistaLegal.Cobertura;
             var nivelId = view.GenLevel?.Id;
 
@@ -188,6 +190,7 @@ namespace Prancheta.Revit
                 VistaId = view.Id.ToString(),
                 Nome = view.Name ?? "",
                 TituloNaFolha = titulo,
+                NivelNome = view.GenLevel?.Name ?? "",
                 Tipo = tipoVista,
                 Escala = view.Scale,
                 MostrarTituloNaFolha = ViewportMostraTitulo(doc, vp, qtdVpsNaFolha)
@@ -351,6 +354,30 @@ namespace Prancheta.Revit
             return lista;
         }
 
+        private static (bool Ignorar, string NomeTipo, string UnidadeTipo, bool? TipoEmMetros) LerUnidadeTipoCota(Document doc, Dimension dim)
+        {
+            try
+            {
+                var dimType = dim?.DimensionType;
+                if (dimType == null) return (false, "", "", null);
+                var st = dimType.StyleType;
+                if (st == DimensionStyleType.Angular || st == DimensionStyleType.SpotSlope)
+                    return (true, dimType.Name ?? "", "", null);
+
+                var fo = dimType.GetUnitsFormatOptions();
+                var unitId = fo.UseDefault
+                    ? doc.GetUnits().GetFormatOptions(SpecTypeId.Length).GetUnitTypeId()
+                    : fo.GetUnitTypeId();
+                var ehMetro = unitId == UnitTypeId.Meters;
+                var nomeUnidade = LabelUtils.GetLabelForUnit(unitId) ?? "";
+                return (false, dimType.Name ?? "", nomeUnidade, ehMetro);
+            }
+            catch
+            {
+                return (false, dim?.DimensionType?.Name ?? "", "", null);
+            }
+        }
+
         private static List<NivelAnotadoLido> LerNiveis(Document doc, ElementId vistaId, bool verificarGaragem)
         {
             var spots = new FilteredElementCollector(doc, vistaId)
@@ -359,17 +386,17 @@ namespace Prancheta.Revit
                 .Where(s => s.Category?.BuiltInCategory == BuiltInCategory.OST_SpotElevations)
                 .ToList();
 
-            var garagens = new List<(string Id, Room Quarto, double MidZ)>();
+            var todosAmbientes = new List<(string Id, Room Quarto, double MidZ, bool EhGaragem)>();
             if (verificarGaragem && spots.Count > 0)
             {
                 foreach (var room in new FilteredElementCollector(doc, vistaId).OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType().OfType<Room>())
                 {
                     if (room.Area <= 0) continue;
                     var nomeNorm = AnaliseProjetoLegal.NormalizarTexto(room.Name ?? "");
-                    if (!nomeNorm.Contains("garagem") && !nomeNorm.Contains("estacionamento")) continue;
+                    var ehGar = nomeNorm.Contains("garagem") || nomeNorm.Contains("estacionamento");
                     var bb = room.get_BoundingBox(null);
                     var midZ = bb != null ? (bb.Min.Z + bb.Max.Z) * 0.5 : ((room.Location as LocationPoint)?.Point.Z ?? 0);
-                    garagens.Add((room.Id.ToString(), room, midZ));
+                    todosAmbientes.Add((room.Id.ToString(), room, midZ, ehGar));
                 }
             }
 
@@ -382,19 +409,25 @@ namespace Prancheta.Revit
                 // Em SpotDimension, Dimension.Value/ValueString retornam null; usar Origin.Z em unidades internas -> metros.
                 double? valM = origem != null ? Math.Round(Metros(origem.Z), 3) : (double?)null;
 
+                var dentroDeAmbiente = false;
                 var ambientesContem = new List<string>();
-                if (origem != null && garagens.Count > 0)
+                if (origem != null && todosAmbientes.Count > 0)
                 {
-                    foreach (var (id, quarto, midZ) in garagens)
+                    foreach (var (id, quarto, midZ, ehGar) in todosAmbientes)
                     {
                         try
                         {
                             if (quarto.IsPointInRoom(new XYZ(origem.X, origem.Y, midZ)))
-                                ambientesContem.Add(id);
+                            {
+                                dentroDeAmbiente = true;
+                                if (ehGar) ambientesContem.Add(id);
+                            }
                         }
                         catch { }
                     }
                 }
+
+                var (_, nomeTipo, unidadeTipo, tipoEmMetros) = LerUnidadeTipoCota(doc, s);
 
                 lista.Add(new NivelAnotadoLido
                 {
@@ -402,6 +435,10 @@ namespace Prancheta.Revit
                     ValorM = valM,
                     Texto = "",
                     EhSpotElevation = true,
+                    DentroDeAmbiente = dentroDeAmbiente,
+                    NomeTipo = nomeTipo,
+                    UnidadeTipo = unidadeTipo,
+                    TipoEmMetros = tipoEmMetros,
                     AmbientesQueContem = ambientesContem,
                     PosicaoMm = PontoMm(origem)
                 });
@@ -447,6 +484,8 @@ namespace Prancheta.Revit
                 try
                 {
                     if (dim is SpotDimension) continue;
+                    var (ignorar, nomeTipo, unidadeTipo, tipoEmMetros) = LerUnidadeTipoCota(doc, dim);
+                    if (ignorar) continue;
                     var ehVerticalCorte = tipoVista == TipoVistaLegal.Corte && EhCotaVertical(dim);
 
                     if (dim.NumberOfSegments > 0 && dim.Segments != null)
@@ -475,6 +514,9 @@ namespace Prancheta.Revit
                             ComTextoSubstituido = sub,
                             ComTextoVazio = vaz,
                             EhCotaAltura = ehVerticalCorte,
+                            NomeTipo = nomeTipo,
+                            UnidadeTipo = unidadeTipo,
+                            TipoEmMetros = tipoEmMetros,
                             Exemplo = string.Join(" | ", segs.Take(4).Select(s => s.ToString("0.00", Br))),
                             PosicaoMm = primeiroSeg != null ? TentarPontoMm(() => primeiroSeg.Origin) : null
                         });
@@ -498,6 +540,9 @@ namespace Prancheta.Revit
                             ComTextoSubstituido = sub,
                             ComTextoVazio = vaz,
                             EhCotaAltura = ehVerticalCorte,
+                            NomeTipo = nomeTipo,
+                            UnidadeTipo = unidadeTipo,
+                            TipoEmMetros = tipoEmMetros,
                             Exemplo = val.HasValue ? string.Format(Br, "{0:0.00} m", val.Value) : "",
                             PosicaoMm = TentarPontoMm(() => dim.Origin)
                         });

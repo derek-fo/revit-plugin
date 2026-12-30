@@ -248,6 +248,17 @@
       "mensagem": "Vínculo DWG, imagem ou PDF não encontrado em vista da folha."
     },
     {
+      "id": "FOL-13",
+      "titulo": "Cotas em metros nas folhas",
+      "prioridade": "Normal",
+      "tipos": ["T"],
+      "modo": "A",
+      "artigo": "coerência",
+      "conferidoNaLei": false,
+      "termosBusca": [],
+      "mensagem": "Cotas e elevações de ponto nas vistas principais devem estar em metros."
+    },
+    {
       "id": "NIV-1",
       "titulo": "Níveis nas plantas e iguais aos dos cortes",
       "prioridade": "Alta",

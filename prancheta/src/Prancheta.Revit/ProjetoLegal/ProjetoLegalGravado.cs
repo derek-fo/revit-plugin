@@ -69,6 +69,8 @@ namespace Prancheta.Revit
                     sug.TipoProjeto = TipoProjetoLegal.Multifamiliar;
                 else if (estudo.Entrada.Uso == "comercial")
                     sug.TipoProjeto = TipoProjetoLegal.Comercial;
+                else
+                    sug.TipoProjeto = TipoProjetoLegal.Casa;
 
                 var medidas = new List<double>();
                 if (estudo.LoteMundo != null && estudo.LoteMundo.Count >= 3)
@@ -108,7 +110,7 @@ namespace Prancheta.Revit
 
             return new DadosProjetoLegal
             {
-                TipoProjeto = s.TipoProjeto,
+                TipoProjeto = s.TipoProjeto ?? TipoProjetoLegal.Casa,
                 DataImpressaNoSelo = s.DataImpressaNoSelo,
                 DataHoje = dataHoje.Date,
                 Proprietarios = (s.Proprietarios ?? "").Split(new[] { ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),

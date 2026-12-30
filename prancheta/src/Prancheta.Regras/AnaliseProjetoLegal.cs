@@ -20,10 +20,22 @@ namespace Prancheta.Regras
 
         private static readonly string[] RegrasAtivas =
         {
-            "FOL-1", "FOL-2", "FOL-4", "FOL-5", "FOL-7", "FOL-8", "FOL-9", "FOL-10", "FOL-11", "FOL-12",
+            "FOL-1", "FOL-2", "FOL-4", "FOL-5", "FOL-7", "FOL-8", "FOL-9", "FOL-10", "FOL-11", "FOL-12", "FOL-13",
             "SEL-1", "SEL-2", "SIT-5", "QUA-1", "QUA-5", "PER-2", "ESQ-1", "ESQ-3", "ESC-1", "ALT-2",
             "NIV-1", "ESC-2", "PAS-5", "VAG-2", "PER-3", "REC-4", "ACE-2"
         };
+
+        public static int ContarPavimentosPlantas(IEnumerable<FolhaLida> folhas)
+        {
+            if (folhas == null) return 0;
+            return folhas
+                .Where(f => !f.Placeholder && !EhCapa(f) && f.Vistas.FoiLido)
+                .SelectMany(f => f.Vistas.Itens.Where(v => v.Tipo == TipoVistaLegal.Planta))
+                .Select(v => !string.IsNullOrWhiteSpace(v.NivelNome) ? v.NivelNome.Trim() : (v.Nome ?? "").Trim())
+                .Where(n => n.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count();
+        }
 
         public static ResultadoProjetoLegal Executar(
             IList<FolhaLida> folhas,
@@ -48,6 +60,19 @@ namespace Prancheta.Regras
                 TipoProjetoLegal.Comercial => "N",
                 _ => "C"
             };
+            resultado.TipoAnalisadoNome = dados.TipoProjeto switch
+            {
+                TipoProjetoLegal.Multifamiliar => "Multifamiliar",
+                TipoProjetoLegal.Comercial => "Comercial",
+                _ => "Casa"
+            };
+            if (config.Regras != null && config.Regras.Count > 0)
+            {
+                resultado.RegrasNaoAplicaveisAoTipo = config.Regras.Count(r =>
+                    r.Tipos != null && r.Tipos.Count > 0
+                    && !r.Tipos.Contains("T", StringComparer.OrdinalIgnoreCase)
+                    && !r.Tipos.Contains(tipoCodigo, StringComparer.OrdinalIgnoreCase));
+            }
 
             foreach (var id in RegrasAtivas)
             {
@@ -93,6 +118,7 @@ namespace Prancheta.Regras
                 "FOL-10" => AvaliarFol10(regra, folhas, dados),
                 "FOL-11" => AvaliarFol11(regra, folhas, dados, config),
                 "FOL-12" => AvaliarFol12(regra, folhas),
+                "FOL-13" => AvaliarFol13(regra, folhas),
                 "SEL-1" => AvaliarSel1(regra, folhas, dados),
                 "SEL-2" => AvaliarSel2(regra, folhas, dados),
                 "SIT-5" => AvaliarSit5(regra, folhas, dados, config.Tolerancias),
@@ -103,7 +129,7 @@ namespace Prancheta.Regras
                 "ESQ-3" => AvaliarEsq3(regra, folhas, config.Tolerancias),
                 "ESC-1" => Lista(AvaliarEsc1(regra, folhas, dados, config)),
                 "ALT-2" => Lista(AvaliarAlt2(regra, folhas, dados, config.Tolerancias)),
-                "NIV-1" => AvaliarNiv1(regra, folhas, config, config.Tolerancias),
+                "NIV-1" => AvaliarNiv1(regra, folhas, dados, config, config.Tolerancias),
                 "ESC-2" => Lista(AvaliarEsc2(regra, folhas, config, config.Tolerancias)),
                 "PAS-5" => Lista(AvaliarPas5(regra, folhas, config, config.Tolerancias)),
                 "VAG-2" => Lista(AvaliarVag2(regra, folhas, config, config.Tolerancias)),
@@ -864,6 +890,120 @@ namespace Prancheta.Regras
             return res;
         }
 
+        // FOL-13: Cotas e SpotElevation em metros nas vistas principais (ignora detalhe, desenho, ângulo, inclinação e Level)
+        private static List<AchadoProjetoLegal> AvaliarFol13(RegraProjetoLegal regra, List<FolhaLida> folhas)
+        {
+            var vistas = folhas.Where(f => !f.Placeholder && !EhCapa(f) && f.Vistas.FoiLido)
+                .SelectMany(f => f.Vistas.Itens
+                    .Where(v => v.Tipo == TipoVistaLegal.Situacao
+                        || v.Tipo == TipoVistaLegal.Localizacao
+                        || v.Tipo == TipoVistaLegal.Planta
+                        || v.Tipo == TipoVistaLegal.Cobertura
+                        || v.Tipo == TipoVistaLegal.Corte
+                        || v.Tipo == TipoVistaLegal.Fachada)
+                    .Select(v => (f.Numero, Vista: v)))
+                .ToList();
+
+            if (vistas.Count == 0)
+                return Lista(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma vista principal encontrada para conferir unidade das cotas.", "0 vistas"));
+
+            var naoLidos = new List<LocalAchado>();
+            var naoMetros = new List<(string NomeTipo, string UnidadeTipo, LocalAchado Local)>();
+            var qtdEmMetros = 0;
+
+            foreach (var (folha, vista) in vistas)
+            {
+                if (!vista.Cotas.FoiLido || !vista.Niveis.FoiLido)
+                    naoLidos.Add(Loc(folha, vista.Nome, vistaId: vista.VistaId));
+
+                if (vista.Cotas.FoiLido)
+                {
+                    foreach (var c in vista.Cotas.Itens)
+                    {
+                        if (!c.TipoEmMetros.HasValue)
+                            naoLidos.Add(Loc(folha, vista.Nome, c.ElementoId, c.PosicaoMm, vista.VistaId));
+                        else if (c.TipoEmMetros.Value)
+                            qtdEmMetros++;
+                        else
+                        {
+                            var nome = string.IsNullOrWhiteSpace(c.NomeTipo) ? "(tipo sem nome)" : c.NomeTipo;
+                            var unid = string.IsNullOrWhiteSpace(c.UnidadeTipo) ? "não metros" : c.UnidadeTipo;
+                            naoMetros.Add((nome, unid, Loc(folha, vista.Nome, c.ElementoId, c.PosicaoMm, vista.VistaId, nome)));
+                        }
+                    }
+                }
+
+                if (vista.Niveis.FoiLido)
+                {
+                    foreach (var n in vista.Niveis.Itens.Where(x => x.EhSpotElevation))
+                    {
+                        if (!n.TipoEmMetros.HasValue)
+                            naoLidos.Add(Loc(folha, vista.Nome, n.ElementoId, n.PosicaoMm, vista.VistaId));
+                        else if (n.TipoEmMetros.Value)
+                            qtdEmMetros++;
+                        else
+                        {
+                            var nome = string.IsNullOrWhiteSpace(n.NomeTipo) ? "(elevação de ponto)" : n.NomeTipo;
+                            var unid = string.IsNullOrWhiteSpace(n.UnidadeTipo) ? "não metros" : n.UnidadeTipo;
+                            naoMetros.Add((nome, unid, Loc(folha, vista.Nome, n.ElementoId, n.PosicaoMm, vista.VistaId, nome)));
+                        }
+                    }
+                }
+            }
+
+            var res = new List<AchadoProjetoLegal>();
+            foreach (var grupo in naoMetros.GroupBy(x => (x.NomeTipo, x.UnidadeTipo)))
+            {
+                var locs = grupo.Select(x => x.Local).ToList();
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                    $"Tipo \"{grupo.Key.NomeTipo}\" em {grupo.Key.UnidadeTipo} ({locs.Count} ocorrência(s)); o padrão das folhas é em metros.",
+                    $"{grupo.Key.NomeTipo} ({grupo.Key.UnidadeTipo}: {locs.Count})",
+                    locs));
+            }
+
+            if (naoLidos.Count > 0)
+            {
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                    "Não foi possível ler o tipo/unidade de todas as cotas e elevações de ponto.",
+                    "tipo não lido", naoLidos));
+            }
+
+            if (res.Count > 0)
+                return res;
+
+            if (qtdEmMetros == 0)
+                return Lista(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Nenhuma cota ou elevação de ponto encontrada nas vistas principais.", "0 cotas"));
+
+            return Lista(CriarAchado(regra, SituacaoAchado.Ok,
+                "Todas as cotas e elevações de ponto das vistas principais estão em metros.",
+                $"{qtdEmMetros} em metros",
+                vistas.Select(v => Loc(v.Numero, v.Vista.Nome, vistaId: v.Vista.VistaId))));
+        }
+
+        private static string FormatarFolhasAgrupadas(IEnumerable<string> numeros)
+        {
+            var lista = numeros
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (lista.Count == 0) return "";
+            if (lista.Count == 1) return $"1 folha ({lista[0]})";
+
+            var nums = lista.Select(ExtrairNumeroFolha).ToList();
+            if (nums.All(n => n.HasValue))
+            {
+                var ord = lista.Zip(nums, (f, n) => (Folha: f, Num: n.Value)).OrderBy(x => x.Num).ToList();
+                var sequencial = true;
+                for (var i = 1; i < ord.Count; i++)
+                {
+                    if (ord[i].Num != ord[i - 1].Num + 1) { sequencial = false; break; }
+                }
+                if (sequencial)
+                    return $"{ord.Count} folhas ({ord[0].Folha} a {ord[ord.Count - 1].Folha})";
+            }
+            return $"{lista.Count} folhas ({string.Join(", ", lista)})";
+        }
+
         // SEL-1: Selo de todas as pranchas com nome e CPF/CNPJ dos proprietários
         private static List<AchadoProjetoLegal> AvaliarSel1(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados)
         {
@@ -873,13 +1013,15 @@ namespace Prancheta.Regras
 
             var propsInf = dados.Proprietarios?.Where(p => !string.IsNullOrWhiteSpace(p)).ToList() ?? new List<string>();
             var docsInf = dados.DocumentosProprietarios?.Where(d => !string.IsNullOrWhiteSpace(d)).ToList() ?? new List<string>();
-            if (propsInf.Count == 0 && docsInf.Count == 0)
-                return Lista(CriarAchado(regra, SituacaoAchado.ConferirAMao, "Proprietários e CPF/CNPJ não informados para conferir o selo.", "sem dados informados"));
 
             var erros = new List<string>();
             var locaisErro = new List<LocalAchado>();
-            var naoLocais = new List<LocalAchado>();
-            var motivosConferir = new List<string>();
+            var locaisSemDoc = new List<LocalAchado>();
+            var locaisFalhaLeitura = new List<LocalAchado>();
+            var locaisDocSeloSemJanela = new List<LocalAchado>();
+            var docsSeloSemJanela = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var locaisDocAmbiguo = new List<LocalAchado>();
+            var docsAmbiguos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var locaisOk = new List<LocalAchado>();
             var fontesDocEncontradas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var achouDocSoEmParametro = false;
@@ -898,61 +1040,93 @@ namespace Prancheta.Regras
                 var seloId = f.Selos.Itens.FirstOrDefault()?.ElementoId ?? "";
                 var falhaLeitura = dados.ParametrosProjetoNaoLidos || f.ParametrosNaoLidos
                     || f.Selos.Itens.Any(s => s.ParametrosNaoLidos || s.TextosFixosNaoLidos);
+                var teveErroFolha = false;
+                var teveConfFolha = false;
 
                 // 1. Nomes dos proprietários
-                var textosProprietario = ColetarTextosSelo(f, dados, ehEndereco: false);
-                var faltandoNome = propsInf.Where(p => !textosProprietario.Any(t => NormalizarTexto(t).Contains(NormalizarTexto(p)))).ToList();
-                if (faltandoNome.Count > 0)
+                if (propsInf.Count > 0)
                 {
-                    if (falhaLeitura)
+                    var textosProprietario = ColetarTextosSelo(f, dados, ehEndereco: false);
+                    var faltandoNome = propsInf.Where(p => !textosProprietario.Any(t => NormalizarTexto(t).Contains(NormalizarTexto(p)))).ToList();
+                    if (faltandoNome.Count > 0)
                     {
-                        naoLocais.Add(Loc(f.Numero, "", seloId));
-                        motivosConferir.Add($"{f.Numero}: falha ao ler parâmetros/textos do selo");
-                    }
-                    else
-                    {
-                        erros.Add($"{f.Numero}: proprietário(s) ausente(s) ou diferente(s) ({string.Join(", ", faltandoNome)})");
-                        locaisErro.Add(Loc(f.Numero, "", seloId));
+                        if (falhaLeitura)
+                        {
+                            locaisFalhaLeitura.Add(Loc(f.Numero, "", seloId));
+                            teveConfFolha = true;
+                        }
+                        else
+                        {
+                            erros.Add($"{f.Numero}: proprietário(s) ausente(s) ou diferente(s) ({string.Join(", ", faltandoNome)})");
+                            locaisErro.Add(Loc(f.Numero, "", seloId));
+                            teveErroFolha = true;
+                        }
                     }
                 }
 
-                // 2. CPF/CNPJ em todos os parâmetros (exceto Id, caminho e data), textos fixos do selo e textos da folha
-                var (textosDoc, paramsDoc) = ColetarFontesCpfCnpj(f, dados);
-                foreach (var docInf in docsInf)
+                // 2. CPF/CNPJ
+                if (docsInf.Count == 0)
                 {
-                    var digInf = SomenteDigitos(docInf);
-                    if (string.IsNullOrEmpty(digInf)) continue;
-
-                    var emTexto = textosDoc.FirstOrDefault(t => SomenteDigitos(t.Valor).Contains(digInf));
-                    if (!string.IsNullOrEmpty(emTexto.Origem))
+                    teveConfFolha = true;
+                    var docSeloProp = ProcurarOutroDocumentoProprietario(f, dados, "");
+                    if (!string.IsNullOrEmpty(docSeloProp))
                     {
-                        fontesDocEncontradas.Add(emTexto.Origem);
-                        continue;
-                    }
-
-                    var emParam = paramsDoc.FirstOrDefault(p => SomenteDigitos(p.Valor).Contains(digInf));
-                    if (!string.IsNullOrEmpty(emParam.Origem))
-                    {
-                        achouDocSoEmParametro = true;
-                        fontesDocEncontradas.Add(emParam.Origem);
-                        continue;
-                    }
-
-                    // Não achou o informado: procura outro CPF/CNPJ válido apenas em campos/textos de proprietário (ignora RT/empresa)
-                    var outroDoc = ProcurarOutroDocumentoProprietario(f, dados, digInf);
-                    if (!string.IsNullOrEmpty(outroDoc))
-                    {
-                        erros.Add($"{f.Numero}: {MascararDocumento(outroDoc)} no selo, o informado termina em {UltimosDoisDigitos(digInf)}");
-                        locaisErro.Add(Loc(f.Numero, "", seloId));
+                        docsSeloSemJanela.Add(MascararDocumento(docSeloProp));
+                        locaisDocSeloSemJanela.Add(Loc(f.Numero, "", seloId));
                     }
                     else
                     {
-                        naoLocais.Add(Loc(f.Numero, "", seloId));
-                        motivosConferir.Add($"{f.Numero}: CPF/CNPJ não localizado pelo plugin; confira no selo");
+                        var docAmb = ProcurarDocumentoTitularIncerto(f, dados);
+                        if (!string.IsNullOrEmpty(docAmb))
+                        {
+                            docsAmbiguos.Add(MascararDocumento(docAmb));
+                            locaisDocAmbiguo.Add(Loc(f.Numero, "", seloId));
+                        }
+                        else
+                        {
+                            locaisSemDoc.Add(Loc(f.Numero, "", seloId));
+                        }
+                    }
+                }
+                else
+                {
+                    var (textosDoc, paramsDoc) = ColetarFontesCpfCnpj(f, dados);
+                    foreach (var docInf in docsInf)
+                    {
+                        var digInf = SomenteDigitos(docInf);
+                        if (string.IsNullOrEmpty(digInf)) continue;
+
+                        var emTexto = textosDoc.FirstOrDefault(t => SomenteDigitos(t.Valor).Contains(digInf));
+                        if (!string.IsNullOrEmpty(emTexto.Origem))
+                        {
+                            fontesDocEncontradas.Add(emTexto.Origem);
+                            continue;
+                        }
+
+                        var emParam = paramsDoc.FirstOrDefault(p => SomenteDigitos(p.Valor).Contains(digInf));
+                        if (!string.IsNullOrEmpty(emParam.Origem))
+                        {
+                            achouDocSoEmParametro = true;
+                            fontesDocEncontradas.Add(emParam.Origem);
+                            continue;
+                        }
+
+                        var outroDoc = ProcurarOutroDocumentoProprietario(f, dados, digInf);
+                        if (!string.IsNullOrEmpty(outroDoc))
+                        {
+                            erros.Add($"{f.Numero}: {MascararDocumento(outroDoc)} no selo, o informado termina em {UltimosDoisDigitos(digInf)}");
+                            locaisErro.Add(Loc(f.Numero, "", seloId));
+                            teveErroFolha = true;
+                        }
+                        else
+                        {
+                            locaisSemDoc.Add(Loc(f.Numero, "", seloId));
+                            teveConfFolha = true;
+                        }
                     }
                 }
 
-                if (!locaisErro.Any(l => l.Folha == f.Numero) && !naoLocais.Any(l => l.Folha == f.Numero))
+                if (!teveErroFolha && !teveConfFolha)
                     locaisOk.Add(Loc(f.Numero, "", seloId));
             }
 
@@ -960,26 +1134,51 @@ namespace Prancheta.Regras
             if (erros.Count > 0)
                 res.Add(CriarAchado(regra, SituacaoAchado.Corrigir, string.Join("; ", erros) + ".", string.Join("; ", erros), locaisErro));
 
-            if (naoLocais.Count > 0)
+            var motivosAgrupados = new List<string>();
+            var locaisAgrupados = new List<LocalAchado>();
+
+            if (propsInf.Count > 1 && docsInf.Count > 0 && docsInf.Count < propsInf.Count)
             {
-                var msgConf = string.Join("; ", motivosConferir.Distinct());
-                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, msgConf + ".", msgConf, naoLocais));
+                motivosAgrupados.Add($"Informado(s) {docsInf.Count} CPF/CNPJ para {propsInf.Count} proprietários (falta(m) {propsInf.Count - docsInf.Count})");
+            }
+            if (locaisFalhaLeitura.Count > 0)
+            {
+                motivosAgrupados.Add($"falha ao ler parâmetros/textos do selo em {FormatarFolhasAgrupadas(locaisFalhaLeitura.Select(l => l.Folha))}");
+                locaisAgrupados.AddRange(locaisFalhaLeitura);
+            }
+            if (locaisDocSeloSemJanela.Count > 0)
+            {
+                motivosAgrupados.Add($"há um CPF/CNPJ no selo ({string.Join(", ", docsSeloSemJanela)}); preencha o campo na janela para comparar ({FormatarFolhasAgrupadas(locaisDocSeloSemJanela.Select(l => l.Folha))})");
+                locaisAgrupados.AddRange(locaisDocSeloSemJanela);
+            }
+            if (locaisDocAmbiguo.Count > 0)
+            {
+                motivosAgrupados.Add($"encontrado CPF/CNPJ ({string.Join(", ", docsAmbiguos)}) sem confirmação de quem é o titular; preencha o campo na janela ({FormatarFolhasAgrupadas(locaisDocAmbiguo.Select(l => l.Folha))})");
+                locaisAgrupados.AddRange(locaisDocAmbiguo);
+            }
+            if (locaisSemDoc.Count > 0)
+            {
+                var flTxt = FormatarFolhasAgrupadas(locaisSemDoc.Select(l => l.Folha));
+                motivosAgrupados.Add(docsInf.Count == 0
+                    ? $"CPF/CNPJ não localizado no selo em {flTxt}; a prefeitura exige"
+                    : $"CPF/CNPJ não localizado em {flTxt}; confira no selo");
+                locaisAgrupados.AddRange(locaisSemDoc);
+            }
+
+            if (motivosAgrupados.Count > 0)
+            {
+                var msgConf = string.Join("; ", motivosAgrupados) + ".";
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao, msgConf, msgConf, locaisAgrupados));
             }
 
             if (res.Count == 0)
             {
                 var docsResumo = docsInf.Count > 0 ? $" | {string.Join(", ", docsInf.Select(MascararDocumento))}" : "";
-                string msgOk;
-                if (docsInf.Count > 0 && fontesDocEncontradas.Count > 0)
-                {
-                    var onde = string.Join(", ", fontesDocEncontradas);
-                    var suf = achouDocSoEmParametro || propsInf.Count > 0 ? " — confirme se aparece no selo." : ".";
-                    msgOk = $"CPF/CNPJ encontrado em {onde}{suf}";
-                }
-                else
-                {
-                    msgOk = "Proprietários conferidos — confirme se aparece no selo.";
-                }
+                var onde = string.Join(", ", fontesDocEncontradas);
+                var suf = achouDocSoEmParametro || propsInf.Count > 0 ? " — confirme se aparece no selo." : ".";
+                var msgOk = !string.IsNullOrEmpty(onde)
+                    ? $"CPF/CNPJ encontrado em {onde}{suf}"
+                    : "Proprietários e CPF/CNPJ conferidos — confirme se aparece no selo.";
                 res.Add(CriarAchado(regra, SituacaoAchado.Ok,
                     msgOk,
                     $"{string.Join(", ", propsInf)}{docsResumo}".Trim(' ', '|'),
@@ -1285,6 +1484,28 @@ namespace Prancheta.Regras
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Quadro de áreas desenhado pelo plugin está fora das folhas PL-.", "quadro fora das folhas PL-");
             if (dados.Quadro.QuadroAntigoTextosSoltos || !dados.Quadro.EhDoPlugin)
                 return CriarAchado(regra, SituacaoAchado.ConferirAMao, "Quadro antigo em textos soltos: conferir à mão ou desenhar pelo plugin.", "quadro antigo");
+            return null;
+        }
+
+        private static string ProcurarDocumentoTitularIncerto(FolhaLida f, DadosProjetoLegal dados)
+        {
+            static bool EhCampoRt(string nomeParam)
+            {
+                var n = NormalizarTexto(nomeParam);
+                return n.Contains("responsavel") || n.Contains("autor") || n.Contains("crea") || n.Contains("cau") || n.Contains("empresa") || n.Contains("escritorio");
+            }
+
+            var (textosDoc, paramsDoc) = ColetarFontesCpfCnpj(f, dados);
+            foreach (var item in textosDoc.Concat(paramsDoc))
+            {
+                if (EhCampoRt(item.Origem) || EhCampoRt(item.Valor)) continue;
+                foreach (Match m in RegexCpfCnpjValido.Matches(item.Valor ?? ""))
+                {
+                    var dig = SomenteDigitos(m.Value);
+                    if (dig.Length == 11 || dig.Length == 14)
+                        return dig;
+                }
+            }
             return null;
         }
 
@@ -1755,7 +1976,7 @@ namespace Prancheta.Regras
         }
 
         // NIV-1: Níveis nas plantas (inclusive garagem) e iguais aos dos cortes
-        private static List<AchadoProjetoLegal> AvaliarNiv1(RegraProjetoLegal regra, List<FolhaLida> folhas, ConfigProjetoLegal config, ToleranciasProjetoLegal tol)
+        private static List<AchadoProjetoLegal> AvaliarNiv1(RegraProjetoLegal regra, List<FolhaLida> folhas, DadosProjetoLegal dados, ConfigProjetoLegal config, ToleranciasProjetoLegal tol)
         {
             var ativas = folhas.Where(f => !f.Placeholder && !EhCapa(f) && f.Vistas.FoiLido).ToList();
             var plantas = ativas.SelectMany(f => f.Vistas.Itens.Where(v => v.Tipo == TipoVistaLegal.Planta).Select(v => (f.Numero, Vista: v))).ToList();
@@ -1783,7 +2004,10 @@ namespace Prancheta.Regras
             var soTextoNivel = new List<LocalAchado>();
             var spotsSemValorLocais = new List<LocalAchado>();
             var garagensSemNivel = new List<LocalAchado>();
-            var valoresPlantas = new List<(string Folha, VistaLida Vista, double Valor)>();
+            var externas = new List<LocalAchado>();
+            var semSeparacaoExterna = false;
+            var valoresPlantas = new List<(string Folha, VistaLida Vista, double Valor, LocalAchado Local)>();
+            var qtdGaragens = 0;
 
             foreach (var (folha, vista) in plantas)
             {
@@ -1797,16 +2021,27 @@ namespace Prancheta.Regras
                 foreach (var sid in spotsSemVal)
                     spotsSemValorLocais.Add(Loc(folha, vista.Nome, sid, vistaId: vista.VistaId));
 
-                // Se a planta tiver SpotElevation com valor, usa só elas na comparação.
-                foreach (var val in spotsM)
-                    valoresPlantas.Add((folha, vista, val));
+                var temAmbientes = vista.Ambientes.FoiLido && vista.Ambientes.Itens.Count > 0;
+                if (!temAmbientes && vista.Niveis.Itens.Any(n => n.EhSpotElevation && n.ValorM.HasValue))
+                    semSeparacaoExterna = true;
+
+                foreach (var n in vista.Niveis.Itens.Where(x => x.EhSpotElevation && x.ValorM.HasValue))
+                {
+                    var valTxt = string.Format(Br, "{0:+0.00;-0.00;0.00} m", n.ValorM.Value);
+                    var locMarca = Loc(folha, vista.Nome, n.ElementoId, n.PosicaoMm, vista.VistaId, valTxt);
+                    if (temAmbientes && !n.DentroDeAmbiente)
+                        externas.Add(locMarca);
+                    else
+                        valoresPlantas.Add((folha, vista, n.ValorM.Value, locMarca));
+                }
 
                 var termosGaragem = regra.TermosBusca?.Count > 0 ? regra.TermosBusca : new List<string> { "garagem", "estacionamento" };
                 foreach (var amb in vista.Ambientes.Itens.Where(a => ContemComSinonimos(a.Nome, termosGaragem, config)))
                 {
+                    qtdGaragens++;
                     var temDentro = vista.Niveis.Itens.Any(n => n.AmbientesQueContem != null && n.AmbientesQueContem.Contains(amb.ElementoId));
                     if (!temDentro)
-                        garagensSemNivel.Add(Loc(folha, vista.Nome, amb.ElementoId, amb.PosicaoMm, vista.VistaId));
+                        garagensSemNivel.Add(Loc(folha, vista.Nome, amb.ElementoId, amb.PosicaoMm, vista.VistaId, amb.Nome));
                 }
             }
 
@@ -1829,6 +2064,16 @@ namespace Prancheta.Regras
                 res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
                     "Ambiente de garagem ou estacionamento sem cota de nível dentro do seu contorno.",
                     $"{garagensSemNivel.Count} ambiente(s)", garagensSemNivel));
+            else if (qtdGaragens == 0 && (dados.TipoProjeto == TipoProjetoLegal.Multifamiliar || dados.TipoProjeto == TipoProjetoLegal.Comercial))
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                    "Nenhum ambiente de garagem encontrado; confira os níveis dela.",
+                    "sem ambiente de garagem",
+                    plantas.Select(p => Loc(p.Numero, p.Vista.Nome, vistaId: p.Vista.VistaId))));
+
+            if (externas.Count > 0)
+                res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                    $"{externas.Count} marca(s) externa(s) não comparada(s).",
+                    $"{externas.Count} externa(s)", externas));
 
             if (cortes.Count == 0)
             {
@@ -1847,18 +2092,29 @@ namespace Prancheta.Regras
                 if (faltantes.Count > 0)
                 {
                     var listaVals = string.Join("; ", faltantes.Select(x => string.Format(Br, "{0:+0.00;-0.00;0.00} m", x.Valor)).Distinct());
+                    var sufSep = semSeparacaoExterna ? " (não foi possível separar as marcas externas)" : "";
                     res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
-                        $"Nível(is) de planta não encontrado(s) nos cortes: {listaVals}.",
+                        $"Nível(is) de planta não encontrado(s) nos cortes: {listaVals}{sufSep}.",
                         listaVals,
-                        faltantes.Select(x => Loc(x.Folha, x.Vista.Nome, vistaId: x.Vista.VistaId))));
+                        faltantes.Select(x => x.Local)));
+                }
+                else if (semSeparacaoExterna)
+                {
+                    res.Add(CriarAchado(regra, SituacaoAchado.ConferirAMao,
+                        "Níveis comparados com os cortes, mas não foi possível separar as marcas externas (sem ambientes lidos na planta).",
+                        "sem separação externa",
+                        valoresPlantas.Select(p => p.Local)));
                 }
             }
 
             if (res.Count == 0)
+            {
+                var msgGar = qtdGaragens > 0 ? " Garagem(ns) com cota de nível dentro do contorno." : "";
                 res.Add(CriarAchado(regra, SituacaoAchado.Ok,
-                    "Níveis presentes nas plantas, garagens e cortes.",
+                    $"Níveis presentes nas plantas e cortes.{msgGar}",
                     $"{valoresPlantas.Count} nível(is) conferido(s)",
-                    plantas.Select(p => Loc(p.Numero, p.Vista.Nome, vistaId: p.Vista.VistaId))));
+                    valoresPlantas.Select(p => p.Local)));
+            }
 
             return res;
         }
@@ -2023,7 +2279,7 @@ namespace Prancheta.Regras
                     if (achou)
                     {
                         posicoesNaVista.Add(t.PosicaoMm);
-                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId));
+                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 30)));
                     }
                 }
                 foreach (var a in vista.Ambientes.Itens)
@@ -2034,7 +2290,7 @@ namespace Prancheta.Regras
                     if (achou)
                     {
                         posicoesNaVista.Add(a.PosicaoMm);
-                        locais.Add(Loc(folha, vista.Nome, a.ElementoId, a.PosicaoMm, vista.VistaId));
+                        locais.Add(Loc(folha, vista.Nome, a.ElementoId, a.PosicaoMm, vista.VistaId, a.Nome));
                     }
                 }
 
@@ -2091,19 +2347,19 @@ namespace Prancheta.Regras
                     foreach (var t in vista.Textos.Itens.Where(t => ContemComSinonimos(t.Texto, termosArb, config)))
                     {
                         temArborizacao = true;
-                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId));
+                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 30)));
                     }
                 if (vista.Anotacoes.FoiLido)
                     foreach (var t in vista.Anotacoes.Itens.Where(t => ContemComSinonimos(t.Texto, termosArb, config)))
                     {
                         temArborizacao = true;
-                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId));
+                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 30)));
                     }
                 if (vista.Ambientes.FoiLido)
                     foreach (var a in vista.Ambientes.Itens.Where(a => ContemComSinonimos(a.Nome, termosArb, config)))
                     {
                         temArborizacao = true;
-                        locais.Add(Loc(folha, vista.Nome, a.ElementoId, a.PosicaoMm, vista.VistaId));
+                        locais.Add(Loc(folha, vista.Nome, a.ElementoId, a.PosicaoMm, vista.VistaId, a.Nome));
                     }
             }
 
@@ -2153,13 +2409,13 @@ namespace Prancheta.Regras
             {
                 if (vista.Ambientes.FoiLido)
                     foreach (var a in vista.Ambientes.Itens.Where(a => ContemComSinonimos(a.Nome, termosAce, config)))
-                        locais.Add(Loc(folha, vista.Nome, a.ElementoId, a.PosicaoMm, vista.VistaId));
+                        locais.Add(Loc(folha, vista.Nome, a.ElementoId, a.PosicaoMm, vista.VistaId, a.Nome));
                 if (vista.Textos.FoiLido)
                     foreach (var t in vista.Textos.Itens.Where(t => ContemComSinonimos(t.Texto, termosAce, config)))
-                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId));
+                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 30)));
                 if (vista.Anotacoes.FoiLido)
                     foreach (var t in vista.Anotacoes.Itens.Where(t => ContemComSinonimos(t.Texto, termosAce, config)))
-                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId));
+                        locais.Add(Loc(folha, vista.Nome, t.ElementoId, t.PosicaoMm, vista.VistaId, InventarioFolhas.ResumirTexto(t.Texto, 30)));
             }
 
             var lembretes = new List<string>

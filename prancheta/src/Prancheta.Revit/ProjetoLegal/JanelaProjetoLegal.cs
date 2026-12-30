@@ -136,7 +136,9 @@ namespace Prancheta.Revit
             gridDados.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             gridDados.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            _comboTipo = CriarCombo(new[] { "Casa", "Multifamiliar", "Comercial" }, (int)(iniciais?.TipoProjeto ?? TipoProjetoLegal.Casa));
+            _comboTipo = CriarCombo(
+                new[] { "Escolha o tipo", "Casa", "Multifamiliar", "Comercial" },
+                iniciais?.TipoProjeto.HasValue == true ? (int)iniciais.TipoProjeto.Value + 1 : 0);
             _txtProprietarios = CriarCaixa(iniciais?.Proprietarios);
             _txtDocumentos = CriarCaixa(iniciais?.DocumentosProprietarios);
             _txtEndereco = CriarCaixa(iniciais?.Endereco);
@@ -267,7 +269,17 @@ namespace Prancheta.Revit
             root.Children.Add(rodape);
 
             Content = root;
-            Loaded += (s, e) => ExecutarAnalise();
+            Loaded += (s, e) =>
+            {
+                if (LerFormulario().TipoProjeto == null)
+                {
+                    MostrarAvisoTopo("Escolha o tipo de projeto (Casa, Multifamiliar ou Comercial) antes de analisar.");
+                    _statusBarra.Text = "Aguardando escolha do tipo de projeto.";
+                    _comboTipo.Focus();
+                    return;
+                }
+                ExecutarAnalise();
+            };
             Closing += (s, e) =>
             {
                 if (_forcarFechar || Aplicativo.Encerrando) return;
@@ -352,7 +364,7 @@ namespace Prancheta.Revit
 
         private DadosProjetoLegalSalvos LerFormulario() => new DadosProjetoLegalSalvos
         {
-            TipoProjeto = (TipoProjetoLegal)Math.Max(0, _comboTipo.SelectedIndex),
+            TipoProjeto = _comboTipo.SelectedIndex > 0 ? (TipoProjetoLegal)(_comboTipo.SelectedIndex - 1) : (TipoProjetoLegal?)null,
             Proprietarios = _txtProprietarios.Text ?? "",
             DocumentosProprietarios = _txtDocumentos.Text ?? "",
             Endereco = _txtEndereco.Text ?? "",
@@ -438,6 +450,13 @@ namespace Prancheta.Revit
         private void ExecutarAnalise()
         {
             var form = LerFormulario();
+            if (form.TipoProjeto == null)
+            {
+                MostrarAvisoTopo("Escolha o tipo de projeto (Casa, Multifamiliar ou Comercial) antes de analisar.");
+                _statusBarra.Text = "Aguardando escolha do tipo de projeto.";
+                _comboTipo.Focus();
+                return;
+            }
             _statusBarra.Text = "Analisando folhas PL-…";
             EnviarParaRevit(app =>
             {
@@ -474,8 +493,9 @@ namespace Prancheta.Revit
                     AtualizarLista();
                     if (modificado)
                         MostrarAvisoTopo("Atenção: o documento foi marcado como modificado durante a leitura.");
-                    else
-                        _statusBarra.Text = $"Análise concluída em {folhas.Count} folha(s) PL- (leitura em {tempoMs / 1000.0:0.00} s, sem alterar o modelo).";
+                    else if (form.TipoProjeto == TipoProjetoLegal.Casa && AnaliseProjetoLegal.ContarPavimentosPlantas(folhas) >= 4)
+                        MostrarAvisoTopo("Este projeto parece um edifício. Confira o tipo de projeto.");
+                    _statusBarra.Text = $"Análise concluída em {folhas.Count} folha(s) PL- (leitura em {tempoMs / 1000.0:0.00} s, sem alterar o modelo).";
                 });
             });
         }
@@ -724,7 +744,10 @@ namespace Prancheta.Revit
 
         private void AtualizarLista()
         {
-            _resumoTotais.Text = $"Corrigir: {_resultado.TotalCorrigir}   |   Conferir à mão: {_resultado.TotalConferir}   |   OK: {_resultado.TotalOk}   |   Não se aplica: {_resultado.TotalNaoSeAplica}";
+            var infoTipo = !string.IsNullOrWhiteSpace(_resultado.TipoAnalisadoNome)
+                ? $"{_resultado.TipoAnalisadoNome} ({_resultado.RegrasNaoAplicaveisAoTipo} não se aplicam)   |   "
+                : "";
+            _resumoTotais.Text = $"{infoTipo}Corrigir: {_resultado.TotalCorrigir}   |   Conferir à mão: {_resultado.TotalConferir}   |   OK: {_resultado.TotalOk}   |   Não se aplica: {_resultado.TotalNaoSeAplica}";
 
             var folhaFiltro = _filtroFolha.SelectedItem as string;
             var filtrarFolha = !string.IsNullOrWhiteSpace(folhaFiltro) && folhaFiltro != "Todas as folhas";

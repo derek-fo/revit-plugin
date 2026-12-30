@@ -1437,7 +1437,7 @@ Certo("esquema: nenhum retorna nulo sem aviso",
 
 Console.WriteLine("\nProjeto Legal Passo 1A: motor de regras");
 var cfgPl = ConfigProjetoLegal.LerPasta(Path.Combine(AppContext.BaseDirectory, "cidades"), "pelotas");
-Certo("configuração pelotas.projeto-legal.json carrega as 29 regras (20 do 1A + 9 do 1B)", cfgPl.Regras.Count == 29);
+Certo("configuração pelotas.projeto-legal.json carrega as 30 regras (20 do 1A + 10 do 1B/FOL-13)", cfgPl.Regras.Count == 30);
 Igual("número brasileiro 1.234,56 m²", 1234.56, AnaliseProjetoLegal.ExtrairPrimeiroNumeroBr("1.234,56 m²") ?? 0, 0.001);
 
 FolhaLida CriarFolhaOk(string num, string escala, VistaLida[] vistas, string rev = "01", string data = "10/12/2026") => new FolhaLida
@@ -1547,7 +1547,7 @@ Certo("SEL-1 e SEL-2 OK trazem observação 'confirme se aparece no selo'",
 
 // Sem dados: nenhuma regra pode dar OK
 var resSemDados = AnaliseProjetoLegal.Executar(new List<FolhaLida>(), new DadosProjetoLegal { DataHoje = new DateTime(2026, 12, 29) }, pelotas, cfgPl);
-Certo("Passo 1A: sem dados nenhuma regra dá OK", resSemDados.TotalOk == 0 && resSemDados.TotalConferir == 24);
+Certo("Passo 1A: sem dados nenhuma regra dá OK", resSemDados.TotalOk == 0 && resSemDados.TotalConferir == 25);
 
 // Quadro antigo (textos soltos): QUA-1, QUA-5, PER-2 e ALT-2 viram Conferir à mão, nunca OK
 var dadosQuadroAntigo = new DadosProjetoLegal
@@ -2676,12 +2676,12 @@ var fNivOk = new List<FolhaLida>
             {
                 VistaId = "vN1", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
                 Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "gar1", Nome = "Garagem", AreaM2 = 30 }),
-                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "sp1", ValorM = 0.35, EhSpotElevation = true, AmbientesQueContem = new List<string> { "gar1" } })
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "sp1", ValorM = 0.35, EhSpotElevation = true, DentroDeAmbiente = true, TipoEmMetros = true, AmbientesQueContem = new List<string> { "gar1" } })
             },
             new VistaLida
             {
                 VistaId = "vC1", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte,
-                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "sc1", ValorM = 0.35, EhSpotElevation = true })
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "sc1", ValorM = 0.35, EhSpotElevation = true, TipoEmMetros = true })
             })
     }
 };
@@ -2700,7 +2700,7 @@ var fNivErr = new List<FolhaLida>
             {
                 VistaId = "vGar", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
                 Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "gar2", Nome = "Estacionamento", AreaM2 = 40 }),
-                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "sp2", ValorM = 1.25, EhSpotElevation = true })
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "sp2", ValorM = 1.25, EhSpotElevation = true, DentroDeAmbiente = true, TipoEmMetros = true })
             },
             new VistaLida
             {
@@ -2736,12 +2736,13 @@ var fNivCmEMetros = new List<FolhaLida>
             new VistaLida
             {
                 VistaId = "vCm", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
-                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "spCm", ValorM = 0.35, Texto = "35", EhSpotElevation = true })
+                Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "sCm", Nome = "Sala", AreaM2 = 20 }),
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "spCm", ValorM = 0.35, Texto = "35", EhSpotElevation = true, DentroDeAmbiente = true, TipoEmMetros = true })
             },
             new VistaLida
             {
                 VistaId = "vMet", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte,
-                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "scMet", ValorM = 0.35, Texto = "+0,35", EhSpotElevation = true })
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "scMet", ValorM = 0.35, Texto = "+0,35", EhSpotElevation = true, TipoEmMetros = true })
             })
     }
 };
@@ -3061,6 +3062,181 @@ Certo("ACE-2/3 (Comercial): cartão único sem ACE-4",
     achAceN.Count == 1 && !achAceN[0].Mensagem.Contains("ACE-4"));
 Certo("ACE-2/3/4: não se aplica em Casa",
     !AnaliseProjetoLegal.Executar(fAce, dadosDoProjetoOk, pelotas, cfgPl).Achados.Any(a => a.RegraId.StartsWith("ACE-")));
+
+// --- Ajustes do teste em prédio (itens 1 a 7) ---
+// 1. Tipo: contagem de pavimentos para alerta de edifício e contagem de regras não aplicáveis
+var f4Pav = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida { VistaId = "vp1", Nome = "Térreo", NivelNome = "N1", Tipo = TipoVistaLegal.Planta },
+            new VistaLida { VistaId = "vp2", Nome = "Tipo 1", NivelNome = "N2", Tipo = TipoVistaLegal.Planta },
+            new VistaLida { VistaId = "vp3", Nome = "Tipo 2", NivelNome = "N3", Tipo = TipoVistaLegal.Planta },
+            new VistaLida { VistaId = "vp4", Nome = "Ático", NivelNome = "N4", Tipo = TipoVistaLegal.Planta })
+    }
+};
+var resCasa4 = AnaliseProjetoLegal.Executar(f4Pav, dadosDoProjetoOk, pelotas, cfgPl);
+Certo("Tipo: ContarPavimentosPlantas >= 4 e resumo informa tipo e regras não aplicáveis",
+    AnaliseProjetoLegal.ContarPavimentosPlantas(f4Pav) == 4
+    && resCasa4.TipoAnalisadoNome == "Casa"
+    && resCasa4.RegrasNaoAplicaveisAoTipo == 5);
+Certo("Tipo: formulário sem escolha mantém TipoProjeto == null",
+    new DadosFormularioProjetoLegal().TipoProjeto == null);
+
+// 2. NIV-1: marca externa não comparada (com link), e garagem ausente em M/N
+var fNivExterna = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vNE", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Ambientes = GrupoLido<AmbienteLido>.ComItens(new AmbienteLido { ElementoId = "sala1", Nome = "Sala", AreaM2 = 20 }),
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(
+                    new NivelAnotadoLido { ElementoId = "spInt", ValorM = 0.35, EhSpotElevation = true, DentroDeAmbiente = true, TipoEmMetros = true },
+                    new NivelAnotadoLido { ElementoId = "spExt", ValorM = -0.15, EhSpotElevation = true, DentroDeAmbiente = false, TipoEmMetros = true })
+            },
+            new VistaLida
+            {
+                VistaId = "vCE", Nome = "Corte AA", Tipo = TipoVistaLegal.Corte,
+                Niveis = GrupoLido<NivelAnotadoLido>.ComItens(new NivelAnotadoLido { ElementoId = "scInt", ValorM = 0.35, EhSpotElevation = true, TipoEmMetros = true })
+            })
+    }
+};
+var achNivExt = AnaliseProjetoLegal.Executar(fNivExterna, dadosCom1B, pelotas, cfgPl).Achados.Where(a => a.RegraId == "NIV-1").ToList();
+Certo("NIV-1: marca externa vai em texto à parte com link e garagem ausente em Comercial avisa",
+    achNivExt.Any(a => a.Situacao == SituacaoAchado.ConferirAMao && a.Mensagem.Contains("1 marca(s) externa(s)") && a.Locais.Any(l => l.ElementoId == "spExt" && l.Descricao == "-0,15 m"))
+    && achNivExt.Any(a => a.Situacao == SituacaoAchado.ConferirAMao && a.Mensagem.Contains("Nenhum ambiente de garagem encontrado")));
+
+// 3 & 6. SEL-1: folhas agrupadas e CPF não preenchido na janela nunca dá OK
+var seloComCpf = new SeloLido
+{
+    ElementoId = "sCpf",
+    Parametros = new List<ParametroInventario>
+    {
+        new ParametroInventario { Nome = "Proprietário", Valor = "Fulano Fictício" },
+        new ParametroInventario { Nome = "CPF", Valor = "111.222.333-44" }
+    }
+};
+var seloSemCpf = new SeloLido
+{
+    ElementoId = "sSemCpf",
+    Parametros = new List<ParametroInventario>
+    {
+        new ParametroInventario { Nome = "Proprietário", Valor = "Fulano Fictício" }
+    }
+};
+var f11FolhasSemCpf = Enumerable.Range(1, 11)
+    .Select(i => new FolhaLida { Numero = $"PL-{i:000}", Selos = GrupoLido<SeloLido>.ComItens(seloSemCpf) })
+    .ToList();
+var dadosSemDoc = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa, DataHoje = dadosOk.DataHoje,
+    Proprietarios = new List<string> { "Fulano Fictício" },
+    DocumentosProprietarios = new List<string>()
+};
+var achSelSemCpf = AnaliseProjetoLegal.Executar(f11FolhasSemCpf, dadosSemDoc, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SEL-1");
+Certo("SEL-1: agrupa 11 folhas (PL-001 a PL-011) e sem CPF na janela nunca dá OK",
+    achSelSemCpf.Situacao == SituacaoAchado.ConferirAMao
+    && achSelSemCpf.Mensagem.Contains("11 folhas (PL-001 a PL-011)")
+    && achSelSemCpf.Mensagem.Contains("a prefeitura exige"));
+
+var f1FolhaComCpf = new List<FolhaLida> { new FolhaLida { Numero = "PL-001", Selos = GrupoLido<SeloLido>.ComItens(seloComCpf) } };
+var achSelAchouSelo = AnaliseProjetoLegal.Executar(f1FolhaComCpf, dadosSemDoc, pelotas, cfgPl).Achados.Single(a => a.RegraId == "SEL-1");
+Certo("SEL-1: sem CPF na janela mas com CPF no selo dá ConferirAMao mostrando só 2 dígitos",
+    achSelAchouSelo.Situacao == SituacaoAchado.ConferirAMao
+    && achSelAchouSelo.Mensagem.Contains("terminado em 44")
+    && !achSelAchouSelo.Mensagem.Contains("111.222.333-44"));
+
+var dadosMaisProps = new DadosProjetoLegal
+{
+    TipoProjeto = TipoProjetoLegal.Casa, DataHoje = dadosOk.DataHoje,
+    Proprietarios = new List<string> { "Fulano Fictício", "Beltrano Fictício" },
+    DocumentosProprietarios = new List<string> { "111.222.333-44" }
+};
+var selo2Props = new SeloLido
+{
+    ElementoId = "s2p",
+    Parametros = new List<ParametroInventario>
+    {
+        new ParametroInventario { Nome = "Proprietário", Valor = "Fulano Fictício / Beltrano Fictício" },
+        new ParametroInventario { Nome = "CPF", Valor = "111.222.333-44" }
+    }
+};
+var achMaisProps = AnaliseProjetoLegal.Executar(new List<FolhaLida> { new FolhaLida { Numero = "PL-001", Selos = GrupoLido<SeloLido>.ComItens(selo2Props) } }, dadosMaisProps, pelotas, cfgPl).Achados
+    .Single(a => a.RegraId == "SEL-1");
+Certo("SEL-1: mais proprietários do que documentos avisa quantos faltam",
+    achMaisProps.Situacao == SituacaoAchado.ConferirAMao && achMaisProps.Mensagem.Contains("falta(m) 1"));
+
+// 4. FOL-13: cotas em metros (Ok), tipo em cm (ConferirAMao por tipo), detalhe ignorado, tipo não lido (ConferirAMao)
+var fFol13Cm = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(
+            new VistaLida
+            {
+                VistaId = "vP13", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+                Cotas = GrupoLido<CotaLida>.ComItens(
+                    new CotaLida { ElementoId = "cCm1", ValorM = 1.50, NomeTipo = "Cota Cm", UnidadeTipo = "Centímetros", TipoEmMetros = false },
+                    new CotaLida { ElementoId = "cCm2", ValorM = 2.00, NomeTipo = "Cota Cm", UnidadeTipo = "Centímetros", TipoEmMetros = false })
+            },
+            new VistaLida
+            {
+                VistaId = "vDet13", Nome = "Detalhe Banheiro", Tipo = TipoVistaLegal.Detalhe,
+                Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cDet", ValorM = 0.80, NomeTipo = "Detalhe Cm", UnidadeTipo = "Centímetros", TipoEmMetros = false })
+            })
+    }
+};
+var achFol13Cm = AnaliseProjetoLegal.Executar(fFol13Cm, dadosDoProjetoOk, pelotas, cfgPl).Achados.Where(a => a.RegraId == "FOL-13").ToList();
+Certo("FOL-13: tipo em cm gera cartão ConferirAMao com nome, unidade e quantidade, ignorando detalhe",
+    achFol13Cm.Count == 1
+    && achFol13Cm[0].Situacao == SituacaoAchado.ConferirAMao
+    && achFol13Cm[0].Mensagem.Contains("Cota Cm")
+    && achFol13Cm[0].Mensagem.Contains("Centímetros")
+    && achFol13Cm[0].Mensagem.Contains("2 ocorrência")
+    && !achFol13Cm.Any(a => a.Mensagem.Contains("Detalhe Cm")));
+
+var fFol13Ok = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vM13", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cM1", ValorM = 3.00, NomeTipo = "Cota M", UnidadeTipo = "Metros", TipoEmMetros = true })
+        })
+    }
+};
+Certo("FOL-13: todas as cotas em metros dá Ok",
+    AnaliseProjetoLegal.Executar(fFol13Ok, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-13").Situacao == SituacaoAchado.Ok);
+
+var fFol13NaoLido = new List<FolhaLida>
+{
+    new FolhaLida
+    {
+        Numero = "PL-001",
+        Vistas = GrupoLido<VistaLida>.ComItens(new VistaLida
+        {
+            VistaId = "vNL13", Nome = "Térreo", Tipo = TipoVistaLegal.Planta,
+            Cotas = GrupoLido<CotaLida>.ComItens(new CotaLida { ElementoId = "cNL", ValorM = 3.00, TipoEmMetros = null })
+        })
+    }
+};
+Certo("FOL-13: tipo não lido nunca dá Ok",
+    AnaliseProjetoLegal.Executar(fFol13NaoLido, dadosDoProjetoOk, pelotas, cfgPl).Achados.Single(a => a.RegraId == "FOL-13").Situacao == SituacaoAchado.ConferirAMao);
+
+// 5 & 7. Descrição nos links de PER-3, VAG-2 e ACE-2
+Certo("PER-3, VAG-2 e ACE-2 incluem texto/ambiente na descrição do link",
+    achPer3Dren.Locais.Any(l => !string.IsNullOrWhiteSpace(l.Descricao))
+    && achVag2Ok.Locais.Any(l => !string.IsNullOrWhiteSpace(l.Descricao))
+    && achAceM[0].Locais.Any(l => !string.IsNullOrWhiteSpace(l.Descricao)));
 
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;

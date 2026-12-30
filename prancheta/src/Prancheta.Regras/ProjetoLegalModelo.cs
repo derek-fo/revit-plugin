@@ -35,6 +35,7 @@ namespace Prancheta.Regras
         Corte,
         Fachada,
         Legenda,
+        Detalhe,
         Outro
     }
 
@@ -91,6 +92,9 @@ namespace Prancheta.Regras
         public int ComTextoVazio { get; set; }
         public bool EhCotaTerreno { get; set; }
         public bool EhCotaAltura { get; set; }
+        public string NomeTipo { get; set; } = "";
+        public string UnidadeTipo { get; set; } = "";
+        public bool? TipoEmMetros { get; set; }
         public string Exemplo { get; set; } = "";
         public PontoMm PosicaoMm { get; set; }
     }
@@ -147,6 +151,10 @@ namespace Prancheta.Regras
         public double? ValorM { get; set; }
         public string Texto { get; set; } = "";
         public bool EhSpotElevation { get; set; }
+        public bool DentroDeAmbiente { get; set; }
+        public string NomeTipo { get; set; } = "";
+        public string UnidadeTipo { get; set; } = "";
+        public bool? TipoEmMetros { get; set; }
         public List<string> AmbientesQueContem { get; set; } = new List<string>();
         public PontoMm PosicaoMm { get; set; }
     }
@@ -201,6 +209,7 @@ namespace Prancheta.Regras
         public string VistaId { get; set; } = "";
         public string Nome { get; set; } = "";
         public string TituloNaFolha { get; set; } = "";
+        public string NivelNome { get; set; } = "";
         public TipoVistaLegal Tipo { get; set; } = TipoVistaLegal.Outro;
         public int Escala { get; set; }
         public bool MostrarTituloNaFolha { get; set; } = true;
@@ -259,7 +268,7 @@ namespace Prancheta.Regras
 
     public class DadosFormularioProjetoLegal
     {
-        public TipoProjetoLegal TipoProjeto { get; set; } = TipoProjetoLegal.Casa;
+        public TipoProjetoLegal? TipoProjeto { get; set; }
         public string Proprietarios { get; set; } = "";
         public string DocumentosProprietarios { get; set; } = "";
         public string Endereco { get; set; } = "";
@@ -397,6 +406,8 @@ namespace Prancheta.Regras
 
     public class ResultadoProjetoLegal
     {
+        public string TipoAnalisadoNome { get; set; } = "";
+        public int RegrasNaoAplicaveisAoTipo { get; set; }
         public List<AchadoProjetoLegal> Achados { get; set; } = new List<AchadoProjetoLegal>();
         public int TotalOk => Achados.Count(a => a.Situacao == SituacaoAchado.Ok);
         public int TotalCorrigir => Achados.Count(a => a.Situacao == SituacaoAchado.Corrigir);
