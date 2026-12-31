@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -315,6 +316,8 @@ namespace Prancheta.Regras
 
     public class DadosFormularioProjetoLegal
     {
+        private static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
+
         public TipoProjetoLegal? TipoProjeto { get; set; }
         public string Proprietarios { get; set; } = "";
         public string DocumentosProprietarios { get; set; } = "";
@@ -328,6 +331,169 @@ namespace Prancheta.Regras
         public string Vagas { get; set; } = "";
         public string VagasPcd { get; set; } = "";
         public OrigemDataSelo DataImpressaNoSelo { get; set; } = OrigemDataSelo.DoProjeto;
+
+        /// <summary>Só sugere um tipo de projeto legal quando o uso do estudo de viabilidade corresponde claramente a ele.</summary>
+        public static TipoProjetoLegal? SugerirTipoDoUsoEstudo(string uso)
+        {
+            var norm = (uso ?? "").Trim().ToLowerInvariant();
+            return norm switch
+            {
+                "unifamiliar" => TipoProjetoLegal.Casa,
+                "multifamiliar" => TipoProjetoLegal.Multifamiliar,
+                "comercial" => TipoProjetoLegal.Comercial,
+                _ => null
+            };
+        }
+
+        public void NormalizarTipoSalvo()
+        {
+            if (TipoProjeto.HasValue && !Enum.IsDefined(typeof(TipoProjetoLegal), TipoProjeto.Value))
+                TipoProjeto = null;
+        }
+
+        public static T Desserializar<T>(string json) where T : DadosFormularioProjetoLegal
+        {
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            try
+            {
+                var dados = JsonSerializer.Deserialize<T>(json);
+                dados?.NormalizarTipoSalvo();
+                return dados;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static T ResolverIniciais<T>(
+            T salvo,
+            string clienteProjeto,
+            string enderecoProjeto,
+            Entrada entradaEstudo,
+            IList<Ponto> loteMundo) where T : DadosFormularioProjetoLegal, new()
+        {
+            if (salvo != null)
+            {
+                salvo.NormalizarTipoSalvo();
+                return salvo;
+            }
+
+            var sug = new T
+            {
+                Proprietarios = EhTextoPadraoTemplate(clienteProjeto) ? "" : (clienteProjeto ?? ""),
+                Endereco = enderecoProjeto ?? ""
+            };
+
+            if (entradaEstudo != null)
+            {
+                sug.TipoProjeto = SugerirTipoDoUsoEstudo(entradaEstudo.Uso);
+
+                var medidas = new List<double>();
+                if (loteMundo != null && loteMundo.Count >= 3)
+                {
+                    for (var i = 0; i < loteMundo.Count; i++)
+                    {
+                        var a = loteMundo[i];
+                        var b = loteMundo[(i + 1) % loteMundo.Count];
+                        var comp = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2));
+                        if (comp > 0.01) medidas.Add(Math.Round(comp, 2));
+                    }
+                }
+                else
+                {
+                    if (entradaEstudo.Testadas != null && entradaEstudo.Testadas.Count > 0)
+                        medidas.Add(Math.Round(entradaEstudo.Testadas.Sum(), 2));
+                    if (entradaEstudo.Profundidade > 0.01)
+                        medidas.Add(Math.Round(entradaEstudo.Profundidade, 2));
+                }
+
+                if (medidas.Count > 0)
+                    sug.MedidasTerreno = string.Join("; ", medidas.Distinct().Select(m => m.ToString("0.00", Br)));
+            }
+
+            return sug;
+        }
+
+        public DadosProjetoLegal ParaDadosAnalise(DateTime dataHoje)
+        {
+            if (!TipoProjeto.HasValue || !Enum.IsDefined(typeof(TipoProjetoLegal), TipoProjeto.Value))
+                throw new InvalidOperationException("Escolha o tipo de projeto (Casa, Multifamiliar ou Comercial) antes de analisar.");
+
+            var medidas = new List<double>();
+            foreach (var parte in (MedidasTerreno ?? "").Split(new[] { ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var n = AnaliseProjetoLegal.ExtrairPrimeiroNumeroBr(parte);
+                if (n.HasValue && n.Value > 0) medidas.Add(n.Value);
+            }
+
+            var largPasseio = AnaliseProjetoLegal.ExtrairPrimeiroNumeroBr(LarguraPasseio);
+            var distEsquina = AnaliseProjetoLegal.ExtrairPrimeiroNumeroBr(DistanciaEsquina);
+            var tipo = TipoProjeto.Value;
+            var valProg = tipo == TipoProjetoLegal.Multifamiliar
+                ? ResultadoValidacaoProgramaMultifamiliar.Validar(UnidadesPrivativas, UnidadesPcd, Vagas, VagasPcd)
+                : null;
+
+            return new DadosProjetoLegal
+            {
+                TipoProjeto = tipo,
+                DataImpressaNoSelo = DataImpressaNoSelo,
+                DataHoje = dataHoje.Date,
+                Proprietarios = (Proprietarios ?? "").Split(new[] { ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),
+                DocumentosProprietarios = (DocumentosProprietarios ?? "").Split(new[] { ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).ToList(),
+                Endereco = (Endereco ?? "").Trim(),
+                NumeroEndereco = (NumeroEndereco ?? "").Trim(),
+                MedidasTerreno = medidas,
+                LarguraPasseioM = largPasseio.HasValue && largPasseio.Value > 0 ? largPasseio : null,
+                DistanciaEsquinaM = distEsquina.HasValue && distEsquina.Value > 0 ? distEsquina : null,
+                UnidadesPrivativas = valProg != null && string.IsNullOrEmpty(valProg.ErroUnidadesPrivativas) ? valProg.UnidadesPrivativas : null,
+                UnidadesPcd = valProg != null && string.IsNullOrEmpty(valProg.ErroUnidadesPcd) ? valProg.UnidadesPcd : null,
+                Vagas = valProg != null && string.IsNullOrEmpty(valProg.ErroVagas) ? valProg.Vagas : null,
+                VagasPcd = valProg != null && string.IsNullOrEmpty(valProg.ErroVagasPcd) ? valProg.VagasPcd : null
+            };
+        }
+
+        public DadosProgramaQuadro ParaProgramaQuadro(int percentualUnidadesPcdMin = 3)
+        {
+            if (TipoProjeto != TipoProjetoLegal.Multifamiliar)
+                return null;
+
+            var val = ResultadoValidacaoProgramaMultifamiliar.Validar(
+                UnidadesPrivativas,
+                UnidadesPcd,
+                Vagas,
+                VagasPcd);
+
+            var unid = string.IsNullOrEmpty(val.ErroUnidadesPrivativas) ? val.UnidadesPrivativas : null;
+            var unidPcd = string.IsNullOrEmpty(val.ErroUnidadesPcd) ? val.UnidadesPcd : null;
+            var vag = string.IsNullOrEmpty(val.ErroVagas) ? val.Vagas : null;
+            var vagPcd = string.IsNullOrEmpty(val.ErroVagasPcd) ? val.VagasPcd : null;
+
+            if (!unid.HasValue && !vag.HasValue)
+                return null;
+
+            return new DadosProgramaQuadro
+            {
+                EhMultifamiliar = true,
+                UnidadesPrivativas = unid,
+                UnidadesPcd = unidPcd,
+                Vagas = vag,
+                VagasPcd = vagPcd,
+                PercentualUnidadesPcdMin = percentualUnidadesPcdMin > 0 ? percentualUnidadesPcdMin : 3
+            };
+        }
+
+        private static bool EhTextoPadraoTemplate(string valor)
+        {
+            if (string.IsNullOrWhiteSpace(valor)) return true;
+            var norm = AnaliseProjetoLegal.NormalizarTexto(valor).Trim();
+            return norm == "nome do cliente"
+                || norm == "client name"
+                || norm == "owner"
+                || norm == "proprietario"
+                || norm.Contains("insira aqui")
+                || norm.Contains("digite aqui");
+        }
 
         public bool TemAlteracaoEmRelacaoA(DadosFormularioProjetoLegal referencia)
         {

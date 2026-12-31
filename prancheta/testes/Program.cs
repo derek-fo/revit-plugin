@@ -5570,5 +5570,99 @@ Certo("Revisão 4 (QUA-2 divergência entre preenchidos): PcD preenchido na jane
     achQua2PcdDivPreench.Situacao == SituacaoAchado.Corrigir
     && achQua2PcdDivPreench.Mensagem.Contains("Atualizar quadro"));
 
+// === Tipo de projeto nunca assumido em silêncio (sugestão do estudo, dados antigos sem tipo e conversão para análise/quadro) ===
+Console.WriteLine("\n-- Projeto Legal: tipo nunca assumido em silêncio --");
+
+// 1. Sugestão a partir do uso do estudo de viabilidade: só sugere quando o uso corresponde claramente ao tipo
+Certo("Tipo do estudo: só unifamiliar/multifamiliar/comercial sugerem tipo; residencial, misto, misto_geral e vazio exigem escolha",
+    DadosFormularioProjetoLegal.SugerirTipoDoUsoEstudo("unifamiliar") == TipoProjetoLegal.Casa
+    && DadosFormularioProjetoLegal.SugerirTipoDoUsoEstudo("UNIFAMILIAR") == TipoProjetoLegal.Casa
+    && DadosFormularioProjetoLegal.SugerirTipoDoUsoEstudo("multifamiliar") == TipoProjetoLegal.Multifamiliar
+    && DadosFormularioProjetoLegal.SugerirTipoDoUsoEstudo("comercial") == TipoProjetoLegal.Comercial
+    && DadosFormularioProjetoLegal.SugerirTipoDoUsoEstudo("residencial") == null
+    && DadosFormularioProjetoLegal.SugerirTipoDoUsoEstudo("misto") == null
+    && DadosFormularioProjetoLegal.SugerirTipoDoUsoEstudo("misto_geral") == null
+    && DadosFormularioProjetoLegal.SugerirTipoDoUsoEstudo("") == null
+    && DadosFormularioProjetoLegal.SugerirTipoDoUsoEstudo(null) == null
+    && DadosFormularioProjetoLegal.SugerirTipoDoUsoEstudo("outro") == null);
+
+var entradaMisto = new Entrada { Uso = "misto", Testadas = new List<double> { 12.0 }, Profundidade = 30.0 };
+var entradaResid = new Entrada { Uso = "residencial", Testadas = new List<double> { 15.0 }, Profundidade = 25.0 };
+var entradaUnif = new Entrada { Uso = "unifamiliar", Testadas = new List<double> { 10.0 }, Profundidade = 20.0 };
+var iniMisto = DadosFormularioProjetoLegal.ResolverIniciais<DadosFormularioProjetoLegal>(null, "Nome do cliente", "Rua Ficticia", entradaMisto, null);
+var iniResid = DadosFormularioProjetoLegal.ResolverIniciais<DadosFormularioProjetoLegal>(null, "Maria Ficticia", "Av. Exemplo", entradaResid, null);
+var iniUnif = DadosFormularioProjetoLegal.ResolverIniciais<DadosFormularioProjetoLegal>(null, "Joao Ficticio", "Rua Modelo", entradaUnif, null);
+Certo("Sugerir iniciais com estudo misto/residencial mantém TipoProjeto nulo e ainda sugere medidas e endereço",
+    iniMisto.TipoProjeto == null
+    && iniMisto.Proprietarios == ""
+    && iniMisto.Endereco == "Rua Ficticia"
+    && iniMisto.MedidasTerreno == "12,00; 30,00"
+    && iniResid.TipoProjeto == null
+    && iniResid.Proprietarios == "Maria Ficticia"
+    && iniResid.MedidasTerreno == "15,00; 25,00"
+    && iniUnif.TipoProjeto == TipoProjetoLegal.Casa
+    && iniUnif.MedidasTerreno == "10,00; 20,00");
+
+// 2. Dados antigos sem tipo (JSON sem chave TipoProjeto, com null ou fora do enum) não perdem nenhum valor salvo
+var jsonSemTipo = "{\"Proprietarios\":\"Fulano Teste\",\"DocumentosProprietarios\":\"000.000.000-00\",\"Endereco\":\"Rua das Acacias\",\"NumeroEndereco\":\"42\",\"MedidasTerreno\":\"12,00; 30,00\",\"LarguraPasseio\":\"2,50\",\"DistanciaEsquina\":\"18,00\",\"UnidadesPrivativas\":\"20\",\"UnidadesPcd\":\"1\",\"Vagas\":\"22\",\"VagasPcd\":\"1\",\"DataImpressaNoSelo\":1}";
+var formAntigoSemTipo = DadosFormularioProjetoLegal.Desserializar<DadosFormularioProjetoLegal>(jsonSemTipo);
+var formResolvidoComEstudo = DadosFormularioProjetoLegal.ResolverIniciais(formAntigoSemTipo, "Outro Cliente", "Outra Rua", entradaUnif, null);
+var jsonTipoInvalido = "{\"TipoProjeto\":99,\"Proprietarios\":\"Beltrano Teste\",\"Endereco\":\"Rua B\"}";
+var formTipoInvalido = DadosFormularioProjetoLegal.Desserializar<DadosFormularioProjetoLegal>(jsonTipoInvalido);
+Certo("Dados antigos sem tipo (ou com tipo inválido) preservam todos os demais campos salvos e exigem escolha mesmo havendo estudo",
+    formAntigoSemTipo != null
+    && formAntigoSemTipo.TipoProjeto == null
+    && formResolvidoComEstudo.TipoProjeto == null
+    && formResolvidoComEstudo.Proprietarios == "Fulano Teste"
+    && formResolvidoComEstudo.DocumentosProprietarios == "000.000.000-00"
+    && formResolvidoComEstudo.Endereco == "Rua das Acacias"
+    && formResolvidoComEstudo.NumeroEndereco == "42"
+    && formResolvidoComEstudo.MedidasTerreno == "12,00; 30,00"
+    && formResolvidoComEstudo.LarguraPasseio == "2,50"
+    && formResolvidoComEstudo.DistanciaEsquina == "18,00"
+    && formResolvidoComEstudo.UnidadesPrivativas == "20"
+    && formResolvidoComEstudo.UnidadesPcd == "1"
+    && formResolvidoComEstudo.Vagas == "22"
+    && formResolvidoComEstudo.VagasPcd == "1"
+    && formResolvidoComEstudo.DataImpressaNoSelo == OrigemDataSelo.DaFolha
+    && formTipoInvalido != null
+    && formTipoInvalido.TipoProjeto == null
+    && formTipoInvalido.Proprietarios == "Beltrano Teste"
+    && formTipoInvalido.Endereco == "Rua B");
+
+// 3. Conversão para análise recusa TipoProjeto nulo ou inválido (nunca assume Casa em silêncio)
+var recusouSemTipo = false;
+try { formAntigoSemTipo.ParaDadosAnalise(new DateTime(2026, 12, 31)); }
+catch (InvalidOperationException ex) { recusouSemTipo = ex.Message.Contains("Escolha o tipo"); }
+
+var recusouTipoForaEnum = false;
+try { new DadosFormularioProjetoLegal { TipoProjeto = (TipoProjetoLegal)99 }.ParaDadosAnalise(new DateTime(2026, 12, 31)); }
+catch (InvalidOperationException) { recusouTipoForaEnum = true; }
+
+// Depois que o usuário escolhe o tipo, todos os valores antigos vão intactos para a análise e para o quadro
+var progSemTipo = formAntigoSemTipo.ParaProgramaQuadro();
+formAntigoSemTipo.TipoProjeto = TipoProjetoLegal.Multifamiliar;
+var dadosConvertidos = formAntigoSemTipo.ParaDadosAnalise(new DateTime(2026, 12, 31));
+var progComTipo = formAntigoSemTipo.ParaProgramaQuadro();
+Certo("ParaDadosAnalise recusa tipo nulo/inválido sem assumir Casa; após escolher tipo, preserva dados antigos na análise e no quadro",
+    recusouSemTipo
+    && recusouTipoForaEnum
+    && progSemTipo == null
+    && dadosConvertidos.TipoProjeto == TipoProjetoLegal.Multifamiliar
+    && dadosConvertidos.Proprietarios.SequenceEqual(new[] { "Fulano Teste" })
+    && dadosConvertidos.Endereco == "Rua das Acacias"
+    && dadosConvertidos.NumeroEndereco == "42"
+    && dadosConvertidos.MedidasTerreno.SequenceEqual(new[] { 12.0, 30.0 })
+    && dadosConvertidos.LarguraPasseioM == 2.5
+    && dadosConvertidos.DistanciaEsquinaM == 18.0
+    && dadosConvertidos.UnidadesPrivativas == 20
+    && dadosConvertidos.UnidadesPcd == 1
+    && dadosConvertidos.Vagas == 22
+    && dadosConvertidos.VagasPcd == 1
+    && progComTipo != null
+    && progComTipo.EhMultifamiliar
+    && progComTipo.UnidadesPrivativas == 20
+    && progComTipo.Vagas == 22);
+
 Console.WriteLine($"\n{total - falhas} de {total} testes passaram.");
 return falhas == 0 ? 0 : 1;
